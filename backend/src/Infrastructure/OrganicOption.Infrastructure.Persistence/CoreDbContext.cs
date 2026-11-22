@@ -1,0 +1,148 @@
+using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
+using OrganicOption.Common.Contracts;
+using OrganicOption.Domain.Entities;
+using OrganicOption.Shared.Contracts;
+
+namespace OrganicOption.Infrastructure.Persistence;
+
+public class CoreDbContext : DbContext, ICoreDbContext
+{
+    private readonly ICurrentUserService? _currentUserService;
+
+    public CoreDbContext(DbContextOptions<CoreDbContext> options, ICurrentUserService? currentUserService = null)
+        : base(options)
+    {
+        _currentUserService = currentUserService;
+    }
+
+    // identity
+    public DbSet<UserProfile> UserProfiles => Set<UserProfile>();
+    public DbSet<UserAddress> UserAddresses => Set<UserAddress>();
+    public DbSet<UserDevice> UserDevices => Set<UserDevice>();
+    public DbSet<UserLoginLog> UserLoginLogs => Set<UserLoginLog>();
+    public DbSet<UserActionToken> UserActionTokens => Set<UserActionToken>();
+
+    // shop
+    public DbSet<FarmerProfile> FarmerProfiles => Set<FarmerProfile>();
+    public DbSet<Shop> Shops => Set<Shop>();
+    public DbSet<ShopReview> ShopReviews => Set<ShopReview>();
+    public DbSet<FavoriteShop> FavoriteShops => Set<FavoriteShop>();
+
+    // catalog
+    public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
+    public DbSet<ProductTag> ProductTags => Set<ProductTag>();
+    public DbSet<Product> Products => Set<Product>();
+    public DbSet<ProductImage> ProductImages => Set<ProductImage>();
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+
+    // sales
+    public DbSet<CartItem> CartItems => Set<CartItem>();
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<ShopOrder> ShopOrders => Set<ShopOrder>();
+    public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<OrderStatusHistory> OrderStatusHistories => Set<OrderStatusHistory>();
+    public DbSet<Payment> Payments => Set<Payment>();
+
+    // delivery
+    public DbSet<RiderProfile> RiderProfiles => Set<RiderProfile>();
+    public DbSet<RiderShift> RiderShifts => Set<RiderShift>();
+    public DbSet<DeliveryOffer> DeliveryOffers => Set<DeliveryOffer>();
+    public DbSet<Delivery> Deliveries => Set<Delivery>();
+
+    // finance
+    public DbSet<Wallet> Wallets => Set<Wallet>();
+    public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
+    public DbSet<WithdrawalRequest> WithdrawalRequests => Set<WithdrawalRequest>();
+    public DbSet<CashDeposit> CashDeposits => Set<CashDeposit>();
+
+    // content
+    public DbSet<BlogPost> BlogPosts => Set<BlogPost>();
+    public DbSet<MarketPrice> MarketPrices => Set<MarketPrice>();
+    public DbSet<Feedback> Feedbacks => Set<Feedback>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+
+    // config
+    public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
+    public DbSet<DeliveryChargeRule> DeliveryChargeRules => Set<DeliveryChargeRule>();
+
+    public async Task<long> NextOrderNumberAsync(CancellationToken cancellationToken) =>
+        await Database.SqlQueryRaw<long>("SELECT nextval('sales.\"OrderNoSeq\"') AS \"Value\"")
+            .SingleAsync(cancellationToken);
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        ApplyAuditInformation();
+        return base.SaveChangesAsync(cancellationToken);
+    }
+
+    public override int SaveChanges()
+    {
+        ApplyAuditInformation();
+        return base.SaveChanges();
+    }
+
+    private void ApplyAuditInformation()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var userId = _currentUserService?.UserId ?? "SYSTEM";
+
+        foreach (var entry in ChangeTracker.Entries<IAuditableEntity>())
+        {
+            switch (entry.State)
+            {
+                case EntityState.Added:
+                    entry.Entity.CreatedBy ??= userId;
+                    entry.Entity.CreatedDateTime = now;
+                    entry.Entity.LastModifiedBy = userId;
+                    entry.Entity.LastModifiedDateTime = now;
+                    break;
+                case EntityState.Modified:
+                    entry.Property(nameof(IAuditableEntity.CreatedBy)).IsModified = false;
+                    entry.Property(nameof(IAuditableEntity.CreatedDateTime)).IsModified = false;
+                    entry.Entity.LastModifiedBy = userId;
+                    entry.Entity.LastModifiedDateTime = now;
+                    break;
+            }
+        }
+
+        foreach (var entry in ChangeTracker.Entries<ISoftDelete>())
+        {
+            if (entry.State == EntityState.Deleted)
+            {
+                // Deletes of soft-deletable rows become updates (reference behaviour: IsDeleted + DeletedDateTime).
+                entry.State = EntityState.Modified;
+                entry.Entity.IsDeleted = true;
+                entry.Entity.DeletedDateTime = now;
+            }
+        }
+    }
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        configurationBuilder.Properties<decimal>().HavePrecision(18, 2);
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasPostgresExtension("postgis");
+        modelBuilder.HasPostgresExtension("pg_trgm");
+        modelBuilder.HasSequence<long>("OrderNoSeq", "sales").StartsAt(1).IncrementsBy(1);
+
+        // geography lat/lon helpers (see GeoSql and migration GeoHelperFunctions).
+        modelBuilder.HasDbFunction(typeof(Common.Geo.GeoSql).GetMethod(nameof(Common.Geo.GeoSql.Latitude))!).HasName("geo_lat").HasSchema("public");
+        modelBuilder.HasDbFunction(typeof(Common.Geo.GeoSql).GetMethod(nameof(Common.Geo.GeoSql.Longitude))!).HasName("geo_lon").HasSchema("public");
+
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(CoreDbContext).Assembly);
+        Conventions.EnumConventions.Apply(modelBuilder);
+
+        // Global soft-delete filter for every ISoftDelete entity (reference: HasQueryFilter(e => !e.IsDeleted)).
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes()
+                     .Where(t => typeof(ISoftDelete).IsAssignableFrom(t.ClrType) && t.BaseType is null))
+        {
+            var parameter = Expression.Parameter(entityType.ClrType, "e");
+            var body = Expression.Not(Expression.Property(parameter, nameof(ISoftDelete.IsDeleted)));
+            modelBuilder.Entity(entityType.ClrType).HasQueryFilter(Expression.Lambda(body, parameter));
+        }
+    }
+}

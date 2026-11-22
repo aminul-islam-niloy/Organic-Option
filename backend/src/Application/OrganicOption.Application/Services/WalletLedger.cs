@@ -1,0 +1,73 @@
+using Microsoft.EntityFrameworkCore;
+using OrganicOption.Common.Contracts;
+using OrganicOption.Domain.Entities;
+using OrganicOption.Domain.Enums;
+using OrganicOption.Shared.Exceptions;
+
+namespace OrganicOption.Application.Services;
+
+/// <summary>
+/// The only place that changes wallet balances (BR-54). Every change adds a <see cref="WalletTransaction"/> with the
+/// resulting balances; the caller saves both in one <c>SaveChangesAsync</c> (xmin protects concurrent updates).
+/// </summary>
+public interface IWalletLedger
+{
+    Task<Wallet> GetOrCreateAsync(Guid? ownerUserId, WalletOwnerType ownerType, CancellationToken cancellationToken);
+    Task<Wallet> GetPlatformWalletAsync(CancellationToken cancellationToken);
+
+    WalletTransaction Post(Wallet wallet, WalletTransactionType type, decimal balanceChange, decimal cashInHandChange,
+        string? referenceType, Guid? referenceId, string? description, string? createdBy);
+}
+
+public sealed class WalletLedger : IWalletLedger
+{
+    private readonly ICoreDbContext _context;
+
+    public WalletLedger(ICoreDbContext context) => _context = context;
+
+    public async Task<Wallet> GetOrCreateAsync(Guid? ownerUserId, WalletOwnerType ownerType, CancellationToken cancellationToken)
+    {
+        var wallet = _context.Wallets.Local.FirstOrDefault(w => w.OwnerUserId == ownerUserId && w.OwnerType == ownerType)
+                     ?? await _context.Wallets.FirstOrDefaultAsync(w => w.OwnerUserId == ownerUserId && w.OwnerType == ownerType, cancellationToken);
+        if (wallet is not null) return wallet;
+
+        wallet = new Wallet { Id = Guid.NewGuid(), OwnerUserId = ownerUserId, OwnerType = ownerType };
+        _context.Wallets.Add(wallet);
+        return wallet;
+    }
+
+    public Task<Wallet> GetPlatformWalletAsync(CancellationToken cancellationToken) =>
+        GetOrCreateAsync(null, WalletOwnerType.Platform, cancellationToken);
+
+    public WalletTransaction Post(Wallet wallet, WalletTransactionType type, decimal balanceChange, decimal cashInHandChange,
+        string? referenceType, Guid? referenceId, string? description, string? createdBy)
+    {
+        var newBalance = wallet.Balance + balanceChange;
+        var newCash = wallet.CashInHand + cashInHandChange;
+        if (newBalance < 0)
+            throw new BadRequestException("Insufficient balance.");
+        if (newCash < 0)
+            throw new BadRequestException("The amount is larger than the cash in hand.");
+
+        wallet.Balance = newBalance;
+        wallet.CashInHand = newCash;
+
+        var transaction = new WalletTransaction
+        {
+            Id = Guid.NewGuid(),
+            WalletId = wallet.Id,
+            Type = type,
+            Amount = balanceChange,
+            CashInHandChange = cashInHandChange,
+            BalanceAfter = newBalance,
+            CashInHandAfter = newCash,
+            ReferenceType = referenceType,
+            ReferenceId = referenceId,
+            Description = description,
+            OccurredAt = DateTimeOffset.UtcNow,
+            CreatedBy = createdBy
+        };
+        _context.WalletTransactions.Add(transaction);
+        return transaction;
+    }
+}

@@ -1,0 +1,225 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using OrganicOption.Common.Contracts;
+using OrganicOption.Domain.Entities;
+using OrganicOption.Domain.Enums;
+using OrganicOption.Shared.Security;
+
+namespace OrganicOption.Application.Services;
+
+public sealed record NotificationRequest(
+    Guid UserId,
+    NotificationType Type,
+    IReadOnlyList<object?> Args,
+    string? Route = null,
+    string? ReferenceType = null,
+    Guid? ReferenceId = null,
+    IReadOnlyDictionary<string, string>? Data = null);
+
+public interface INotificationService
+{
+    /// <summary>
+    /// Adds notifications to the context (rendered in each recipient's locale). They are saved with the caller's
+    /// <c>SaveChangesAsync</c>; call <see cref="DispatchPendingAsync"/> after saving to push SignalR + FCM.
+    /// </summary>
+    Task QueueAsync(IEnumerable<NotificationRequest> requests, CancellationToken cancellationToken);
+
+    Task QueueAsync(NotificationRequest request, CancellationToken cancellationToken) => QueueAsync(new[] { request }, cancellationToken);
+
+    /// <summary>Queues the same notification for every admin.</summary>
+    Task QueueForAdminsAsync(NotificationType type, IReadOnlyList<object?> args, string? route, string? referenceType, Guid? referenceId, CancellationToken cancellationToken);
+
+    /// <summary>Publishes the notifications queued in this scope (SignalR + push). Never throws.</summary>
+    Task DispatchPendingAsync(CancellationToken cancellationToken);
+}
+
+public sealed class NotificationService : INotificationService
+{
+    private readonly ICoreDbContext _context;
+    private readonly IRealtimePublisher _realtime;
+    private readonly IPushSender _push;
+    private readonly IEmailSender _email;
+    private readonly ILogger<NotificationService> _logger;
+    private readonly List<Notification> _pending = new();
+
+    /// <summary>Events that are also sent by e-mail (order receipt, delivery, payouts, account decisions).</summary>
+    private static readonly HashSet<NotificationType> EmailTypes = new()
+    {
+        NotificationType.OrderPlaced, NotificationType.PaymentSucceeded, NotificationType.OrderDelivered, NotificationType.OrderCancelled,
+        NotificationType.WithdrawalPaid, NotificationType.WithdrawalRejected, NotificationType.VerificationApproved,
+        NotificationType.VerificationRejected, NotificationType.AccountSuspended
+    };
+
+    public NotificationService(ICoreDbContext context, IRealtimePublisher realtime, IPushSender push, IEmailSender email, ILogger<NotificationService> logger)
+    {
+        _context = context;
+        _realtime = realtime;
+        _push = push;
+        _email = email;
+        _logger = logger;
+    }
+
+    public async Task QueueAsync(IEnumerable<NotificationRequest> requests, CancellationToken cancellationToken)
+    {
+        var list = requests.ToList();
+        if (list.Count == 0) return;
+
+        var userIds = list.Select(r => r.UserId).Distinct().ToList();
+        var locales = await _context.UserProfiles.AsNoTracking()
+            .Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.Locale, cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var request in list)
+        {
+            var locale = locales.GetValueOrDefault(request.UserId, Locales.English);
+            var (title, body) = NotificationTexts.Render(request.Type, locale, request.Args);
+            var notification = new Notification
+            {
+                Id = Guid.NewGuid(),
+                UserId = request.UserId,
+                Type = request.Type,
+                Title = title,
+                Message = body,
+                Route = request.Route,
+                ReferenceType = request.ReferenceType,
+                ReferenceId = request.ReferenceId,
+                Data = request.Data is null ? null : JsonSerializer.Serialize(request.Data),
+                CreatedDateTime = now
+            };
+            _context.Notifications.Add(notification);
+            _pending.Add(notification);
+        }
+    }
+
+    public async Task QueueForAdminsAsync(NotificationType type, IReadOnlyList<object?> args, string? route, string? referenceType, Guid? referenceId, CancellationToken cancellationToken)
+    {
+        var adminIds = await _context.UserProfiles.AsNoTracking()
+            .Where(u => (u.Roles & (UserRoles.Admin | UserRoles.SuperAdmin)) != 0 && u.Status == UserStatus.Active)
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
+        await QueueAsync(adminIds.Select(id => new NotificationRequest(id, type, args, route, referenceType, referenceId)), cancellationToken);
+    }
+
+    public async Task DispatchPendingAsync(CancellationToken cancellationToken)
+    {
+        if (_pending.Count == 0) return;
+        var batch = _pending.ToList();
+        _pending.Clear();
+
+        try
+        {
+            foreach (var n in batch)
+            {
+                await _realtime.PublishToUserAsync(n.UserId, RealtimeEvents.NotificationReceived, new
+                {
+                    n.Id, Type = n.Type.ToString(), n.Title, n.Message, n.Route, n.ReferenceType, n.ReferenceId, n.CreatedDateTime
+                }, cancellationToken);
+            }
+
+            await PushAsync(batch, cancellationToken);
+            await EmailAsync(batch, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Notification dispatch failed; notifications stay in the inbox");
+        }
+    }
+
+    private async Task PushAsync(IReadOnlyList<Notification> batch, CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (!_push.IsConfigured)
+        {
+            await MarkPushedAsync(batch.Select(n => n.Id).ToList(), now, cancellationToken);
+            return;
+        }
+
+        var userIds = batch.Select(n => n.UserId).Distinct().ToList();
+        var devices = await _context.UserDevices
+            .Where(d => userIds.Contains(d.UserId) && d.RevokedAt == null && d.PushToken != null && d.PushProvider == PushProviders.Fcm)
+            .ToListAsync(cancellationToken);
+
+        foreach (var n in batch)
+        {
+            var tokens = devices.Where(d => d.UserId == n.UserId).Select(d => d.PushToken!).ToList();
+            if (tokens.Count == 0) continue;
+
+            var data = new Dictionary<string, string>
+            {
+                ["notificationId"] = n.Id.ToString(),
+                ["type"] = n.Type.ToString()
+            };
+            if (n.ReferenceId is { } refId) data["referenceId"] = refId.ToString();
+            if (n.ReferenceType is { } refType) data["referenceType"] = refType;
+
+            var invalid = await _push.SendAsync(tokens, new PushMessage(n.Title, n.Message, n.Route ?? "/notifications", data,
+                Tag: n.ReferenceId?.ToString(), DataOnly: n.Type == NotificationType.OfferCreated), cancellationToken);
+
+            foreach (var device in devices.Where(d => invalid.Contains(d.PushToken!)))
+                device.Revoke(now);
+        }
+
+        await MarkPushedAsync(batch.Select(n => n.Id).ToList(), now, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task EmailAsync(IReadOnlyList<Notification> batch, CancellationToken cancellationToken)
+    {
+        var toSend = batch.Where(n => EmailTypes.Contains(n.Type)).ToList();
+        if (toSend.Count == 0 || !_email.IsConfigured) return;
+        var userIds = toSend.Select(n => n.UserId).Distinct().ToList();
+        var users = await _context.UserProfiles.AsNoTracking().Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => new { u.Email, u.FirstName, u.Locale }, cancellationToken);
+        foreach (var n in toSend)
+        {
+            if (!users.TryGetValue(n.UserId, out var u) || string.IsNullOrWhiteSpace(u.Email)) continue;
+            var message = EmailTemplates.Notification(u.Locale, u.FirstName, n.Title, n.Message, null);
+            await _email.SendAsync(message with { To = u.Email }, cancellationToken);
+        }
+    }
+
+    private Task MarkPushedAsync(List<Guid> ids, DateTimeOffset now, CancellationToken cancellationToken) =>
+        _context.Notifications.Where(n => ids.Contains(n.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.PushedAt, now), cancellationToken);
+}
+
+public static class RoleMap
+{
+    public static UserRoles ToFlag(AppType appType) => appType switch
+    {
+        AppType.Customer => UserRoles.Customer,
+        AppType.Farmer => UserRoles.Farmer,
+        AppType.Rider => UserRoles.Rider,
+        AppType.Admin => UserRoles.Admin,
+        _ => UserRoles.None
+    };
+
+    public static string ToRealmRole(AppType appType) => appType switch
+    {
+        AppType.Customer => AppRoles.Customer,
+        AppType.Farmer => AppRoles.Farmer,
+        AppType.Rider => AppRoles.Rider,
+        AppType.Admin => AppRoles.Admin,
+        _ => throw new ArgumentOutOfRangeException(nameof(appType))
+    };
+
+    public static UserRoles FromRealmRoles(IEnumerable<string> roles)
+    {
+        var result = UserRoles.None;
+        foreach (var role in roles)
+        {
+            result |= role switch
+            {
+                AppRoles.Customer => UserRoles.Customer,
+                AppRoles.Farmer => UserRoles.Farmer,
+                AppRoles.Rider => UserRoles.Rider,
+                AppRoles.Admin => UserRoles.Admin,
+                AppRoles.SuperAdmin => UserRoles.SuperAdmin,
+                _ => UserRoles.None
+            };
+        }
+        return result;
+    }
+}

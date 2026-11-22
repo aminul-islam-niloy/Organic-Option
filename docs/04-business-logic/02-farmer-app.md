@@ -1,0 +1,57 @@
+# 04.2 — Farmer app (`farmer-app`)
+
+Audience: farmers selling produce. Platform: Ionic + Angular, mobile-first (Android first, report future work
+"mobile application for farmers"), also usable in the browser. Role: `farmer`. Low digital literacy is
+expected: large buttons, Bangla by default, few steps per task, voice-friendly labels, clear status colours.
+
+## Onboarding
+
+| Step | Description | API | Rules |
+|---|---|---|---|
+| F0 | Register (`appType = Farmer`) or apply from an existing account | `Authentication/Register`, `Onboarding/Apply` | auth §4.3–4.4 |
+| F1 | Verify email, log in | `Authentication/Login` | |
+| F2 | Farmer profile: NID, farm name, experience, phone | `FarmerProfile/Upsert` | |
+| F3 | Create shop: name, description, cover photo, contact, address + map pin | `FarmerShop/Create` | BR-60 |
+| F4 | Wait for approval (status banner); can already add products as hidden drafts | `FarmerProfile/Get` | BR-60 |
+
+## Screens and use cases
+
+| # | Screen | Use cases | API | Rules |
+|---|---|---|---|---|
+| F5 | Dashboard | Today's orders, pending releases, revenue today/week/month, wallet balance, expiring products, low stock, rating | `FarmerDashboard/Summary` | |
+| F6 | Shop settings | Edit shop, open/close toggle (vacation), cover/logo, location | `FarmerShop/Get`, `Update`, `SetOpen` | BR-60 |
+| F7 | Products | List with stock, price, expiry countdown, status filter (active/hidden/expired) | `FarmerProduct/GetAll` | |
+| F8 | Add/Edit product | Name, category, tag, unit, unit price, discount %, stock, min order, preservation flag, harvested/expiry time, campaigns, images | `FarmerProduct/Upsert`, `FarmerProduct/UploadImage`, `DeleteImage` | BR-61, BR-62 |
+| F9 | Quick stock / price update | Restock, adjust (with reason), mark unavailable | `FarmerProduct/AdjustStock`, `SetAvailability` | BR-63 |
+| F10 | Inventory (time-based) | Products ordered by remaining time; sold vs unsold; stock movement history | `FarmerInventory/ByExpiry`, `FarmerInventory/Movements`, `FarmerInventory/SoldUnsold` | BR-62, BR-63 |
+| F11 | Order board | Tabs: New (waiting rider) · Preparing (rider assigned) · Ready · Released · Delivered · Cancelled; each card shows items to pack, customer area, rider name/phone/vehicle and ETA | `FarmerOrder/GetAll`, `FarmerOrder/Get` | BR-40 |
+| F12 | Prepare / release | Mark ready for pickup; when the rider arrives, release (rider shows the order no.; farmer confirms) | `FarmerOrder/MarkReady`, `FarmerOrder/Release` | BR-40 |
+| F13 | Sales reports | Daily / weekly / monthly orders and revenue, most-sold products, monthly performance chart | `FarmerReport/Sales`, `FarmerReport/TopProducts`, `FarmerReport/Monthly` | |
+| F14 | Wallet | Balance, ledger (order revenue, commission, withdrawals) | `Wallet/Get`, `Wallet/Transactions` | BR-50 |
+| F15 | Withdraw | Request (amount, method bKash/Nagad/bank, account), history, cancel pending | `Withdrawal/Request`, `Withdrawal/GetAll`, `Withdrawal/Cancel` | BR-51, BR-52 |
+| F16 | Reviews | Shop reviews and rating | `FarmerShop/Reviews` | |
+| F17 | Farmer aid & prices | Blog posts with audience Farmer (crop disease, best practices), daily market prices | `PublicContent/*` | BR-72/73 |
+| F18 | Notifications | New order, rider assigned, expiring product, withdrawal status | `Notification/*` + SignalR | BR-74 |
+| F19 | Profile & help | Profile, language, password, feedback | `Profile/*`, `Feedback/Create` | |
+
+## Key flows
+
+**Fulfil an order**
+1. Order placed → farmer gets "New order OO-… (3 items)"; card appears under *New*.
+2. Rider accepts → card moves to *Preparing* with rider details; farmer packs (perishables flagged
+   "needs preservation").
+3. Optional *Mark ready* notifies the rider.
+4. Rider arrives → farmer taps *Release* → ShopOrder `Released`. When all shops released, the customer is told
+   the order is on the way.
+5. Delivery confirmed → farmer sees "Revenue credited ৳X" and the wallet balance increases.
+
+**Time-based inventory**: the inventory screen sorts by `ExpiresAt`; products within 24 h are orange, within 2 h
+red, expired grey (hidden from customers automatically). Farmers can extend expiry or discount to sell faster.
+
+## Rules specific to farmers
+
+- Can only see and change their own shop, products and shop orders (ownership checks).
+- Cannot release a ShopOrder without an assigned rider; cannot release twice.
+- Cannot delete a product that appears in an active order; deletion is soft and hides the product.
+- Price changes never affect existing orders (snapshot, BR-12).
+- Suspended farmer/shop: products hidden, no new orders, existing orders continue.

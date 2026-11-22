@@ -1,0 +1,191 @@
+# 02 — Authentication & authorization (Keycloak)
+
+Same model as Communitrader Core: **Keycloak is the identity provider; the Web API mediates login,
+registration and token refresh; every API call carries a Keycloak access token that the API validates.**
+The Angular apps never redirect to the Keycloak login page, which keeps one native-looking login screen in the
+four apps and inside Capacitor.
+
+## 1. Keycloak setup (same layout as the reference)
+
+| Item | Value (dev) | Reference equivalent |
+|---|---|---|
+| Realm | `organic-option-dev` (`organic-option-stg`, `organic-option` for staging/prod) | `communitrader-dev` |
+| API client | `organic-option-api`: confidential, **Direct access grants ON**, Standard flow OFF, secret → `Keycloak:ClientSecret` | `communitrader-api` |
+| Admin client | `backend-admin`: confidential, **Service accounts ON**, service-account roles `realm-management: manage-users, view-users, query-users`, secret → `Keycloak:AdminSecret` | `backend-admin` |
+| Realm roles | `customer`, `farmer`, `rider`, `admin`, `super-admin` | role/user-type in DB |
+| Default role | `customer` is **not** a default role; the API assigns roles explicitly at registration | — |
+| Protocol mappers (client scope `organic-option-api-scope`, added to `organic-option-api`) | `realm roles` → claim `roles` (multivalued, access token); audience mapper → `organic-option-api` | `RoleClaimType = "roles"` |
+| Login settings | Login with email ON, duplicate emails OFF, verify email ON, brute-force detection ON | same |
+| Token lifetimes | access 15 min, SSO session idle 30 min, refresh token reuse off | reference frontend refreshes 5 min before expiry |
+| Email | Not used for user mail: verification and reset e-mails are sent by the API (Mailtrap sandbox in dev) | Communitrader custom verification e-mail |
+| Languages | Realm `supportedLocales = [en, bn]` only for the `locale` attribute; **no custom theme** (official image). All user-facing language is handled by the API and apps (section 6) | — |
+| User profile | Declarative profile; `phone_number` declared, `unmanagedAttributePolicy = ADMIN_EDIT` (Keycloak 24+ drops undeclared attributes) | CodePack Studio |
+| Version | Keycloak **26.4**, local port 8180 | CodePack Studio |
+
+The realm is generated, not hand-edited (CodePack Studio approach): `python keycloak/realm/build_realm.py` writes
+`keycloak/realm/organic-option-dev-realm.json` (clients, roles, mappers, user profile, locales, a first `super-admin`).
+Import it into the Keycloak server (official image, no custom theme). The API config uses the same Keycloak server
+as Communitrader (`auth-lite.communitrader.com`, realm `organic-option-dev`); client secrets are placeholders until
+the clients are created.
+
+## 2. API configuration (same keys as the reference)
+
+```jsonc
+"Keycloak": {
+  "Authority": "https://auth-lite.communitrader.com/realms/organic-option-dev",
+  "AdminUrl": "https://auth-lite.communitrader.com",
+  "Realm": "organic-option-dev",
+  "ClientId": "organic-option-api",
+  "ClientSecret": "<user-secrets>",
+  "AdminClientId": "backend-admin",
+  "AdminSecret": "<user-secrets>",
+  "ApiBaseUrl": "https://localhost:7001",
+  "AngularBaseUrl": "http://localhost:4201",
+  "PostVerificationRedirectUrl": "http://localhost:4201/auth/login",
+  "RequireHttpsMetadata": false,
+  "ValidateAudience": false,
+  "Audience": "organic-option-api"
+},
+"Jwt": { "Secret": "<user-secrets>", "Issuer": "organic-option-backend", "Audience": "organic-option-api" }
+```
+
+JWT bearer validation (`Program.cs → AddKeycloakAuthentication`), mirroring the reference `ConfigureAuthService`:
+
+- `JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear()` so claim names stay `sub`, `roles`, `email`.
+- `Authority = Keycloak:Authority`, `RequireHttpsMetadata` from config (true outside development).
+- `ValidateIssuer = true`, `ValidIssuers = [Keycloak:Authority, Jwt:Issuer]`.
+- `ValidateAudience = Keycloak:ValidateAudience` (false by default, like the reference).
+- `NameClaimType = "preferred_username"`, `RoleClaimType = "roles"`, `ClockSkew = TimeSpan.Zero`.
+- `OnAuthenticationFailed`: expired token → response header `IS_TOKEN_EXPIRED: true`.
+- `OnMessageReceived`: for `/hubs/notify`, read the token from the `access_token` query string.
+- `KeycloakRolesClaimsTransformation` also copies `realm_access.roles` into `roles` claims, so the API works
+  even if the realm-roles mapper is missing.
+
+## 3. Roles, apps and policies
+
+| Realm role | App | Policy / attribute | Notes |
+|---|---|---|---|
+| `customer` | customer-app | `[AuthorizeCustomer]` | Given at customer registration |
+| `farmer` | farmer-app | `[AuthorizeFarmer]` | Given at farmer registration; selling needs an **approved** `FarmerProfile` (checked in handlers) |
+| `rider` | rider-app | `[AuthorizeRider]` | Given at rider registration; receiving offers needs an **approved** `RiderProfile` |
+| `admin` | admin-app | `[AuthorizeAdmin]` (admin or super-admin) | Created by a super-admin only |
+| `super-admin` | admin-app | `[AuthorizeSuperAdmin]` | Seeded; manages admins and platform settings |
+
+A single person may hold several roles (for example a farmer who also buys as a customer). The same
+Keycloak account then signs into several apps.
+
+Every API request is also checked in the handler for **ownership** (shop belongs to the current farmer,
+delivery belongs to the current rider, order belongs to the current customer) and **profile status**
+(`UserProfile.Status == Active`; farmer/rider verification approved where required).
+
+## 4. Flows
+
+### 4.1 Login (all apps): `POST /api/Authentication/Login` (anonymous, `PolicyAuth`)
+
+```
+App → API   { userName, password, appType: Customer|Farmer|Rider|Admin }
+API → KC    password grant (client organic-option-api + secret), scope "openid profile email"
+API         email_verified must be true, else 401 "Please verify your email address"
+API         token roles must contain the role for appType, else 403 "This account is not registered for the <app> app"
+API         load/create UserProfile (Id = sub), status must be Active, write UserLoginLog
+API → App   { access_token, refresh_token, expires_in, loginInfo { userId, email, fullName, roles[], appType,
+              profileStatus, farmerStatus?, riderStatus?, avatarUrl } }
+```
+
+The Angular `IdentityService` stores tokens (Capacitor Preferences on mobile, localStorage on web), adds
+`Authorization: Bearer` in an interceptor, refreshes 5 minutes before expiry and on a 401 (single in-flight
+refresh), and logs out after 30 minutes of inactivity — the same behaviour as the reference
+`identity.service.ts` / `identity.interceptor.ts`.
+
+### 4.2 Refresh / logout
+
+- `POST /api/Authentication/RefreshToken { refreshToken }` → Keycloak `refresh_token` grant → new token pair.
+- `POST /api/Authentication/Logout { refreshToken }` → Keycloak logout endpoint revokes the session.
+
+### 4.3 Registration (per app): `POST /api/Authentication/Register` (anonymous, `PolicyAuth`)
+
+```
+App → API   { firstName, lastName, email, phoneNumber, password, appType }
+API         appType Admin is rejected (admins are created by a super-admin)
+API         email must not exist in UserProfiles (case-insensitive)
+API → KC    admin token (client credentials, backend-admin + AdminSecret)
+API → KC    POST /admin/realms/{realm}/users  { username=email, email, firstName, lastName, enabled, emailVerified=false, credentials }
+API → KC    assign realm role (customer | farmer | rider)
+API         insert UserProfile (Id = Keycloak user id, Roles flags)
+            farmer → FarmerProfile(VerificationStatus = Pending); rider → RiderProfile(VerificationStatus = Pending)
+API         e-mail with a one-time link {app}/auth/verify-email?token=… in the user's language (identity.UserActionTokens)
+App → API   POST /api/Authentication/VerifyEmail { token }  → API → KC PUT /users/{id} { emailVerified: true }
+on any failure after the Keycloak user exists → DELETE the Keycloak user (compensation, like the reference)
+```
+
+### 4.4 Adding a role to an existing account ("become a farmer/rider")
+
+`POST /api/Onboarding/Apply { appType: Farmer|Rider, ...profile fields }` (authenticated): creates the
+pending profile and assigns the Keycloak role. The account then signs into the farmer/rider app and sees
+"verification pending" until an admin approves.
+
+### 4.5 Password
+
+- Forgot password: `POST /api/Authentication/ForgotPassword { email }` (`PolicyAuthCode`) → the API e-mails a one-time
+  link `{app}/auth/reset-password?token=…` (30 min) in the user's language; the app calls
+  `POST /api/Authentication/ResetPassword { token, newPassword }` → Keycloak `reset-password` admin call. The response
+  is the same whether or not the e-mail exists.
+- Change password (logged in): `POST /api/Authentication/ChangePassword { currentPassword, newPassword }` →
+  verify the current password with a password grant, then `PUT /users/{id}/reset-password`.
+- Resend verification: `POST /api/Authentication/ResendVerification { email }` (`PolicyAuthCode`).
+
+### 4.6 Admin user management (admin-app)
+
+Create admin (super-admin only), suspend/activate (Keycloak `enabled=false` + `UserProfile.Status`), assign or
+remove app roles, force logout (`POST /users/{id}/logout`), reset password email.
+
+### 4.7 Google sign-in (phase 2)
+
+Keycloak identity brokering with Google (`kc_idp_hint=google`) through the backend callback flow used in the
+reference (`GetSocialLoginUrl` → `SocialLoginCallback`). Tracked as BE-062.
+
+## 5. Current-user access in code
+
+```csharp
+public interface ICurrentUserService            // OrganicOption.Shared
+{
+    string? UserId { get; }                     // Keycloak "sub"
+    string? UserName { get; }                   // preferred_username
+    string? Email { get; }
+    IReadOnlyCollection<string> Roles { get; }
+    bool IsAuthenticated { get; }
+    bool IsInRole(string role);
+    string? UserIPAddress { get; }              // x-client-ip header or remote IP
+}
+
+public interface ICoreService                   // OrganicOption.Common
+{
+    ICoreDbContext Context { get; }
+    Guid CurrentUserId { get; }                 // throws UnAuthorizedException if anonymous
+    bool IsAdmin { get; }                       // admin or super-admin role
+    ...
+}
+```
+
+## 6. Language (en/bn) without Keycloak, and push
+
+Language does not depend on Keycloak at all:
+
+- **Request language**: apps send `X-Locale: bn|en` (or `Accept-Language`). Without a header the API uses the saved
+  `UserProfiles.Locale`, else `en` (`ICoreService.CurrentLocale`).
+- **Texts the API produces**: option-set labels (`Lookup/Options`), category names (`NameBn`), notification texts
+  (rendered per recipient), transactional e-mails (verification, reset, order/payout notices — `EmailTemplates`),
+  and error messages (`BanglaErrorMessages` + FluentValidation built-in Bengali messages via request culture).
+- **Profile**: `Profile/Update` saves `Locale` locally; mirroring to the Keycloak `locale` attribute is best-effort only.
+- Keycloak's own pages are not shown to users (login happens in the apps through the API), so no Keycloak theme is needed.
+- Push: each app installation calls `POST api/Device/Register` with a client-generated device id and its FCM token;
+  logout (with `deviceId`) or `Device/Unregister` revokes it; tokens FCM reports as invalid are revoked automatically.
+
+## 7. Security checklist
+
+- Leaked legacy secrets (Google OAuth client secret, Stripe test key, SMTP) must be **rotated**; they are in git
+  history of `appsettings.json`.
+- HTTPS everywhere outside development; `RequireHttpsMetadata = true` in staging/production.
+- Rate limits on login/register/forgot-password; Keycloak brute-force detection on.
+- Never log tokens or passwords; never return whether an email exists from forgot-password.
+- CORS: only the four app origins plus Capacitor origins.

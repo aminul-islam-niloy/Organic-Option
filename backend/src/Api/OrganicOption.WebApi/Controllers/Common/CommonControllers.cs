@@ -1,0 +1,138 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using OrganicOption.Application.ApplicationLogic.ContentLogic;
+using OrganicOption.Application.ApplicationLogic.EngagementLogic;
+using OrganicOption.Application.ApplicationLogic.IdentityLogic.Command;
+using OrganicOption.Application.ApplicationLogic.IdentityLogic.Model;
+using OrganicOption.Application.ApplicationLogic.LookupLogic;
+using OrganicOption.Application.ApplicationLogic.ProfileLogic;
+using OrganicOption.Shared.Base;
+using OrganicOption.Shared.Models;
+using OrganicOption.WebApi.Infrastructure;
+
+namespace OrganicOption.WebApi.Controllers.Common;
+
+/// <summary>Login, registration and password flows for all four apps (Keycloak behind the API).</summary>
+public class AuthenticationController : BaseController
+{
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<IdentityResponseModel>> Login(LoginCommand command, CancellationToken ct)
+    {
+        command.UserAgent = Request.Headers.UserAgent.ToString();
+        return Ok(await Mediator.Send(command, ct));
+    }
+
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<IdentityResponseModel>> RefreshToken(RefreshTokenCommand command, CancellationToken ct) =>
+        Ok(await Mediator.Send(command, ct));
+
+    [HttpPost, AllowAnonymous]
+    public async Task<ActionResult<bool>> Logout(LogoutCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<RegisterResponseModel>> Register(RegisterCommand command, CancellationToken ct) =>
+        Ok(await Mediator.Send(command, ct));
+
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuthCode)]
+    public async Task<ActionResult<bool>> ForgotPassword(ForgotPasswordCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuthCode)]
+    public async Task<ActionResult<bool>> ResendVerification(ResendVerificationCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>Confirms the e-mail link (token) sent by the API.</summary>
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<bool>> VerifyEmail(VerifyEmailCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>Sets a new password with the reset link (token) sent by the API.</summary>
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<bool>> ResetPassword(ResetPasswordCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<bool>> ChangePassword(ChangePasswordCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+/// <summary>Add the farmer / rider / customer role to the signed-in account (auth §4.4).</summary>
+public class OnboardingController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<bool>> Apply(ApplyForAppCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+public class ProfileController : BaseController
+{
+    [HttpGet]
+    public async Task<ActionResult<MyProfileModel>> Me(CancellationToken ct) => Ok(await Mediator.Send(new GetMyProfileQuery(), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> Update(UpdateMyProfileCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> UpdateLocation(UpdateMyLocationCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost, RequestSizeLimit(3 * 1024 * 1024)]
+    public async Task<ActionResult<string>> UploadAvatar(IFormFile file, CancellationToken ct)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new SetAvatarCommand { Content = stream, FileName = file.FileName, ContentType = file.ContentType }, ct));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> Deactivate(DeactivateMyAccountCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<UserAddressModel>>> Addresses(CancellationToken ct) => Ok(await Mediator.Send(new GetMyAddressesQuery(), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<Guid>> UpsertAddress(UpsertMyAddressCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost("{id:guid}")]
+    public async Task<ActionResult<bool>> DeleteAddress(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteMyAddressCommand { Id = id }, ct));
+}
+
+/// <summary>Push registration per app installation (CodePack device model).</summary>
+public class DeviceController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<bool>> Register(RegisterDeviceCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost("{deviceId:guid}")]
+    public async Task<ActionResult<bool>> Unregister(Guid deviceId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new UnregisterDeviceCommand { DeviceId = deviceId }, ct));
+}
+
+/// <summary>Option lists for dropdowns (CodePack style: code catalogue + localized labels).</summary>
+public class LookupController : BaseController
+{
+    /// <param name="names">Comma-separated option-set names, e.g. <c>order_status,payment_method</c>; empty = all.</param>
+    [HttpGet, AllowAnonymous]
+    public async Task<ActionResult<IReadOnlyList<OptionSetModel>>> Options([FromQuery] string? names, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetOptionSetsQuery
+        {
+            Names = string.IsNullOrWhiteSpace(names) ? null : names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        }, ct));
+
+    [HttpGet, AllowAnonymous]
+    public async Task<ActionResult<IReadOnlyList<LookupItem>>> Categories(CancellationToken ct) => Ok(await Mediator.Send(new GetCategoryOptionsQuery(), ct));
+
+    [HttpGet, AllowAnonymous]
+    public async Task<ActionResult<IReadOnlyList<LookupItem>>> Tags(CancellationToken ct) => Ok(await Mediator.Send(new GetTagOptionsQuery(), ct));
+}
+
+public class NotificationController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<NotificationModel>>> GetAll(GetMyNotificationsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpGet]
+    public async Task<ActionResult<int>> UnreadCount(CancellationToken ct) => Ok(await Mediator.Send(new GetMyUnreadCountQuery(), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<int>> MarkRead(MarkNotificationsReadCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+public class FeedbackController : BaseController
+{
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<Guid>> Create(CreateFeedbackCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}

@@ -1,0 +1,75 @@
+namespace OrganicOption.Infrastructure.Integrations;
+
+/// <summary>Section <c>Keycloak</c> — same keys as the Communitrader reference service.</summary>
+public sealed class KeycloakOptions
+{
+    public const string Section = "Keycloak";
+    public string Authority { get; set; } = string.Empty;
+    public string AdminUrl { get; set; } = string.Empty;
+    public string Realm { get; set; } = string.Empty;
+    public string ClientId { get; set; } = string.Empty;
+    public string ClientSecret { get; set; } = string.Empty;
+    public string AdminClientId { get; set; } = "backend-admin";
+    public string AdminSecret { get; set; } = string.Empty;
+    public string? ApiBaseUrl { get; set; }
+    public string? AngularBaseUrl { get; set; }
+    public string? PostVerificationRedirectUrl { get; set; }
+    public bool RequireHttpsMetadata { get; set; }
+    public bool ValidateAudience { get; set; }
+    public string Audience { get; set; } = "organic-option-api";
+
+    public string TokenEndpoint => $"{Authority.TrimEnd('/')}/protocol/openid-connect/token";
+    public string LogoutEndpoint => $"{Authority.TrimEnd('/')}/protocol/openid-connect/logout";
+    public string AdminRealmUrl => $"{AdminUrl.TrimEnd('/')}/admin/realms/{Realm}";
+}
+
+/// <summary>Section <c>AwsSettings</c> — same shape as the reference (<c>AwsS3Settings</c>) plus provider switch.</summary>
+public sealed class FileStorageOptions
+{
+    public const string Section = "AwsSettings";
+    /// <summary>"S3" or "Local".</summary>
+    public string Provider { get; set; } = "Local";
+    public string? AccessKey { get; set; }
+    public string? SecretKey { get; set; }
+    public string? BucketName { get; set; }
+    /// <summary>Key prefix inside the bucket, e.g. <c>organic-option/dev</c> so the bucket can be shared.</summary>
+    public string FolderName { get; set; } = "organic-option";
+    public string Region { get; set; } = "ap-south-1";
+    /// <summary>Public base URL of the bucket (or CDN). Defaults to https://{bucket}.s3.{region}.amazonaws.com.</summary>
+    public string? PublicBaseUrl { get; set; }
+    /// <summary>Local provider: folder under the WebApi content root.</summary>
+    public string LocalRootPath { get; set; } = "wwwroot/uploads";
+    /// <summary>Local provider: URL prefix served by the WebApi static files middleware.</summary>
+    public string LocalPublicBaseUrl { get; set; } = "/uploads";
+}
+
+/// <summary>Section <c>Smtp</c> — Mailtrap sandbox in development (sandbox.smtp.mailtrap.io:2525).</summary>
+public sealed class SmtpOptions
+{
+    public const string Section = "Smtp";
+    public string Host { get; set; } = string.Empty;
+    public int Port { get; set; } = 2525;
+    public bool EnableSsl { get; set; } = true;
+    public string? UserName { get; set; }
+    public string? Password { get; set; }
+    public string FromAddress { get; set; } = "no-reply@organicoption.com.bd";
+    public string FromName { get; set; } = "Organic Option";
+}
+
+/// <summary>Section <c>Stripe</c> — test-mode keys only in development (sk_test_..., whsec_...).</summary>
+public sealed class StripeOptions
+{
+    public const string Section = "Stripe";
+    public string? SecretKey { get; set; }
+    public string? PublishableKey { get; set; }
+    public string? WebhookSecret { get; set; }
+}
+
+/// <summary>Section <c>Push:Fcm</c> (CodePack Studio model).</summary>
+public sealed class FcmOptions
+{
+    public const string Section = "Push:Fcm";
+    public string ProjectId { get; set; } = string.Empty;
+    /// <summary>Service-account JSON (inline) or a path to the JSON file.</summary>
+    public string ServiceAccount { get; set; } = string.Empty;
+}

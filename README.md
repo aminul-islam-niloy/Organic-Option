@@ -1,114 +1,40 @@
-## Organic Option
+# Organic Option
 
-**Organic Option** is an ASP.NET Core 6 web application designed to facilitate direct farming, allowing customers to buy fresh products directly from local farmers without the need for a middleman. This platform connects Farmers, Riders, Customers, and Admins in a seamless environment, ensuring the delivery of fresh produce while supporting local agriculture.
+Direct farmer-to-customer marketplace for fresh produce with its own delivery-rider network (Bangladesh).
+Version 2 is a rebuild of the original ASP.NET Core 6 MVC application into a clean-architecture Web API with
+PostgreSQL + PostGIS and Keycloak, and four separately built Angular apps.
 
-## Features
+| Folder | Contents | Status |
+|---|---|---|
+| `backend/` | ASP.NET Core 10 Web API + worker (clean architecture), EF Core migrations, unit tests | Code complete, builds, 48 unit tests green; not yet run against a live stack |
+| `keycloak/` | Realm builder (`realm/build_realm.py`) and en/bn login + e-mail theme | Ready |
+| `frontend/` | Angular monorepo: customer, farmer, rider (Ionic) and admin (ng-zorro) apps | Planned |
+| `docs/` | Architecture, auth, database, business logic per app, migration plan, task tracker | Current |
+| `legacy/OrganicOption.Mvc/` | Original MVC application (reference only) | Frozen |
 
-- **Customer to FarmerShop**: Customers can directly purchase products from local FarmerShops, eliminating the middleman.
-- **Category-Based Products**: Shops are categorized by the types of products they offer, making it easy for customers to find what they need.
-- **Location-Based Shopping**: Shops are associated with latitude and longitude, allowing customers to find nearby FarmerShops.
-- **Farmer Blog**: Farmers can share blogs related to farming tips, news, and more.
-- **Daily Price List**: A daily price list is available to inform customers of current product prices.
-- **Payment System**: Integrated with Stripe for secure and convenient payments.
-- **Notification System**: Real-time notifications for customers, riders, and farmers.
-- **Email Verification**: Secure registration process with email verification.
-- **Google Authentication**: Quick and easy sign-in with Google.
-- **Admin Panel**: Comprehensive admin panel to manage the platform, including shops, users, blogs, and more.
+Start with [`docs/00-project-understanding.md`](docs/00-project-understanding.md), then
+[`docs/01-backend-architecture.md`](docs/01-backend-architecture.md) and the
+[task tracker](docs/TASK_TRACKER.md).
 
-### Getting Started
+## Backend quick start
 
-### Prerequisites
+Requirements: .NET 10 SDK, PostgreSQL 18 with **PostGIS** (local: `localhost`, user `postgres`), Keycloak realm
+`organic-option-dev` (client secrets go into `appsettings.json` when issued).
 
-- [.NET 6 SDK](https://dotnet.microsoft.com/download/dotnet/6.0)
-- [SQL Server](https://www.microsoft.com/en-us/sql-server/sql-server-downloads)
-- [Visual Studio 2022](https://visualstudio.microsoft.com/vs/) (recommended IDE)
+```bash
+cd backend
+dotnet tool restore
+dotnet run --project src/Api/OrganicOption.WebApi        # migrates the DB on start (Database:MigrateOnStartup); Swagger UI at /api
+dotnet run --project src/Worker/OrganicOption.Worker     # dispatch, expiry and retention jobs
+```
 
-### Installation
+Local credentials are in `src/Api/OrganicOption.WebApi/appsettings.json` and `src/Worker/OrganicOption.Worker/appsettings.json`
+(local build only). Development integrations: Mailtrap sandbox (SMTP), Stripe test mode, SSLCommerz sandbox, local file
+storage (S3 with Communitrader's `AwsSettings` shape for shared environments), FCM when a Firebase project is set.
+Languages: English and Bangla, handled by the API (`X-Locale` / `Accept-Language` header, saved profile language).
+Currency: BDT (৳) only.
 
-1. **Clone the repository:**
+## Security note
 
-    ```bash
-    git clone https://github.com/aminul-islam-niloy/Organic-Option.git
-    cd Organic-Option
-    ```
-
-2. **Set up the database:**
-
-   - Update the connection string in `appsettings.json` to point to your SQL Server instance.
-   
- 
-    ```
-        "ConnectionStrings": {
-        "DefaultConnection": "Server=AMINUL\\SQLEXPRESS;Database=TheOrganicOption;Trusted_Connection=True;MultipleActiveResultSets=true"
-        }
-    ```
-
-   - 
-   - Run the following command to apply migrations and set up the database:
-
-     ```bash
-     dotnet ef database update
-     ```
-
-3. **Run the application:**
-
-    ```bash
-    dotnet run
-    ```
-
-4. **Access the application:**
-
-   Open your browser and go to `https://localhost:5001` (or the port specified in your `launchSettings.json`).
-
-## Project Structure
-
-- **Models**: Contains the data models for the application, such as `Farmer`, `Customer`, `Rider`, `Admin`, `Product`, `Order`, etc.
-- **Area**: Handles incoming HTTP requests and returns responses, managing the application’s logic for different user roles.
-- **Views**: Contains Razor views for rendering the UI.
-- **Services**: Custom services for handling business logic, such as payment processing, notification sending, etc.
-- **Data**: Contains the DbContext and migration files for database management.
-
-## Key Features Implementation
-
-### 1. **Location-Based FarmerShop Search**
-
-   Customers can search for nearby FarmerShops based on their current location (latitude and longitude). This is achieved using geolocation APIs and spatial queries in SQL.
-
-### 2. **Payment System**
-
-   Integrated with Stripe, allowing customers to make secure payments for their purchases directly through the platform.
-
-### 3. **Notification System**
-
-   Real-time notifications are sent to customers, farmers, and riders using SignalR, ensuring everyone is informed about their activities.
-
-### 4. **Blog and Daily Price List**
-
-   Farmers can create blog posts to share knowledge, while the daily price list keeps customers informed of current prices for fresh products.
-
-### 5. **Authentication and Authorization**
-
-   - Email verification is implemented for secure user registration.
-   - Google authentication is available for easy login.
-   - Role-based access control ensures that only authorized users can access specific features.
-
-## Contributing
-
-Contributions are welcome! Please follow these steps to contribute:
-
-1. Fork the repository.
-2. Create a new branch for your feature or bug fix.
-3. Make your changes.
-4. Submit a pull request with a description of your changes.
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Contact
-
-For any questions or support, please reach out to [Aminul Islam Niloy](https://github.com/aminul-islam-niloy).
-
----
-
-Thank you for using **Organic Option**! Supporting local farmers and delivering fresh produce directly to your doorstep.
+The legacy `appsettings.json` committed a Google OAuth client secret, a Stripe test key and SMTP credentials. They
+remain in git history and must be rotated.

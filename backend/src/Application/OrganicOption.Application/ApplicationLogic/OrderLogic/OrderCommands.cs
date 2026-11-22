@@ -1,0 +1,241 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.Common;
+using OrganicOption.Application.Services;
+using OrganicOption.Common.Contracts;
+using OrganicOption.Domain.Entities;
+using OrganicOption.Domain.Enums;
+using OrganicOption.Shared.Exceptions;
+using OrganicOption.Shared.Mediator;
+
+namespace OrganicOption.Application.ApplicationLogic.OrderLogic;
+
+/// <summary>Customer cancels (BR-02/03).</summary>
+public class CancelMyOrderCommand : IRequest<bool>
+{
+    public Guid OrderId { get; set; }
+    public string Reason { get; set; } = string.Empty;
+
+    public class Handler : IRequestHandler<CancelMyOrderCommand, bool>
+    {
+        private readonly ICoreService _service;
+        private readonly IOrderWorkflow _workflow;
+        private readonly INotificationService _notifications;
+
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications)
+        {
+            _service = service;
+            _workflow = workflow;
+            _notifications = notifications;
+        }
+
+        public async Task<bool> Handle(CancelMyOrderCommand request, CancellationToken cancellationToken)
+        {
+            var order = await _service.Context.Orders.FirstOrDefaultAsync(o => o.Id == request.OrderId && o.CustomerId == _service.CurrentUserId, cancellationToken)
+                        ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
+            var anyReleased = await _service.Context.ShopOrders.AnyAsync(s => s.OrderId == order.Id && s.Status == ShopOrderStatus.Released, cancellationToken);
+            if (!OrderRules.CanCustomerCancel(order.Status, anyReleased))
+                throw new BadRequestException("This order can no longer be cancelled.");
+
+            await _workflow.CancelAsync(order, request.Reason.Trim(), _service.CurrentUser.UserId, cancellationToken);
+            await OrderNotifications.QueueCancelledAsync(_service.Context, _notifications, order, cancellationToken);
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            return true;
+        }
+    }
+}
+
+public class CancelMyOrderCommandValidator : AbstractValidator<CancelMyOrderCommand>
+{
+    public CancelMyOrderCommandValidator()
+    {
+        RuleFor(x => x.OrderId).NotEmpty();
+        RuleFor(x => x.Reason).NotEmpty().MaximumLength(500);
+    }
+}
+
+/// <summary>Admin cancels any order that is not delivered (A10/A12).</summary>
+public class AdminCancelOrderCommand : IRequest<bool>
+{
+    public Guid OrderId { get; set; }
+    public string Reason { get; set; } = string.Empty;
+
+    public class Handler : IRequestHandler<AdminCancelOrderCommand, bool>
+    {
+        private readonly ICoreService _service;
+        private readonly IOrderWorkflow _workflow;
+        private readonly INotificationService _notifications;
+
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications)
+        {
+            _service = service;
+            _workflow = workflow;
+            _notifications = notifications;
+        }
+
+        public async Task<bool> Handle(AdminCancelOrderCommand request, CancellationToken cancellationToken)
+        {
+            var order = await _service.Context.Orders.FirstOrDefaultAsync(o => o.Id == request.OrderId, cancellationToken)
+                        ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
+            if (order.Status is OrderStatus.Delivered or OrderStatus.Cancelled)
+                throw new BadRequestException("Delivered or cancelled orders cannot be cancelled.");
+
+            await _workflow.CancelAsync(order, request.Reason.Trim(), _service.CurrentUser.UserId, cancellationToken);
+            await OrderNotifications.QueueCancelledAsync(_service.Context, _notifications, order, cancellationToken);
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            return true;
+        }
+    }
+}
+
+public class AdminCancelOrderCommandValidator : AbstractValidator<AdminCancelOrderCommand>
+{
+    public AdminCancelOrderCommandValidator()
+    {
+        RuleFor(x => x.OrderId).NotEmpty();
+        RuleFor(x => x.Reason).NotEmpty().MaximumLength(500);
+    }
+}
+
+/// <summary>Admin re-dispatches a failed delivery (A12).</summary>
+public class AdminRedispatchOrderCommand : IRequest<bool>
+{
+    public Guid OrderId { get; set; }
+
+    public class Handler : IRequestHandler<AdminRedispatchOrderCommand, bool>
+    {
+        private readonly ICoreService _service;
+        private readonly IOrderWorkflow _workflow;
+        private readonly IDispatchService _dispatch;
+
+        public Handler(ICoreService service, IOrderWorkflow workflow, IDispatchService dispatch)
+        {
+            _service = service;
+            _workflow = workflow;
+            _dispatch = dispatch;
+        }
+
+        public async Task<bool> Handle(AdminRedispatchOrderCommand request, CancellationToken cancellationToken)
+        {
+            var order = await _service.Context.Orders.FirstOrDefaultAsync(o => o.Id == request.OrderId, cancellationToken)
+                        ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
+            if (order.Status != OrderStatus.DeliveryFailed)
+                throw new BadRequestException("Only failed deliveries can be re-dispatched.");
+
+            await _service.Context.Deliveries.Where(d => d.OrderId == order.Id).ExecuteDeleteAsync(cancellationToken);
+            await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id && s.Status != ShopOrderStatus.Cancelled)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ShopOrderStatus.Pending).SetProperty(x => x.ReleasedAt, (DateTimeOffset?)null), cancellationToken);
+            order.DispatchAttempts = 0;
+            _workflow.ChangeStatus(order, OrderStatus.Placed, _service.CurrentUser.UserId, "Re-dispatched by admin");
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            await _dispatch.TryDispatchAsync(order.Id, cancellationToken);
+            return true;
+        }
+    }
+}
+
+/// <summary>Farmer marks a shop order ready for pickup (F12, optional step).</summary>
+public class MarkShopOrderReadyCommand : IRequest<bool>
+{
+    public Guid ShopOrderId { get; set; }
+
+    public class Handler : IRequestHandler<MarkShopOrderReadyCommand, bool>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<bool> Handle(MarkShopOrderReadyCommand request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            var shopOrder = await _service.Context.ShopOrders.FirstOrDefaultAsync(s => s.Id == request.ShopOrderId && s.ShopId == shop.Id, cancellationToken)
+                            ?? throw new NotFoundException(ErrorMessages.ShopOrderNotFound);
+            if (shopOrder.Status is not (ShopOrderStatus.Pending or ShopOrderStatus.Preparing))
+                throw new BadRequestException("This order cannot be marked ready now.");
+            shopOrder.Status = ShopOrderStatus.ReadyForPickup;
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+    }
+}
+
+/// <summary>
+/// Farmer hands the shop order to the assigned rider (BR-40). When every shop order of the order is released the
+/// order is on delivery and the customer is told.
+/// </summary>
+public class ReleaseShopOrderCommand : IRequest<bool>
+{
+    public Guid ShopOrderId { get; set; }
+
+    public class Handler : IRequestHandler<ReleaseShopOrderCommand, bool>
+    {
+        private readonly ICoreService _service;
+        private readonly IOrderWorkflow _workflow;
+        private readonly INotificationService _notifications;
+        private readonly IRealtimePublisher _realtime;
+
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IRealtimePublisher realtime)
+        {
+            _service = service;
+            _workflow = workflow;
+            _notifications = notifications;
+            _realtime = realtime;
+        }
+
+        public async Task<bool> Handle(ReleaseShopOrderCommand request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            var shopOrder = await _service.Context.ShopOrders.Include(s => s.Order)
+                                .FirstOrDefaultAsync(s => s.Id == request.ShopOrderId && s.ShopId == shop.Id, cancellationToken)
+                            ?? throw new NotFoundException(ErrorMessages.ShopOrderNotFound);
+            var order = shopOrder.Order!;
+
+            if (shopOrder.Status == ShopOrderStatus.Released)
+                throw new BadRequestException("This order was already released.");
+            if (order.Status != OrderStatus.RiderAssigned || shopOrder.Status is ShopOrderStatus.Cancelled or ShopOrderStatus.Delivered)
+                throw new BadRequestException("A rider must be assigned before you release the order.");
+
+            var delivery = await _service.Context.Deliveries.Include(d => d.Rider)
+                               .FirstOrDefaultAsync(d => d.OrderId == order.Id && d.Status == DeliveryStatus.Assigned, cancellationToken)
+                           ?? throw new BadRequestException("A rider must be assigned before you release the order.");
+
+            var now = DateTimeOffset.UtcNow;
+            shopOrder.Status = ShopOrderStatus.Released;
+            shopOrder.ReleasedAt = now;
+
+            await _notifications.QueueAsync(new NotificationRequest(delivery.Rider!.UserId, NotificationType.OrderReleased,
+                new object?[] { order.OrderNo, shop.Name }, "/delivery", nameof(Order), order.Id), cancellationToken);
+
+            var allReleased = !await _service.Context.ShopOrders.AnyAsync(s => s.OrderId == order.Id && s.Id != shopOrder.Id
+                && s.Status != ShopOrderStatus.Released && s.Status != ShopOrderStatus.Cancelled, cancellationToken);
+            if (allReleased)
+            {
+                delivery.Status = DeliveryStatus.PickedUp;
+                delivery.PickedUpAt = now;
+                _workflow.ChangeStatus(order, OrderStatus.OnDelivery, _service.CurrentUser.UserId, "All items picked up");
+                await _notifications.QueueAsync(new NotificationRequest(order.CustomerId, NotificationType.OrderOnDelivery,
+                    new object?[] { order.OrderNo }, $"/orders/{order.Id}/track", nameof(Order), order.Id), cancellationToken);
+            }
+
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            if (allReleased)
+                await _realtime.PublishToUserAsync(order.CustomerId, RealtimeEvents.OrderStatusChanged, new { OrderId = order.Id, Status = order.Status }, cancellationToken);
+            return true;
+        }
+    }
+}
+
+internal static class OrderNotifications
+{
+    public static async Task QueueCancelledAsync(ICoreDbContext context, INotificationService notifications, Order order, CancellationToken cancellationToken)
+    {
+        var shopOwners = await context.ShopOrders.Where(s => s.OrderId == order.Id).Select(s => s.Shop!.OwnerUserId).Distinct().ToListAsync(cancellationToken);
+        var riderUser = await context.Deliveries.Where(d => d.OrderId == order.Id).Select(d => (Guid?)d.Rider!.UserId).FirstOrDefaultAsync(cancellationToken);
+        var recipients = shopOwners.Append(order.CustomerId);
+        if (riderUser is { } r) recipients = recipients.Append(r);
+        await notifications.QueueAsync(recipients.Distinct().Select(u => new NotificationRequest(u, NotificationType.OrderCancelled,
+            new object?[] { order.OrderNo }, $"/orders/{order.Id}", nameof(Order), order.Id)), cancellationToken);
+    }
+}

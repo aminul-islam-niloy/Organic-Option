@@ -1,0 +1,152 @@
+using Microsoft.AspNetCore.Mvc;
+using OrganicOption.Application.ApplicationLogic.InventoryLogic;
+using OrganicOption.Application.ApplicationLogic.OrderLogic;
+using OrganicOption.Application.ApplicationLogic.ProductLogic;
+using OrganicOption.Application.ApplicationLogic.ShopLogic;
+using OrganicOption.Application.ApplicationLogic.WalletLogic;
+using OrganicOption.Domain.Enums;
+using OrganicOption.Shared.Base;
+using OrganicOption.Shared.Models;
+using OrganicOption.Shared.Security;
+
+namespace OrganicOption.WebApi.Controllers.Farmer;
+
+[AuthorizeFarmer]
+public class FarmerProfileController : BaseController
+{
+    [HttpGet]
+    public async Task<ActionResult<FarmerProfileModel>> Get(CancellationToken ct) => Ok(await Mediator.Send(new GetMyFarmerProfileQuery(), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<Guid>> Upsert(UpsertMyFarmerProfileCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+[AuthorizeFarmer]
+public class FarmerShopController : BaseController
+{
+    [HttpGet]
+    public async Task<ActionResult<ShopDetailModel>> Get(CancellationToken ct) => Ok(await Mediator.Send(new GetMyShopQuery(), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<Guid>> Save(SaveMyShopCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> SetOpen(SetMyShopOpenCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost, RequestSizeLimit(3 * 1024 * 1024)]
+    public async Task<ActionResult<string>> UploadImage([FromQuery] ShopImageKind kind, IFormFile file, CancellationToken ct)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new SetMyShopImageCommand { Kind = kind, Content = stream, FileName = file.FileName, ContentType = file.ContentType }, ct));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<ShopReviewModel>>> Reviews(PagedRequest paging, CancellationToken ct)
+    {
+        var shop = await Mediator.Send(new GetMyShopQuery(), ct);
+        return Ok(await Mediator.Send(new GetShopReviewsQuery { ShopId = shop.Id, PageIndex = paging.PageIndex, PageSize = paging.PageSize }, ct));
+    }
+}
+
+[AuthorizeFarmer]
+public class FarmerProductController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<FarmerProductModel>>> GetAll(GetMyProductsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<FarmerProductModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetMyProductQuery { Id = id }, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<Guid>> Upsert(UpsertMyProductCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<decimal>> AdjustStock(AdjustMyProductStockCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> SetAvailability(SetMyProductAvailabilityCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost("{id:guid}")]
+    public async Task<ActionResult<bool>> Delete(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteMyProductCommand { ProductId = id }, ct));
+
+    [HttpPost("{id:guid}"), RequestSizeLimit(3 * 1024 * 1024)]
+    public async Task<ActionResult<ProductImageModel>> UploadImage(Guid id, IFormFile file, CancellationToken ct)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new AddMyProductImageCommand { ProductId = id, Content = stream, FileName = file.FileName, ContentType = file.ContentType }, ct));
+    }
+
+    [HttpPost("{imageId:guid}")]
+    public async Task<ActionResult<bool>> DeleteImage(Guid imageId, CancellationToken ct) => Ok(await Mediator.Send(new DeleteMyProductImageCommand { ImageId = imageId }, ct));
+}
+
+[AuthorizeFarmer]
+public class FarmerInventoryController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<FarmerProductModel>>> ByExpiry(PagedRequest paging, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetMyProductsQuery { Sort = "expiry", Status = ProductStatus.Active, PageIndex = paging.PageIndex, PageSize = paging.PageSize }, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<StockMovementModel>>> Movements(GetStockMovementsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<SoldUnsoldModel>>> SoldUnsold(GetSoldUnsoldQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<IReadOnlyList<SalesReportRow>>> SalesReport(GetSalesReportQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpGet]
+    public async Task<ActionResult<FarmerDashboardModel>> Dashboard(CancellationToken ct) => Ok(await Mediator.Send(new GetFarmerDashboardQuery(), ct));
+}
+
+[AuthorizeFarmer]
+public class FarmerOrderController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<FarmerShopOrderModel>>> GetAll(GetMyShopOrdersQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpGet("{shopOrderId:guid}")]
+    public async Task<ActionResult<FarmerShopOrderModel>> Get(Guid shopOrderId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetMyShopOrderQuery { ShopOrderId = shopOrderId }, ct));
+
+    [HttpPost("{shopOrderId:guid}")]
+    public async Task<ActionResult<bool>> MarkReady(Guid shopOrderId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new MarkShopOrderReadyCommand { ShopOrderId = shopOrderId }, ct));
+
+    [HttpPost("{shopOrderId:guid}")]
+    public async Task<ActionResult<bool>> Release(Guid shopOrderId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new ReleaseShopOrderCommand { ShopOrderId = shopOrderId }, ct));
+}
+
+[AuthorizeFarmer]
+public class FarmerWalletController : BaseController
+{
+    [HttpGet]
+    public async Task<ActionResult<WalletModel>> Get(CancellationToken ct) => Ok(await Mediator.Send(new GetMyWalletQuery { OwnerType = WalletOwnerType.Farmer }, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<WalletTransactionModel>>> Transactions(GetMyWalletTransactionsQuery query, CancellationToken ct)
+    {
+        query.OwnerType = WalletOwnerType.Farmer;
+        return Ok(await Mediator.Send(query, ct));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<Guid>> RequestWithdrawal(RequestWithdrawalCommand command, CancellationToken ct)
+    {
+        command.OwnerType = WalletOwnerType.Farmer;
+        return Ok(await Mediator.Send(command, ct));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<WithdrawalModel>>> Withdrawals(GetMyWithdrawalsQuery query, CancellationToken ct)
+    {
+        query.OwnerType = WalletOwnerType.Farmer;
+        return Ok(await Mediator.Send(query, ct));
+    }
+
+    [HttpPost("{withdrawalId:guid}")]
+    public async Task<ActionResult<bool>> CancelWithdrawal(Guid withdrawalId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new CancelMyWithdrawalCommand { WithdrawalId = withdrawalId }, ct));
+}

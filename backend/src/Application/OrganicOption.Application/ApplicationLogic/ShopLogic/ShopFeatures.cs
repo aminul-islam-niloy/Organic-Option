@@ -1,0 +1,375 @@
+using OrganicOption.Common.Geo;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.ProfileLogic;
+using OrganicOption.Application.Common;
+using OrganicOption.Common.Contracts;
+using OrganicOption.Common.Settings;
+using OrganicOption.Domain.Common;
+using OrganicOption.Domain.Entities;
+using OrganicOption.Domain.Enums;
+using OrganicOption.Shared.Exceptions;
+using OrganicOption.Shared.Mediator;
+using OrganicOption.Shared.Models;
+
+namespace OrganicOption.Application.ApplicationLogic.ShopLogic;
+
+// ------------------------------------------------------------------ models
+
+public class ShopCardModel
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Slug { get; set; } = string.Empty;
+    public string? CoverImageUrl { get; set; }
+    public string? LogoUrl { get; set; }
+    public bool IsOpen { get; set; }
+    public decimal AverageRating { get; set; }
+    public int ReviewCount { get; set; }
+    public string? District { get; set; }
+    public string? Area { get; set; }
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+    public double? DistanceKm { get; set; }
+}
+
+public class ShopDetailModel : ShopCardModel
+{
+    public string? Description { get; set; }
+    public string ContactPhone { get; set; } = string.Empty;
+    public AddressModel Address { get; set; } = new();
+    public ShopStatus Status { get; set; }
+    public int ProductCount { get; set; }
+    public bool IsFavorite { get; set; }
+}
+
+public class ShopReviewModel
+{
+    public Guid Id { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public int Rating { get; set; }
+    public string? Comment { get; set; }
+    public DateTimeOffset CreatedDateTime { get; set; }
+}
+
+public class FarmerProfileModel
+{
+    public Guid Id { get; set; }
+    public string? NationalId { get; set; }
+    public string? FarmName { get; set; }
+    public int? FarmingExperienceYears { get; set; }
+    public VerificationStatus VerificationStatus { get; set; }
+    public string? RejectionReason { get; set; }
+}
+
+// ------------------------------------------------------------------ public queries
+
+public class GetNearbyShopsQuery : PagedRequest, IRequest<PagedResult<ShopCardModel>>
+{
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+    /// <summary>Defaults to the platform setting Shop.NearbyRadiusKm (7 km, legacy).</summary>
+    public double? RadiusKm { get; set; }
+    public Guid? CategoryId { get; set; }
+
+    public class Handler : IRequestHandler<GetNearbyShopsQuery, PagedResult<ShopCardModel>>
+    {
+        private readonly ICoreService _service;
+        private readonly IPlatformSettings _settings;
+
+        public Handler(ICoreService service, IPlatformSettings settings)
+        {
+            _service = service;
+            _settings = settings;
+        }
+
+        public async Task<PagedResult<ShopCardModel>> Handle(GetNearbyShopsQuery request, CancellationToken cancellationToken)
+        {
+            var radiusKm = request.RadiusKm ?? (await _settings.GetAsync(cancellationToken)).ShopNearbyRadiusKm;
+            var point = GeoPoints.Create(request.Latitude, request.Longitude);
+
+            // ST_DWithin on geography uses the GIST index; ordering by ST_Distance (BR-64).
+            var query = _service.Context.Shops.AsNoTracking()
+                .Where(s => s.Status == ShopStatus.Active && s.Location.IsWithinDistance(point, radiusKm * 1000));
+            if (!string.IsNullOrWhiteSpace(request.SearchValue))
+                query = query.Where(s => EF.Functions.ILike(s.Name, $"%{request.SearchValue.Trim()}%"));
+            if (request.CategoryId is { } categoryId)
+                query = query.Where(s => s.Products.Any(p => p.CategoryId == categoryId && p.Status == ProductStatus.Active));
+
+            return await query
+                .OrderBy(s => s.Location.Distance(point)).ThenBy(s => s.Id)
+                .Select(s => new ShopCardModel
+                {
+                    Id = s.Id, Name = s.Name, Slug = s.Slug, CoverImageUrl = s.CoverImageUrl, LogoUrl = s.LogoUrl, IsOpen = s.IsOpen,
+                    AverageRating = s.AverageRating, ReviewCount = s.ReviewCount, District = s.Address.District, Area = s.Address.Area,
+                    Latitude = GeoSql.Latitude(s.Location), Longitude = GeoSql.Longitude(s.Location),
+                    DistanceKm = Math.Round(s.Location.Distance(point) / 1000, 2)
+                })
+                .ToPagedResultAsync(request, cancellationToken);
+        }
+    }
+}
+
+public class GetShopQuery : IRequest<ShopDetailModel>
+{
+    public Guid Id { get; set; }
+
+    public class Handler : IRequestHandler<GetShopQuery, ShopDetailModel>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<ShopDetailModel> Handle(GetShopQuery request, CancellationToken cancellationToken)
+        {
+            var userId = _service.CurrentUserIdOrNull;
+            var shop = await _service.Context.Shops.AsNoTracking()
+                .Where(s => s.Id == request.Id && (s.Status == ShopStatus.Active || s.OwnerUserId == userId || _service.IsAdmin))
+                .Select(s => new ShopDetailModel
+                {
+                    Id = s.Id, Name = s.Name, Slug = s.Slug, Description = s.Description, CoverImageUrl = s.CoverImageUrl, LogoUrl = s.LogoUrl,
+                    ContactPhone = s.ContactPhone, IsOpen = s.IsOpen, Status = s.Status, AverageRating = s.AverageRating, ReviewCount = s.ReviewCount,
+                    District = s.Address.District, Area = s.Address.Area,
+                    Address = new AddressModel
+                    {
+                        Division = s.Address.Division, District = s.Address.District, Upazila = s.Address.Upazila,
+                        Area = s.Address.Area, AddressLine = s.Address.AddressLine, PostCode = s.Address.PostCode
+                    },
+                    Latitude = GeoSql.Latitude(s.Location), Longitude = GeoSql.Longitude(s.Location),
+                    ProductCount = s.Products.Count(p => p.Status == ProductStatus.Active),
+                    IsFavorite = userId != null && _service.Context.FavoriteShops.Any(f => f.ShopId == s.Id && f.UserId == userId)
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+            return shop ?? throw new NotFoundException(ErrorMessages.ShopNotFound);
+        }
+    }
+}
+
+public class GetShopReviewsQuery : PagedRequest, IRequest<PagedResult<ShopReviewModel>>
+{
+    public Guid ShopId { get; set; }
+
+    public class Handler : IRequestHandler<GetShopReviewsQuery, PagedResult<ShopReviewModel>>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public Task<PagedResult<ShopReviewModel>> Handle(GetShopReviewsQuery request, CancellationToken cancellationToken) =>
+            _service.Context.ShopReviews.AsNoTracking()
+                .Where(r => r.ShopId == request.ShopId && !r.IsHidden)
+                .OrderByDescending(r => r.CreatedDateTime).ThenBy(r => r.Id)
+                .Select(r => new ShopReviewModel
+                {
+                    Id = r.Id, Rating = r.Rating, Comment = r.Comment, CreatedDateTime = r.CreatedDateTime,
+                    CustomerName = r.Customer!.FirstName + " " + r.Customer.LastName.Substring(0, 1) + "."
+                })
+                .ToPagedResultAsync(request, cancellationToken);
+    }
+}
+
+// ------------------------------------------------------------------ farmer profile & shop
+
+public class GetMyFarmerProfileQuery : IRequest<FarmerProfileModel>
+{
+    public class Handler : IRequestHandler<GetMyFarmerProfileQuery, FarmerProfileModel>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<FarmerProfileModel> Handle(GetMyFarmerProfileQuery request, CancellationToken cancellationToken) =>
+            await _service.Context.FarmerProfiles.AsNoTracking().Where(f => f.UserId == _service.CurrentUserId)
+                .Select(f => new FarmerProfileModel
+                {
+                    Id = f.Id, NationalId = f.NationalId, FarmName = f.FarmName, FarmingExperienceYears = f.FarmingExperienceYears,
+                    VerificationStatus = f.VerificationStatus, RejectionReason = f.RejectionReason
+                })
+                .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new NotFoundException(ErrorMessages.FarmerProfileRequired);
+    }
+}
+
+public class UpsertMyFarmerProfileCommand : IRequest<Guid>
+{
+    public string NationalId { get; set; } = string.Empty;
+    public string? FarmName { get; set; }
+    public int? FarmingExperienceYears { get; set; }
+
+    public class Handler : IRequestHandler<UpsertMyFarmerProfileCommand, Guid>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<Guid> Handle(UpsertMyFarmerProfileCommand request, CancellationToken cancellationToken)
+        {
+            var profile = await _service.GetActiveProfileAsync(cancellationToken);
+            var farmer = await _service.Context.FarmerProfiles.FirstOrDefaultAsync(f => f.UserId == profile.Id, cancellationToken);
+            if (farmer is null)
+            {
+                farmer = new FarmerProfile { Id = Guid.NewGuid(), UserId = profile.Id };
+                _service.Context.FarmerProfiles.Add(farmer);
+            }
+            farmer.NationalId = request.NationalId.Trim();
+            farmer.FarmName = request.FarmName?.Trim();
+            farmer.FarmingExperienceYears = request.FarmingExperienceYears;
+            if (farmer.VerificationStatus == VerificationStatus.Rejected)
+            {
+                farmer.VerificationStatus = VerificationStatus.Pending; // resubmission after rejection
+                farmer.RejectionReason = null;
+            }
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            return farmer.Id;
+        }
+    }
+}
+
+public class UpsertMyFarmerProfileCommandValidator : AbstractValidator<UpsertMyFarmerProfileCommand>
+{
+    public UpsertMyFarmerProfileCommandValidator()
+    {
+        RuleFor(x => x.NationalId).NotEmpty().Matches("^[0-9]{10,17}$").WithMessage("Enter a valid NID number (10-17 digits).");
+        RuleFor(x => x.FarmName).MaximumLength(200);
+        RuleFor(x => x.FarmingExperienceYears).InclusiveBetween(0, 80);
+    }
+}
+
+public class SaveMyShopCommand : IRequest<Guid>
+{
+    public string Name { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public string ContactPhone { get; set; } = string.Empty;
+    public AddressModel Address { get; set; } = new();
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+
+    /// <summary>Creates the farmer's shop (one per farmer, BR-60) or updates it.</summary>
+    public class Handler : IRequestHandler<SaveMyShopCommand, Guid>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<Guid> Handle(SaveMyShopCommand request, CancellationToken cancellationToken)
+        {
+            var profile = await _service.GetActiveProfileAsync(cancellationToken);
+            var farmer = await _service.Context.FarmerProfiles.AsNoTracking().FirstOrDefaultAsync(f => f.UserId == profile.Id, cancellationToken)
+                         ?? throw new BadRequestException(ErrorMessages.FarmerProfileRequired);
+
+            var shop = await _service.Context.Shops.FirstOrDefaultAsync(s => s.OwnerUserId == profile.Id, cancellationToken);
+            if (shop is null)
+            {
+                shop = new Shop
+                {
+                    Id = Guid.NewGuid(),
+                    OwnerUserId = profile.Id,
+                    Slug = await UniqueSlugAsync(request.Name, cancellationToken),
+                    Status = farmer.VerificationStatus == VerificationStatus.Approved ? ShopStatus.Active : ShopStatus.PendingApproval,
+                    IsOpen = true
+                };
+                _service.Context.Shops.Add(shop);
+            }
+
+            shop.Name = request.Name.Trim();
+            shop.Description = request.Description?.Trim();
+            shop.ContactPhone = request.ContactPhone.Trim();
+            shop.Address = request.Address.ToEntity();
+            shop.Location = GeoPoints.Create(request.Latitude, request.Longitude);
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            return shop.Id;
+        }
+
+        private async Task<string> UniqueSlugAsync(string name, CancellationToken cancellationToken)
+        {
+            var slug = Slug.From(name);
+            while (await _service.Context.Shops.IgnoreQueryFilters().AnyAsync(s => s.Slug == slug, cancellationToken))
+                slug = $"{Slug.From(name)}-{Slug.RandomSuffix()}";
+            return slug;
+        }
+    }
+}
+
+public class SaveMyShopCommandValidator : AbstractValidator<SaveMyShopCommand>
+{
+    public SaveMyShopCommandValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(150);
+        RuleFor(x => x.Description).MaximumLength(2000);
+        RuleFor(x => x.ContactPhone).NotEmpty().Matches(@"^\+?[0-9]{10,15}$");
+        RuleFor(x => x.Address).SetValidator(new AddressModelValidator());
+        RuleFor(x => x.Latitude).InclusiveBetween(-90, 90);
+        RuleFor(x => x.Longitude).InclusiveBetween(-180, 180);
+    }
+}
+
+public class GetMyShopQuery : IRequest<ShopDetailModel>
+{
+    public class Handler : IRequestHandler<GetMyShopQuery, ShopDetailModel>
+    {
+        private readonly ICoreService _service;
+        private readonly IMediator _mediator;
+
+        public Handler(ICoreService service, IMediator mediator)
+        {
+            _service = service;
+            _mediator = mediator;
+        }
+
+        public async Task<ShopDetailModel> Handle(GetMyShopQuery request, CancellationToken cancellationToken)
+        {
+            var shopId = await _service.Context.Shops.AsNoTracking().Where(s => s.OwnerUserId == _service.CurrentUserId)
+                .Select(s => (Guid?)s.Id).FirstOrDefaultAsync(cancellationToken)
+                ?? throw new NotFoundException(ErrorMessages.ShopNotFound);
+            return await _mediator.Send(new GetShopQuery { Id = shopId }, cancellationToken);
+        }
+    }
+}
+
+public class SetMyShopOpenCommand : IRequest<bool>
+{
+    public bool IsOpen { get; set; }
+
+    public class Handler : IRequestHandler<SetMyShopOpenCommand, bool>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<bool> Handle(SetMyShopOpenCommand request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            shop.IsOpen = request.IsOpen;
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            return shop.IsOpen;
+        }
+    }
+}
+
+public enum ShopImageKind { Cover = 1, Logo = 2 }
+
+public class SetMyShopImageCommand : IRequest<string>
+{
+    public ShopImageKind Kind { get; set; } = ShopImageKind.Cover;
+    public Stream Content { get; set; } = Stream.Null;
+    public string FileName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = string.Empty;
+
+    public class Handler : IRequestHandler<SetMyShopImageCommand, string>
+    {
+        private readonly ICoreService _service;
+        private readonly IFileStorage _storage;
+
+        public Handler(ICoreService service, IFileStorage storage)
+        {
+            _service = service;
+            _storage = storage;
+        }
+
+        public async Task<string> Handle(SetMyShopImageCommand request, CancellationToken cancellationToken)
+        {
+            FileRules.EnsureImage(request.ContentType, request.Content);
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            var stored = await _storage.SaveAsync(request.Content, request.FileName, request.ContentType, $"shops/{shop.Id}", cancellationToken);
+            var old = request.Kind == ShopImageKind.Logo ? shop.LogoUrl : shop.CoverImageUrl;
+            if (request.Kind == ShopImageKind.Logo) shop.LogoUrl = stored.Url; else shop.CoverImageUrl = stored.Url;
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            if (!string.IsNullOrEmpty(old)) await _storage.DeleteAsync(old, cancellationToken);
+            return stored.Url;
+        }
+    }
+}

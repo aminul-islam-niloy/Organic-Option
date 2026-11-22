@@ -1,0 +1,82 @@
+using Microsoft.AspNetCore.Mvc;
+using OrganicOption.Application.ApplicationLogic.CartLogic;
+using OrganicOption.Application.ApplicationLogic.CheckoutLogic;
+using OrganicOption.Application.ApplicationLogic.EngagementLogic;
+using OrganicOption.Application.ApplicationLogic.OrderLogic;
+using OrganicOption.Application.ApplicationLogic.PaymentLogic;
+using OrganicOption.Application.ApplicationLogic.ShopLogic;
+using OrganicOption.Shared.Base;
+using OrganicOption.Shared.Models;
+using OrganicOption.Shared.Security;
+
+namespace OrganicOption.WebApi.Controllers.Customer;
+
+[AuthorizeCustomer]
+public class CustomerCartController : BaseController
+{
+    [HttpGet]
+    public async Task<ActionResult<CartModel>> Get(CancellationToken ct) => Ok(await Mediator.Send(new GetMyCartQuery(), ct));
+
+    /// <summary>Set (or with increment=true add) the quantity of a product; 0 removes it.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> SetItem(SetCartItemCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> Clear(CancellationToken ct) => Ok(await Mediator.Send(new ClearMyCartCommand(), ct));
+}
+
+[AuthorizeCustomer]
+public class CustomerCheckoutController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<CheckoutQuoteModel>> Quote(GetCheckoutQuoteQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<PlaceOrderResult>> PlaceOrder(PlaceOrderCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+[AuthorizeCustomer]
+public class CustomerOrderController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<OrderListItemModel>>> GetAll(GetMyOrdersQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<OrderDetailModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetMyOrderQuery { Id = id }, ct));
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<OrderTrackingModel>> Track(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new TrackMyOrderQuery { Id = id }, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> Cancel(CancelMyOrderCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+[AuthorizeCustomer]
+public class CustomerPaymentController : BaseController
+{
+    [HttpPost("{orderId:guid}")]
+    public async Task<ActionResult<PaymentSessionModel>> CreateSession(Guid orderId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new CreatePaymentSessionCommand { OrderId = orderId }, ct));
+
+    [HttpGet("{orderId:guid}")]
+    public async Task<ActionResult<PaymentStatusModel>> Status(Guid orderId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetPaymentStatusQuery { OrderId = orderId }, ct));
+}
+
+[AuthorizeCustomer]
+public class CustomerReviewController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<Guid>> Create(CreateShopReviewCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+[AuthorizeCustomer]
+public class CustomerFavoriteController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<ShopCardModel>>> GetAll(GetMyFavoriteShopsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    /// <summary>Returns true when the shop is now a favorite.</summary>
+    [HttpPost("{shopId:guid}")]
+    public async Task<ActionResult<bool>> Toggle(Guid shopId, CancellationToken ct) => Ok(await Mediator.Send(new ToggleFavoriteShopCommand { ShopId = shopId }, ct));
+}

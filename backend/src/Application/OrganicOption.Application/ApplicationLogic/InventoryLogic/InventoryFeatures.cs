@@ -1,0 +1,194 @@
+using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.Common;
+using OrganicOption.Common.Contracts;
+using OrganicOption.Domain.Enums;
+using OrganicOption.Shared.Mediator;
+using OrganicOption.Shared.Models;
+
+namespace OrganicOption.Application.ApplicationLogic.InventoryLogic;
+
+public class StockMovementModel
+{
+    public Guid Id { get; set; }
+    public Guid ProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public StockMovementType Type { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal? UnitPrice { get; set; }
+    public string? Note { get; set; }
+    public DateTimeOffset OccurredAt { get; set; }
+}
+
+public class SoldUnsoldModel
+{
+    public Guid ProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public ProductUnit Unit { get; set; }
+    public decimal Sold { get; set; }
+    public decimal InStock { get; set; }
+    public decimal Revenue { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? LastSoldAt { get; set; }
+}
+
+public class SalesReportRow
+{
+    public DateOnly Period { get; set; }
+    public int Orders { get; set; }
+    public decimal Revenue { get; set; }
+    public decimal QuantitySold { get; set; }
+}
+
+public class FarmerDashboardModel
+{
+    public int NewOrders { get; set; }
+    public int PreparingOrders { get; set; }
+    public int ReadyOrders { get; set; }
+    public decimal RevenueToday { get; set; }
+    public decimal RevenueThisMonth { get; set; }
+    public decimal WalletBalance { get; set; }
+    public int ActiveProducts { get; set; }
+    public int ExpiringIn24Hours { get; set; }
+    public int LowStockProducts { get; set; }
+    public decimal AverageRating { get; set; }
+    public ShopStatus ShopStatus { get; set; }
+    public bool ShopIsOpen { get; set; }
+}
+
+public class GetStockMovementsQuery : PagedRequest, IRequest<PagedResult<StockMovementModel>>
+{
+    public Guid? ProductId { get; set; }
+    public StockMovementType? Type { get; set; }
+    public DateTimeOffset? From { get; set; }
+    public DateTimeOffset? To { get; set; }
+
+    public class Handler : IRequestHandler<GetStockMovementsQuery, PagedResult<StockMovementModel>>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<PagedResult<StockMovementModel>> Handle(GetStockMovementsQuery request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            var query = _service.Context.StockMovements.AsNoTracking().Where(m => m.ShopId == shop.Id);
+            if (request.ProductId is { } p) query = query.Where(m => m.ProductId == p);
+            if (request.Type is { } t) query = query.Where(m => m.Type == t);
+            if (request.From is { } from) query = query.Where(m => m.OccurredAt >= from);
+            if (request.To is { } to) query = query.Where(m => m.OccurredAt < to);
+
+            return await query.OrderByDescending(m => m.OccurredAt).ThenBy(m => m.Id)
+                .Select(m => new StockMovementModel
+                {
+                    Id = m.Id, ProductId = m.ProductId, ProductName = m.Product!.Name, Type = m.Type, Quantity = m.Quantity,
+                    UnitPrice = m.UnitPrice, Note = m.Note, OccurredAt = m.OccurredAt
+                })
+                .ToPagedResultAsync(request, cancellationToken);
+        }
+    }
+}
+
+/// <summary>Sold vs unsold per product (legacy ShowSoldProducts / ShowAllProducts), most sold first.</summary>
+public class GetSoldUnsoldQuery : PagedRequest, IRequest<PagedResult<SoldUnsoldModel>>
+{
+    public class Handler : IRequestHandler<GetSoldUnsoldQuery, PagedResult<SoldUnsoldModel>>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<PagedResult<SoldUnsoldModel>> Handle(GetSoldUnsoldQuery request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            return await _service.Context.Products.AsNoTracking().Where(p => p.ShopId == shop.Id)
+                .OrderByDescending(p => p.SoldQuantity).ThenBy(p => p.Id)
+                .Select(p => new SoldUnsoldModel
+                {
+                    ProductId = p.Id, ProductName = p.Name, Unit = p.Unit, Sold = p.SoldQuantity, InStock = p.StockQuantity,
+                    ExpiresAt = p.ExpiresAt, LastSoldAt = p.LastSoldAt,
+                    Revenue = _service.Context.OrderItems
+                        .Where(i => i.ProductId == p.Id && i.ShopOrder!.Status == ShopOrderStatus.Delivered)
+                        .Sum(i => (decimal?)i.LineTotal) ?? 0
+                })
+                .ToPagedResultAsync(request, cancellationToken);
+        }
+    }
+}
+
+/// <summary>Delivered sales grouped by day / week / month (legacy daily/weekly/monthly orders).</summary>
+public class GetSalesReportQuery : IRequest<IReadOnlyList<SalesReportRow>>
+{
+    public DateTimeOffset From { get; set; } = DateTimeOffset.UtcNow.AddDays(-30);
+    public DateTimeOffset To { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>day | month</summary>
+    public string GroupBy { get; set; } = "day";
+
+    public class Handler : IRequestHandler<GetSalesReportQuery, IReadOnlyList<SalesReportRow>>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<IReadOnlyList<SalesReportRow>> Handle(GetSalesReportQuery request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            var rows = await _service.Context.ShopOrders.AsNoTracking()
+                .Where(s => s.ShopId == shop.Id && s.Status == ShopOrderStatus.Delivered
+                            && s.Order!.DeliveredAt >= request.From && s.Order.DeliveredAt < request.To)
+                .Select(s => new { s.Order!.DeliveredAt, s.FarmerEarning, Quantity = s.Items.Sum(i => i.Quantity) })
+                .ToListAsync(cancellationToken);
+
+            var monthly = request.GroupBy == "month";
+            return rows
+                .GroupBy(r => monthly
+                    ? new DateOnly(r.DeliveredAt!.Value.Year, r.DeliveredAt.Value.Month, 1)
+                    : DateOnly.FromDateTime(r.DeliveredAt!.Value.UtcDateTime))
+                .OrderBy(g => g.Key)
+                .Select(g => new SalesReportRow { Period = g.Key, Orders = g.Count(), Revenue = g.Sum(x => x.FarmerEarning), QuantitySold = g.Sum(x => x.Quantity) })
+                .ToList();
+        }
+    }
+}
+
+public class GetFarmerDashboardQuery : IRequest<FarmerDashboardModel>
+{
+    public class Handler : IRequestHandler<GetFarmerDashboardQuery, FarmerDashboardModel>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<FarmerDashboardModel> Handle(GetFarmerDashboardQuery request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            var now = DateTimeOffset.UtcNow;
+            var dayStart = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+            var monthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+            var shopOrders = _service.Context.ShopOrders.AsNoTracking().Where(s => s.ShopId == shop.Id);
+            var products = _service.Context.Products.AsNoTracking().Where(p => p.ShopId == shop.Id && p.Status == ProductStatus.Active);
+
+            var counts = await shopOrders.GroupBy(_ => 1).Select(g => new
+            {
+                New = g.Count(s => s.Status == ShopOrderStatus.Pending),
+                Preparing = g.Count(s => s.Status == ShopOrderStatus.Preparing),
+                Ready = g.Count(s => s.Status == ShopOrderStatus.ReadyForPickup),
+                Today = g.Where(s => s.Status == ShopOrderStatus.Delivered && s.Order!.DeliveredAt >= dayStart).Sum(s => (decimal?)s.FarmerEarning) ?? 0,
+                Month = g.Where(s => s.Status == ShopOrderStatus.Delivered && s.Order!.DeliveredAt >= monthStart).Sum(s => (decimal?)s.FarmerEarning) ?? 0
+            }).FirstOrDefaultAsync(cancellationToken);
+
+            return new FarmerDashboardModel
+            {
+                NewOrders = counts?.New ?? 0,
+                PreparingOrders = counts?.Preparing ?? 0,
+                ReadyOrders = counts?.Ready ?? 0,
+                RevenueToday = counts?.Today ?? 0,
+                RevenueThisMonth = counts?.Month ?? 0,
+                WalletBalance = await _service.Context.Wallets.AsNoTracking()
+                    .Where(w => w.OwnerUserId == shop.OwnerUserId && w.OwnerType == WalletOwnerType.Farmer)
+                    .Select(w => w.Balance).FirstOrDefaultAsync(cancellationToken),
+                ActiveProducts = await products.CountAsync(cancellationToken),
+                ExpiringIn24Hours = await products.CountAsync(p => p.ExpiresAt > now && p.ExpiresAt <= now.AddHours(24), cancellationToken),
+                LowStockProducts = await products.CountAsync(p => p.StockQuantity <= p.MinOrderQuantity * 2, cancellationToken),
+                AverageRating = shop.AverageRating,
+                ShopStatus = shop.Status,
+                ShopIsOpen = shop.IsOpen
+            };
+        }
+    }
+}

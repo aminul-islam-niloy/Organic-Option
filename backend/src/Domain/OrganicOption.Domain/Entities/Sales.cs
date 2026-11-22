@@ -1,0 +1,113 @@
+using NetTopologySuite.Geometries;
+using OrganicOption.Domain.Common;
+using OrganicOption.Domain.Enums;
+
+namespace OrganicOption.Domain.Entities;
+
+public class CartItem : AuditOnlyEntity
+{
+    public Guid CustomerId { get; set; }
+    public Guid ProductId { get; set; }
+    public Product? Product { get; set; }
+    public decimal Quantity { get; set; }
+}
+
+public class Order : AuditableEntity
+{
+    public string OrderNo { get; set; } = string.Empty;
+    public Guid CustomerId { get; set; }
+    public UserProfile? Customer { get; set; }
+    public OrderStatus Status { get; set; }
+    public PaymentMethod PaymentMethod { get; set; }
+    public PaymentStatus PaymentStatus { get; set; } = PaymentStatus.Unpaid;
+
+    public string RecipientName { get; set; } = string.Empty;
+    public string RecipientPhone { get; set; } = string.Empty;
+    public string? RecipientEmail { get; set; }
+    public PostalAddress DeliveryAddress { get; set; } = new();
+    public Point DeliveryLocation { get; set; } = null!;
+
+    public decimal Subtotal { get; set; }
+    public decimal DiscountTotal { get; set; }
+    public decimal DeliveryCharge { get; set; }
+    public decimal Total { get; set; }
+    public string? CustomerNote { get; set; }
+    public string DeliveryOtp { get; set; } = string.Empty;
+
+    public DateTimeOffset PlacedAt { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
+    public string? CancelReason { get; set; }
+    public DateTimeOffset? DeliveredAt { get; set; }
+    public int DispatchAttempts { get; set; }
+    public DateTimeOffset? LastDispatchAt { get; set; }
+
+    public uint RowVersion { get; set; }
+
+    public ICollection<ShopOrder> ShopOrders { get; set; } = new List<ShopOrder>();
+    public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
+    public ICollection<OrderStatusHistory> StatusHistory { get; set; } = new List<OrderStatusHistory>();
+    public ICollection<Payment> Payments { get; set; } = new List<Payment>();
+    public Delivery? Delivery { get; set; }
+}
+
+public class ShopOrder : AuditOnlyEntity
+{
+    public Guid OrderId { get; set; }
+    public Order? Order { get; set; }
+    public Guid ShopId { get; set; }
+    public Shop? Shop { get; set; }
+    public ShopOrderStatus Status { get; set; } = ShopOrderStatus.Pending;
+    public decimal Subtotal { get; set; }
+    public decimal DiscountTotal { get; set; }
+    public decimal DeliveryCharge { get; set; }
+    public double DistanceKm { get; set; }
+    public decimal CommissionAmount { get; set; }
+    public decimal FarmerEarning { get; set; }
+    public DateTimeOffset? ReleasedAt { get; set; }
+
+    public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
+}
+
+public class OrderItem : BaseEntity
+{
+    public Guid OrderId { get; set; }
+    public Guid ShopOrderId { get; set; }
+    public ShopOrder? ShopOrder { get; set; }
+    public Guid ProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    public string? ProductImageUrl { get; set; }
+    public ProductUnit Unit { get; set; }
+    /// <summary>List price per unit at checkout (before discount).</summary>
+    public decimal UnitPrice { get; set; }
+    public decimal DiscountPercent { get; set; }
+    public decimal Quantity { get; set; }
+    /// <summary>Quantity × discounted unit price.</summary>
+    public decimal LineTotal { get; set; }
+    public bool RequiresPreservation { get; set; }
+}
+
+public class OrderStatusHistory : BaseEntity
+{
+    public Guid OrderId { get; set; }
+    public OrderStatus? FromStatus { get; set; }
+    public OrderStatus ToStatus { get; set; }
+    public string? ChangedBy { get; set; }
+    public string? Note { get; set; }
+    public DateTimeOffset ChangedAt { get; set; }
+}
+
+public class Payment : AuditOnlyEntity
+{
+    public Guid OrderId { get; set; }
+    public Order? Order { get; set; }
+    public PaymentMethod Method { get; set; }
+    public PaymentProvider Provider { get; set; }
+    public decimal Amount { get; set; }
+    public PaymentRecordStatus Status { get; set; } = PaymentRecordStatus.Pending;
+    public string? ProviderSessionId { get; set; }
+    public string? ProviderPaymentId { get; set; }
+    public string? CheckoutUrl { get; set; }
+    public DateTimeOffset? PaidAt { get; set; }
+    public string? FailureReason { get; set; }
+    public string? RawResponse { get; set; }
+}
