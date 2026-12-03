@@ -11,7 +11,6 @@ public class FarmerProfileConfiguration : IEntityTypeConfiguration<FarmerProfile
         entity.ToTable("FarmerProfiles", Schemas.Shop);
         entity.HasGuidKey();
         entity.ConfigureAudit();
-        entity.Property(e => e.NationalId).HasMaxLength(30);
         entity.Property(e => e.FarmName).HasMaxLength(200);
         entity.Property(e => e.RejectionReason).HasMaxLength(1000);
         entity.HasIndex(e => e.UserId).IsUnique().HasFilter("\"IsDeleted\" = false");

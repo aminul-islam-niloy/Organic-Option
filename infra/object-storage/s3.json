@@ -1,0 +1,15 @@
+{
+  "identities": [
+    {
+      "name": "organic-option-api",
+      "credentials": [
+        { "accessKey": "447873B5364E7A820D27", "secretKey": "QivEXVVGwbj_mlWeSdnLJbdThZq0-GwlPtMdBFTs" }
+      ],
+      "actions": ["Admin", "Read", "List", "Tagging", "Write"]
+    },
+    {
+      "name": "anonymous",
+      "actions": ["Read:organic-option"]
+    }
+  ]
+}

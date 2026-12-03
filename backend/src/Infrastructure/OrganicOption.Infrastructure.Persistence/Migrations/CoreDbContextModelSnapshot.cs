@@ -704,8 +704,8 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("NationalId")
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
 
                     b.Property<string>("RejectionReason")
                         .HasMaxLength(1000)
@@ -1159,6 +1159,28 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.HasIndex("CustomerId", "PlacedAt");
 
                     b.HasIndex("Status", "PlacedAt");
+
+                    b.HasIndex(new[] { "DeliveredAt" }, "IX_Orders_DeliveredAt_Delivered")
+                        .HasFilter("\"Status\" = 'delivered' AND \"IsDeleted\" = false");
+
+                    b.HasIndex(new[] { "PlacedAt", "Id" }, "IX_Orders_PlacedAt_Id")
+                        .IsDescending(true, false)
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex(new[] { "OrderNo" }, "TRGM_Orders_OrderNo");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "OrderNo" }, "TRGM_Orders_OrderNo"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "OrderNo" }, "TRGM_Orders_OrderNo"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex(new[] { "RecipientName" }, "TRGM_Orders_RecipientName");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "RecipientName" }, "TRGM_Orders_RecipientName"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "RecipientName" }, "TRGM_Orders_RecipientName"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex(new[] { "RecipientPhone" }, "TRGM_Orders_RecipientPhone");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "RecipientPhone" }, "TRGM_Orders_RecipientPhone"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "RecipientPhone" }, "TRGM_Orders_RecipientPhone"), new[] { "gin_trgm_ops" });
 
                     b.ToTable("Orders", "sales", t =>
                         {
@@ -1632,6 +1654,10 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.HasIndex("CategoryId", "Status", "ExpiresAt")
                         .HasFilter("\"IsDeleted\" = false");
 
+                    b.HasIndex(new[] { "CreatedDateTime", "Id" }, "IX_Products_CreatedDateTime_Id")
+                        .IsDescending(true, false)
+                        .HasFilter("\"IsDeleted\" = false");
+
                     b.HasIndex(new[] { "Name" }, "TRGM_Products_Name");
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "Name" }, "TRGM_Products_Name"), "gin");
@@ -2013,8 +2039,8 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("DrivingLicenseNo")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
@@ -2033,8 +2059,8 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("NationalId")
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
 
                     b.Property<string>("PhoneNumber")
                         .IsRequired()

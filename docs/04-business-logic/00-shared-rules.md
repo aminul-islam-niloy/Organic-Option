@@ -119,7 +119,7 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
 
 - **BR-60** A farmer has one shop (MVP). Shop is `PendingApproval` until an admin approves the farmer profile;
   products can be prepared but are invisible to customers until the shop is `Active`.
-- **BR-61** Product images: up to 6, jpeg/png/webp, ≤ 2 MB each, stored via `IFileStorage`; first image = primary.
+- **BR-61** Product images: up to 6, jpeg/png/webp (checked by magic bytes), ≤ 10 MB each, stored via `IFileStorage` (S3-compatible: SeaweedFS locally); first image = primary.
 - **BR-62** `ExpiresAt` must be in the future at creation (legacy rule). The worker sets `Status = Expired` when
   it passes and notifies the farmer 24 h and 2 h before expiry (time-based inventory, report §5.3.5).
 - **BR-63** Restock/adjust creates a `StockMovement`; sold/unsold/time-based reports are computed from movements

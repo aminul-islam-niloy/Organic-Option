@@ -8,8 +8,8 @@ public class RiderProfile : AuditableEntity
 {
     public Guid UserId { get; set; }
     public UserProfile? User { get; set; }
-    public string? NationalId { get; set; }
-    public string? DrivingLicenseNo { get; set; }
+    [Encrypted] public string? NationalId { get; set; }
+    [Encrypted] public string? DrivingLicenseNo { get; set; }
     public DateOnly? DateOfBirth { get; set; }
     public string PhoneNumber { get; set; } = string.Empty;
     public PostalAddress Address { get; set; } = new();

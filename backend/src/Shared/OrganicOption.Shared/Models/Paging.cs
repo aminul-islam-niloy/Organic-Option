@@ -38,7 +38,10 @@ public class PagedResult<T>
     public int TotalCount { get; init; }
     public int PageIndex { get; init; }
     public int PageSize { get; init; }
-    public bool HasNextPage => PageIndex * PageSize < TotalCount;
+    /// <summary>True when the total was not counted to the end (large catalog lists): <see cref="TotalCount"/> is a
+    /// lower bound, show "1000+" and keep loading on scroll.</summary>
+    public bool IsTotalCapped { get; init; }
+    public bool HasNextPage => IsTotalCapped || PageIndex * PageSize < TotalCount;
 
     public static PagedResult<T> Empty(PagedRequest request) =>
         new() { PageIndex = request.PageIndex, PageSize = request.PageSize };
@@ -62,6 +65,33 @@ public static class PagingExtensions
         {
             Items = items,
             TotalCount = total,
+            PageIndex = request.PageIndex,
+            PageSize = request.PageSize
+        };
+    }
+}
+
+public static class CappedPagingExtensions
+{
+    /// <summary>
+    /// Pages <paramref name="ordered"/> in SQL but counts <paramref name="unorderedForCount"/> (same filters, no ORDER BY)
+    /// only up to <c>Skip + countCap</c> rows. For high-traffic catalog lists an exact total over the whole table costs
+    /// a full scan per request; infinite-scroll clients only need "is there more".
+    /// </summary>
+    public static async Task<PagedResult<T>> ToPagedResultAsync<T, TSource>(this IQueryable<T> ordered, IQueryable<TSource> unorderedForCount,
+        PagedRequest request, int countCap, CancellationToken cancellationToken)
+    {
+        var limit = request.Skip + countCap;
+        var counted = await unorderedForCount.Take(limit + 1).CountAsync(cancellationToken);
+        if (counted == 0)
+            return PagedResult<T>.Empty(request);
+
+        var items = await ordered.Skip(request.Skip).Take(request.PageSize).ToListAsync(cancellationToken);
+        return new PagedResult<T>
+        {
+            Items = items,
+            TotalCount = Math.Min(counted, limit),
+            IsTotalCapped = counted > limit,
             PageIndex = request.PageIndex,
             PageSize = request.PageSize
         };

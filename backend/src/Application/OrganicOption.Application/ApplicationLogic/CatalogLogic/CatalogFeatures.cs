@@ -102,6 +102,8 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
     /// <summary>newest | price | expiring | nearest | popular</summary>
     public string? Sort { get; set; }
 
+    public const int SearchCountCap = 1000;
+
     public class Handler : IRequestHandler<SearchProductsQuery, PagedResult<ProductCardModel>>
     {
         private readonly ICoreService _service;
@@ -115,7 +117,11 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
             if (!string.IsNullOrWhiteSpace(request.SearchValue))
             {
                 var term = $"%{request.SearchValue.Trim()}%";
-                query = query.Where(p => EF.Functions.ILike(p.Name, term) || EF.Functions.ILike(p.Shop!.Name, term));
+                // Shop-name matches first (trigram index on Shops.Name), so the product filter becomes
+                // "Name ILIKE term OR ShopId = ANY(ids)" — both sides indexed (BitmapOr) instead of a full scan.
+                var shopIds = await _service.Context.Shops.AsNoTracking()
+                    .Where(sh => EF.Functions.ILike(sh.Name, term)).Select(sh => sh.Id).Take(200).ToListAsync(cancellationToken);
+                query = query.Where(p => EF.Functions.ILike(p.Name, term) || shopIds.Contains(p.ShopId));
             }
             if (request.CategoryId is { } c) query = query.Where(p => p.CategoryId == c);
             if (request.TagId is { } t) query = query.Where(p => p.TagId == t);
@@ -128,6 +134,7 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
             if (point is not null && request.RadiusKm is { } radius)
                 query = query.Where(p => p.Shop!.Location.IsWithinDistance(point, radius * 1000));
 
+            var filtered = query;
             query = (request.Sort ?? "newest").ToLowerInvariant() switch
             {
                 "price" => request.IsDescending ? query.OrderByDescending(p => p.UnitPrice).ThenBy(p => p.Id) : query.OrderBy(p => p.UnitPrice).ThenBy(p => p.Id),
@@ -138,7 +145,8 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
             };
 
             var bangla = _service.CurrentLocale == "bn";
-            var page = await query.ToCards(bangla).ToPagedResultAsync(request, cancellationToken);
+            // Total counted up to 1000 rows past the page (exact counts were a full scan per request under load).
+            var page = await query.ToCards(bangla).ToPagedResultAsync(filtered, request, SearchCountCap, cancellationToken);
             if (point is not null && page.Items.Count > 0)
             {
                 var shopIds = page.Items.Select(i => i.ShopId).Distinct().ToList();

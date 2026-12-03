@@ -4,7 +4,7 @@ Farmer-to-customer marketplace with its own rider network. Being rebuilt from a 
 (`legacy/OrganicOption.Mvc`, reference only — do not modify) into:
 
 - `backend/` — ASP.NET Core 10 Web API + worker, clean architecture (Communitrader patterns), PostgreSQL + PostGIS, Keycloak.
-- `keycloak/` — realm builder (`realm/build_realm.py`, CodePack Studio pattern); official Keycloak image, no custom theme.
+- Keycloak lives in its own repo: `D:\Web Application\keycloak` (realm builder + render script + docker compose; official image, no theme).
 - `frontend/` — Angular monorepo with four apps (customer, farmer, rider: Ionic; admin: ng-zorro). Not started yet.
 - `docs/` — architecture, auth, database, business logic per app, migration plan, **TASK_TRACKER.md**.
 
@@ -32,10 +32,12 @@ dotnet build OrganicOption.sln
 dotnet test tests/OrganicOption.UnitTests
 dotnet ef migrations add <Name> -p src/Infrastructure/OrganicOption.Infrastructure.Persistence -s src/Infrastructure/OrganicOption.Infrastructure.Persistence -o Migrations
 dotnet ef migrations script --idempotent -p src/Infrastructure/OrganicOption.Infrastructure.Persistence -s src/Infrastructure/OrganicOption.Infrastructure.Persistence -o database/migrations/NNN_<name>.sql
-dotnet run --project src/Api/OrganicOption.WebApi      # Swagger UI: https://localhost:7001/api
+dotnet run --project src/Api/OrganicOption.WebApi      # Swagger UI: https://localhost:5002/api
 # Every Debug build of the WebApi regenerates openapi/v1.json and ../frontend/projects/api-services/organic-api-service.ts (NSwag); skip with -p:NSwag=false
 dotnet run --project src/Worker/OrganicOption.Worker
-python ../keycloak/realm/build_realm.py                # regenerate the realm JSON
+# Keycloak (separate repo): cd "D:/Web Application/keycloak" && python realm/render_realm.py organic-option .env && docker compose up -d
+# Object storage (S3-compatible, SeaweedFS): cd infra/object-storage && docker compose up -d   # :8333
+# E2E (API + worker running): python tests/e2e/e2e_flow.py "D:/Web Application/keycloak/.env"; same for tests/e2e/e2e_scenarios.py
 ```
 
 Use the skill `.claude/skills/organic-option-backend` for any backend change and

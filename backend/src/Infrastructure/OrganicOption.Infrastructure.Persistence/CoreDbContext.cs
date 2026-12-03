@@ -9,11 +9,15 @@ namespace OrganicOption.Infrastructure.Persistence;
 public class CoreDbContext : DbContext, ICoreDbContext
 {
     private readonly ICurrentUserService? _currentUserService;
+    private readonly Security.FieldProtector? _fieldProtector;
 
-    public CoreDbContext(DbContextOptions<CoreDbContext> options, ICurrentUserService? currentUserService = null)
+    /// <param name="fieldProtector">Encrypts [Encrypted] columns; null only at design time (migrations), never at runtime.</param>
+    public CoreDbContext(DbContextOptions<CoreDbContext> options, ICurrentUserService? currentUserService = null,
+        Security.FieldProtector? fieldProtector = null)
         : base(options)
     {
         _currentUserService = currentUserService;
+        _fieldProtector = fieldProtector;
     }
 
     // identity
@@ -123,6 +127,20 @@ public class CoreDbContext : DbContext, ICoreDbContext
         configurationBuilder.Properties<decimal>().HavePrecision(18, 2);
     }
 
+    /// <summary>[Encrypted] string properties: ciphertext column length + AES-GCM value converter (see FieldProtector).</summary>
+    private void ApplyEncryptedColumns(ModelBuilder modelBuilder)
+    {
+        var converter = _fieldProtector is null ? null
+            : new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<string, string>(
+                v => _fieldProtector.Protect(v)!, v => _fieldProtector.Unprotect(v)!);
+        foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetProperties())
+                     .Where(p => p.ClrType == typeof(string) && p.PropertyInfo?.IsDefined(typeof(Domain.Common.EncryptedAttribute), false) == true))
+        {
+            property.SetMaxLength(Domain.Common.EncryptedAttribute.ColumnLength);
+            if (converter is not null) property.SetValueConverter(converter);
+        }
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasPostgresExtension("postgis");
@@ -135,6 +153,7 @@ public class CoreDbContext : DbContext, ICoreDbContext
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CoreDbContext).Assembly);
         Conventions.EnumConventions.Apply(modelBuilder);
+        ApplyEncryptedColumns(modelBuilder);
 
         // Global soft-delete filter for every ISoftDelete entity (reference: HasQueryFilter(e => !e.IsDeleted)).
         foreach (var entityType in modelBuilder.Model.GetEntityTypes()

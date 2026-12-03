@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using OrganicOption.Common.Contracts;
 
@@ -17,7 +18,14 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString(ConnectionStringName)
             ?? throw new InvalidOperationException($"Connection string '{ConnectionStringName}' is not configured.");
 
-        services.AddDbContext<CoreDbContext>(options => Configure(options, connectionString));
+        services.AddSingleton(Security.FieldProtector.FromConfiguration(configuration));
+        services.TryAddSingleton<IPublicCache, NullPublicCache>();
+        services.AddScoped<PublicCacheInvalidationInterceptor>();
+        services.AddDbContext<CoreDbContext>((provider, options) =>
+        {
+            Configure(options, connectionString);
+            options.AddInterceptors(provider.GetRequiredService<PublicCacheInvalidationInterceptor>());
+        });
         services.AddScoped<ICoreDbContext>(provider => provider.GetRequiredService<CoreDbContext>());
         return services;
     }

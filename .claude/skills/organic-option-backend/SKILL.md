@@ -41,7 +41,13 @@ Read first: `docs/01-backend-architecture.md` (layers, ADRs), `docs/03-database-
   `Location.IsWithinDistance(point, meters)`, sort with `.Distance(point)` (metres). **Never use `.X`/`.Y` inside an EF
   query** (translates to ST_X/ST_Y(geography), which does not exist) — use `GeoSql.Latitude(p)` / `GeoSql.Longitude(p)`. Delivery charge keeps haversine
   (`GeoDistance`) for legacy parity.
-- Text search: `EF.Functions.ILike(x.Name, $"%{term}%")` (trigram indexes exist on product/shop names).
+- Text search: `EF.Functions.ILike(x.Name, $"%{term}%")` (trigram indexes exist on product/shop names and order
+  no/phone/recipient). Never OR an ILIKE across a join (no index can serve it): resolve the joined side to ids first.
+- High-traffic public lists: count with the capped `ToPagedResultAsync(ordered, unorderedForCount, request, cap, ct)`.
+- Public, user-independent GETs can use `[OutputCache(PolicyName = ResponsePerformance.X)]`; add the entity to
+  `PublicCacheInvalidationInterceptor` so admin changes evict it.
+- Personal identifiers (NID, licence, …): mark the property `[Encrypted]` (AES-GCM converter). Only for values that are
+  never filtered/sorted/unique. Never log them.
 - Soft delete: `Remove()` on an `ISoftDelete` entity becomes an update; global filters hide deleted rows; use
   `IgnoreQueryFilters()` only on purpose. Unique indexes must be partial `WHERE "IsDeleted" = false`.
 - Bulk changes that bypass audit: `ExecuteUpdateAsync` / `ExecuteDeleteAsync`.
@@ -72,10 +78,10 @@ Read first: `docs/01-backend-architecture.md` (layers, ADRs), `docs/03-database-
 ## Integrations
 
 - Keycloak: `IIdentityProvider` (password/refresh grants with `organic-option-api`, admin API with `backend-admin`).
-  Locale and phone are user attributes; realm changes go into `keycloak/realm/build_realm.py`, then regenerate.
+  Locale and phone are user attributes; realm changes go into the separate Keycloak repo (`D:\Web Application\keycloak\realm\build_realm.py`), then regenerate and keep role/claim/client names in sync with the API.
 - Stripe test mode only in development; the webhook is the only place that marks orders paid.
-- Files: `IFileStorage` (Local in dev, S3 with `AwsSettings`, keys under `FolderName` prefix). Validate images with
-  `FileRules.EnsureImage`.
+- Files: `IFileStorage` (S3-compatible via `AwsSettings` — SeaweedFS locally at :8333 — or Local; keys under
+  `FolderName` prefix). Validate images with `FileRules.EnsureImage` (≤ 10 MB, magic bytes).
 - E-mail: `IEmailSender` (SMTP, Mailtrap sandbox in dev). Push: `IPushSender` (FCM HTTP v1) via `INotificationService`.
 - Add notification texts for new `NotificationType`s in `NotificationTexts` (en + bn).
 

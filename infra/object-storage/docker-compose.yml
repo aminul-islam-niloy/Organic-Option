@@ -1,0 +1,26 @@
+# Local S3-compatible object storage for Organic Option (SeaweedFS, Apache-2.0).
+# MinIO no longer publishes public Docker images, so SeaweedFS is used; the API talks plain S3, so moving to
+# AWS S3 / Cloudflare R2 / Oracle Object Storage later is a config change only (AwsSettings in appsettings).
+#
+#   cd infra/object-storage && docker compose up -d
+#   S3 endpoint:  http://localhost:8333   (bucket "organic-option", public read, created by the API on first upload)
+#   Capacity: limited only by the disk that holds the Docker volume "organic-seaweedfs-data".
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.56
+    container_name: organic-seaweedfs
+    restart: unless-stopped
+    command: >
+      server -dir=/data -ip=localhost -ip.bind=0.0.0.0
+      -master.volumeSizeLimitMB=1024 -volume.max=0
+      -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      - "8333:8333"   # S3 API
+      - "9333:9333"   # master UI (cluster status)
+    volumes:
+      - organic-seaweedfs-data:/data
+      - ./s3.json:/etc/seaweedfs/s3.json:ro
+
+volumes:
+  organic-seaweedfs-data:
+    name: organic-seaweedfs-data

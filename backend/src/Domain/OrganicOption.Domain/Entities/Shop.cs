@@ -8,7 +8,7 @@ public class FarmerProfile : AuditableEntity
 {
     public Guid UserId { get; set; }
     public UserProfile? User { get; set; }
-    public string? NationalId { get; set; }
+    [Encrypted] public string? NationalId { get; set; }
     public string? FarmName { get; set; }
     public int? FarmingExperienceYears { get; set; }
     public VerificationStatus VerificationStatus { get; set; } = VerificationStatus.Pending;

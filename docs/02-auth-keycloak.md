@@ -22,24 +22,27 @@ four apps and inside Capacitor.
 | User profile | Declarative profile; `phone_number` declared, `unmanagedAttributePolicy = ADMIN_EDIT` (Keycloak 24+ drops undeclared attributes) | CodePack Studio |
 | Version | Keycloak **26.4**, local port 8180 | CodePack Studio |
 
-The realm is generated, not hand-edited (CodePack Studio approach): `python keycloak/realm/build_realm.py` writes
-`keycloak/realm/organic-option-dev-realm.json` (clients, roles, mappers, user profile, locales, a first `super-admin`).
-Import it into the Keycloak server (official image, no custom theme). The API config uses the same Keycloak server
-as Communitrader (`auth-lite.communitrader.com`, realm `organic-option-dev`); client secrets are placeholders until
-the clients are created.
+The realm is generated, not hand-edited (CodePack Studio approach): `python realm/build_realm.py` (separate repo `D:\Web Application\keycloak`) writes
+`realm/organic-option-dev-realm.json` (clients, roles, mappers, user profile, locales, a first `super-admin`).
+Local run (2026-12-04): official Keycloak 26.4 image in production mode via `docker-compose.yml` in `D:\Web Application\keycloak` (port 8180,
+data in the local PostgreSQL database `OrganicOption_Keycloak`). Production realm `organic-option`:
+`python realm/build_realm.py organic-option` (placeholders only, committed) →
+`python realm/render_realm.py organic-option .env` (fills secrets into a git-ignored
+`*.local.json`, because Keycloak does not substitute placeholders in user credentials) → `docker compose up`.
+`organic-option-dev` is still available for a separate dev realm.
 
 ## 2. API configuration (same keys as the reference)
 
 ```jsonc
 "Keycloak": {
-  "Authority": "https://auth-lite.communitrader.com/realms/organic-option-dev",
-  "AdminUrl": "https://auth-lite.communitrader.com",
-  "Realm": "organic-option-dev",
+  "Authority": "http://localhost:8180/realms/organic-option",
+  "AdminUrl": "http://localhost:8180",
+  "Realm": "organic-option",
   "ClientId": "organic-option-api",
   "ClientSecret": "<user-secrets>",
   "AdminClientId": "backend-admin",
   "AdminSecret": "<user-secrets>",
-  "ApiBaseUrl": "https://localhost:7001",
+  "ApiBaseUrl": "https://localhost:5002",
   "AngularBaseUrl": "http://localhost:4201",
   "PostVerificationRedirectUrl": "http://localhost:4201/auth/login",
   "RequireHttpsMetadata": false,

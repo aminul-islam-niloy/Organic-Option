@@ -9748,6 +9748,7 @@ export class PagedResultOfDeliveryHistoryItemModel implements IPagedResultOfDeli
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfDeliveryHistoryItemModel) {
@@ -9769,6 +9770,7 @@ export class PagedResultOfDeliveryHistoryItemModel implements IPagedResultOfDeli
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -9790,6 +9792,7 @@ export class PagedResultOfDeliveryHistoryItemModel implements IPagedResultOfDeli
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -9800,6 +9803,7 @@ export interface IPagedResultOfDeliveryHistoryItemModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -10035,6 +10039,7 @@ export class PagedResultOfWalletTransactionModel implements IPagedResultOfWallet
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfWalletTransactionModel) {
@@ -10056,6 +10061,7 @@ export class PagedResultOfWalletTransactionModel implements IPagedResultOfWallet
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -10077,6 +10083,7 @@ export class PagedResultOfWalletTransactionModel implements IPagedResultOfWallet
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -10087,6 +10094,7 @@ export interface IPagedResultOfWalletTransactionModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -10276,6 +10284,7 @@ export class PagedResultOfWithdrawalModel implements IPagedResultOfWithdrawalMod
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfWithdrawalModel) {
@@ -10297,6 +10306,7 @@ export class PagedResultOfWithdrawalModel implements IPagedResultOfWithdrawalMod
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -10318,6 +10328,7 @@ export class PagedResultOfWithdrawalModel implements IPagedResultOfWithdrawalMod
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -10328,6 +10339,7 @@ export interface IPagedResultOfWithdrawalModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -10513,6 +10525,7 @@ export class PagedResultOfCashDepositModel implements IPagedResultOfCashDepositM
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfCashDepositModel) {
@@ -10534,6 +10547,7 @@ export class PagedResultOfCashDepositModel implements IPagedResultOfCashDepositM
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -10555,6 +10569,7 @@ export class PagedResultOfCashDepositModel implements IPagedResultOfCashDepositM
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -10565,6 +10580,7 @@ export interface IPagedResultOfCashDepositModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -10924,6 +10940,7 @@ export class PagedResultOfProductCardModel implements IPagedResultOfProductCardM
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfProductCardModel) {
@@ -10945,6 +10962,7 @@ export class PagedResultOfProductCardModel implements IPagedResultOfProductCardM
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -10966,6 +10984,7 @@ export class PagedResultOfProductCardModel implements IPagedResultOfProductCardM
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -10976,6 +10995,7 @@ export interface IPagedResultOfProductCardModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -11122,6 +11142,7 @@ export class PagedResultOfShopCardModel implements IPagedResultOfShopCardModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfShopCardModel) {
@@ -11143,6 +11164,7 @@ export class PagedResultOfShopCardModel implements IPagedResultOfShopCardModel {
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -11164,6 +11186,7 @@ export class PagedResultOfShopCardModel implements IPagedResultOfShopCardModel {
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -11174,6 +11197,7 @@ export interface IPagedResultOfShopCardModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -11371,6 +11395,7 @@ export class PagedResultOfShopReviewModel implements IPagedResultOfShopReviewMod
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfShopReviewModel) {
@@ -11392,6 +11417,7 @@ export class PagedResultOfShopReviewModel implements IPagedResultOfShopReviewMod
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -11413,6 +11439,7 @@ export class PagedResultOfShopReviewModel implements IPagedResultOfShopReviewMod
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -11423,6 +11450,7 @@ export interface IPagedResultOfShopReviewModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -11516,6 +11544,7 @@ export class PagedResultOfBlogListItemModel implements IPagedResultOfBlogListIte
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfBlogListItemModel) {
@@ -11537,6 +11566,7 @@ export class PagedResultOfBlogListItemModel implements IPagedResultOfBlogListIte
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -11558,6 +11588,7 @@ export class PagedResultOfBlogListItemModel implements IPagedResultOfBlogListIte
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -11568,6 +11599,7 @@ export interface IPagedResultOfBlogListItemModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -12017,6 +12049,7 @@ export class PagedResultOfFarmerProductModel implements IPagedResultOfFarmerProd
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfFarmerProductModel) {
@@ -12038,6 +12071,7 @@ export class PagedResultOfFarmerProductModel implements IPagedResultOfFarmerProd
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -12059,6 +12093,7 @@ export class PagedResultOfFarmerProductModel implements IPagedResultOfFarmerProd
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -12069,6 +12104,7 @@ export interface IPagedResultOfFarmerProductModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -12473,6 +12509,7 @@ export class PagedResultOfStockMovementModel implements IPagedResultOfStockMovem
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfStockMovementModel) {
@@ -12494,6 +12531,7 @@ export class PagedResultOfStockMovementModel implements IPagedResultOfStockMovem
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -12515,6 +12553,7 @@ export class PagedResultOfStockMovementModel implements IPagedResultOfStockMovem
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -12525,6 +12564,7 @@ export interface IPagedResultOfStockMovementModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -12650,6 +12690,7 @@ export class PagedResultOfSoldUnsoldModel implements IPagedResultOfSoldUnsoldMod
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfSoldUnsoldModel) {
@@ -12671,6 +12712,7 @@ export class PagedResultOfSoldUnsoldModel implements IPagedResultOfSoldUnsoldMod
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -12692,6 +12734,7 @@ export class PagedResultOfSoldUnsoldModel implements IPagedResultOfSoldUnsoldMod
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -12702,6 +12745,7 @@ export interface IPagedResultOfSoldUnsoldModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -12973,6 +13017,7 @@ export class PagedResultOfFarmerShopOrderModel implements IPagedResultOfFarmerSh
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfFarmerShopOrderModel) {
@@ -12994,6 +13039,7 @@ export class PagedResultOfFarmerShopOrderModel implements IPagedResultOfFarmerSh
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -13015,6 +13061,7 @@ export class PagedResultOfFarmerShopOrderModel implements IPagedResultOfFarmerSh
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -13025,6 +13072,7 @@ export interface IPagedResultOfFarmerShopOrderModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -13882,6 +13930,7 @@ export class PagedResultOfOrderListItemModel implements IPagedResultOfOrderListI
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfOrderListItemModel) {
@@ -13903,6 +13952,7 @@ export class PagedResultOfOrderListItemModel implements IPagedResultOfOrderListI
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -13924,6 +13974,7 @@ export class PagedResultOfOrderListItemModel implements IPagedResultOfOrderListI
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -13934,6 +13985,7 @@ export interface IPagedResultOfOrderListItemModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -15830,6 +15882,7 @@ export class PagedResultOfNotificationModel implements IPagedResultOfNotificatio
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfNotificationModel) {
@@ -15851,6 +15904,7 @@ export class PagedResultOfNotificationModel implements IPagedResultOfNotificatio
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -15872,6 +15926,7 @@ export class PagedResultOfNotificationModel implements IPagedResultOfNotificatio
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -15882,6 +15937,7 @@ export interface IPagedResultOfNotificationModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -16314,6 +16370,7 @@ export class PagedResultOfAdminUserModel implements IPagedResultOfAdminUserModel
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfAdminUserModel) {
@@ -16335,6 +16392,7 @@ export class PagedResultOfAdminUserModel implements IPagedResultOfAdminUserModel
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -16356,6 +16414,7 @@ export class PagedResultOfAdminUserModel implements IPagedResultOfAdminUserModel
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -16366,6 +16425,7 @@ export interface IPagedResultOfAdminUserModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -16571,6 +16631,7 @@ export class PagedResultOfLoginLogModel implements IPagedResultOfLoginLogModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfLoginLogModel) {
@@ -16592,6 +16653,7 @@ export class PagedResultOfLoginLogModel implements IPagedResultOfLoginLogModel {
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -16613,6 +16675,7 @@ export class PagedResultOfLoginLogModel implements IPagedResultOfLoginLogModel {
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -16623,6 +16686,7 @@ export interface IPagedResultOfLoginLogModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -16784,6 +16848,7 @@ export class PagedResultOfVerificationItemModel implements IPagedResultOfVerific
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfVerificationItemModel) {
@@ -16805,6 +16870,7 @@ export class PagedResultOfVerificationItemModel implements IPagedResultOfVerific
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -16826,6 +16892,7 @@ export class PagedResultOfVerificationItemModel implements IPagedResultOfVerific
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -16836,6 +16903,7 @@ export interface IPagedResultOfVerificationItemModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -17006,6 +17074,7 @@ export class PagedResultOfAdminShopModel implements IPagedResultOfAdminShopModel
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfAdminShopModel) {
@@ -17027,6 +17096,7 @@ export class PagedResultOfAdminShopModel implements IPagedResultOfAdminShopModel
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -17048,6 +17118,7 @@ export class PagedResultOfAdminShopModel implements IPagedResultOfAdminShopModel
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -17058,6 +17129,7 @@ export interface IPagedResultOfAdminShopModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -17485,6 +17557,7 @@ export class PagedResultOfAdminReviewModel implements IPagedResultOfAdminReviewM
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfAdminReviewModel) {
@@ -17506,6 +17579,7 @@ export class PagedResultOfAdminReviewModel implements IPagedResultOfAdminReviewM
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -17527,6 +17601,7 @@ export class PagedResultOfAdminReviewModel implements IPagedResultOfAdminReviewM
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -17537,6 +17612,7 @@ export interface IPagedResultOfAdminReviewModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -17756,6 +17832,7 @@ export class PagedResultOfWaitingOrderModel implements IPagedResultOfWaitingOrde
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfWaitingOrderModel) {
@@ -17777,6 +17854,7 @@ export class PagedResultOfWaitingOrderModel implements IPagedResultOfWaitingOrde
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -17798,6 +17876,7 @@ export class PagedResultOfWaitingOrderModel implements IPagedResultOfWaitingOrde
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -17808,6 +17887,7 @@ export interface IPagedResultOfWaitingOrderModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -17907,6 +17987,7 @@ export class PagedResultOfOnlineRiderModel implements IPagedResultOfOnlineRiderM
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfOnlineRiderModel) {
@@ -17928,6 +18009,7 @@ export class PagedResultOfOnlineRiderModel implements IPagedResultOfOnlineRiderM
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -17949,6 +18031,7 @@ export class PagedResultOfOnlineRiderModel implements IPagedResultOfOnlineRiderM
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -17959,6 +18042,7 @@ export interface IPagedResultOfOnlineRiderModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -18112,6 +18196,7 @@ export class PagedResultOfPaymentListItemModel implements IPagedResultOfPaymentL
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfPaymentListItemModel) {
@@ -18133,6 +18218,7 @@ export class PagedResultOfPaymentListItemModel implements IPagedResultOfPaymentL
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -18154,6 +18240,7 @@ export class PagedResultOfPaymentListItemModel implements IPagedResultOfPaymentL
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -18164,6 +18251,7 @@ export interface IPagedResultOfPaymentListItemModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 
@@ -18805,6 +18893,7 @@ export class PagedResultOfFeedbackModel implements IPagedResultOfFeedbackModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 
     constructor(data?: IPagedResultOfFeedbackModel) {
@@ -18826,6 +18915,7 @@ export class PagedResultOfFeedbackModel implements IPagedResultOfFeedbackModel {
             this.totalCount = _data["totalCount"];
             this.pageIndex = _data["pageIndex"];
             this.pageSize = _data["pageSize"];
+            this.isTotalCapped = _data["isTotalCapped"];
             this.hasNextPage = _data["hasNextPage"];
         }
     }
@@ -18847,6 +18937,7 @@ export class PagedResultOfFeedbackModel implements IPagedResultOfFeedbackModel {
         data["totalCount"] = this.totalCount;
         data["pageIndex"] = this.pageIndex;
         data["pageSize"] = this.pageSize;
+        data["isTotalCapped"] = this.isTotalCapped;
         data["hasNextPage"] = this.hasNextPage;
         return data;
     }
@@ -18857,6 +18948,7 @@ export interface IPagedResultOfFeedbackModel {
     totalCount?: number;
     pageIndex?: number;
     pageSize?: number;
+    isTotalCapped?: boolean;
     hasNextPage?: boolean;
 }
 

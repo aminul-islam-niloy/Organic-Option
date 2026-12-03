@@ -167,6 +167,10 @@ erDiagram
 | Shops | (OwnerUserId) | farmer's shop |
 | Orders | (CustomerId, PlacedAt DESC) | my orders |
 | Orders | (Status, PlacedAt) | dispatch queue, admin lists |
+| Orders | (PlacedAt DESC, Id) WHERE NOT IsDeleted | admin order list newest first, dashboard date ranges |
+| Orders | (DeliveredAt) WHERE Status = delivered | dashboard GMV / delivery revenue |
+| Orders | GIN trigram (OrderNo), (RecipientPhone), (RecipientName) | admin order search (ILIKE '%term%') |
+| Products | (CreatedDateTime DESC, Id) WHERE NOT IsDeleted | newest lists: home, default search sort, admin/farmer lists |
 | ShopOrders | (ShopId, Status, CreatedDateTime DESC) | farmer order board |
 | DeliveryOffers | (RiderId, Status) ; (Status, ExpiresAt) ; (OrderId) | current offer, expiry job, dispatch history |
 | Deliveries | (RiderId, Status, AssignedAt DESC) | rider active/history |
@@ -174,6 +178,14 @@ erDiagram
 | WalletTransactions | (WalletId, OccurredAt DESC) | ledger |
 | WithdrawalRequests | (Status, CreatedDateTime) | admin queue |
 | Notifications | (UserId, IsRead, CreatedDateTime DESC) | inbox, unread count |
+
+### Encrypted columns
+
+`FarmerProfiles.NationalId`, `RiderProfiles.NationalId`, `RiderProfiles.DrivingLicenseNo` are marked `[Encrypted]`:
+AES-256-GCM, random nonce per value, stored as `enc:v1:<base64>` in `varchar(256)`. They are never filtered, sorted,
+indexed or unique (the ciphertext is randomised). Key: `Security:FieldEncryptionKey`. Rows written before encryption
+are encrypted by the API at startup (`FieldProtector.EncryptExistingAsync`, idempotent). Migration `EncryptPersonalData`.
+Performance data set for EXPLAIN / load tests: `backend/database/perf/seed_perf.sql` (separate database only).
 
 ## 5. Legacy → new mapping (for the data migration)
 

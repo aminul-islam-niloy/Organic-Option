@@ -67,7 +67,13 @@ public sealed class DispatchService : IDispatchService
         var cashLimit = settings.RiderCashInHandLimit;
         var shopLocation = anchor.Location;
 
-        var alreadyOffered = _context.DeliveryOffers.Where(o => o.OrderId == orderId).Select(o => o.RiderId);
+        // Riders already asked in the CURRENT dispatch round are skipped (BR-35). A round starts when the order last
+        // entered "placed" (placed / paid / admin re-dispatch), so after a failed delivery the earlier riders are
+        // eligible again instead of the order never finding anyone.
+        var roundStart = await _context.OrderStatusHistories.AsNoTracking()
+            .Where(h => h.OrderId == orderId && h.ToStatus == OrderStatus.Placed)
+            .MaxAsync(h => (DateTimeOffset?)h.ChangedAt, cancellationToken) ?? DateTimeOffset.MinValue;
+        var alreadyOffered = _context.DeliveryOffers.Where(o => o.OrderId == orderId && o.OfferedAt >= roundStart).Select(o => o.RiderId);
 
         var candidate = await _context.RiderProfiles.AsNoTracking()
             .Where(r => r.IsOnShift

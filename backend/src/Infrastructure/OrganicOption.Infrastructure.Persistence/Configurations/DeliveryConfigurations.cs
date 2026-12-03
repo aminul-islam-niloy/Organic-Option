@@ -11,8 +11,6 @@ public class RiderProfileConfiguration : IEntityTypeConfiguration<RiderProfile>
         entity.ToTable("RiderProfiles", Schemas.Delivery);
         entity.HasGuidKey();
         entity.ConfigureAudit();
-        entity.Property(e => e.NationalId).HasMaxLength(30);
-        entity.Property(e => e.DrivingLicenseNo).HasMaxLength(50);
         entity.Property(e => e.PhoneNumber).IsRequired().HasMaxLength(30);
         entity.Property(e => e.RejectionReason).HasMaxLength(1000);
         entity.Property(e => e.AverageRating).HasPrecision(3, 2);

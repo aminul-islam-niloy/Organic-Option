@@ -33,7 +33,7 @@ public class FarmerShopController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> SetOpen(SetMyShopOpenCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
-    [HttpPost, RequestSizeLimit(3 * 1024 * 1024)]
+    [HttpPost, RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ActionResult<string>> UploadImage([FromQuery] ShopImageKind kind, IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
@@ -69,7 +69,7 @@ public class FarmerProductController : BaseController
     [HttpPost("{id:guid}")]
     public async Task<ActionResult<bool>> Delete(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteMyProductCommand { ProductId = id }, ct));
 
-    [HttpPost("{id:guid}"), RequestSizeLimit(3 * 1024 * 1024)]
+    [HttpPost("{id:guid}"), RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ActionResult<ProductImageModel>> UploadImage(Guid id, IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();

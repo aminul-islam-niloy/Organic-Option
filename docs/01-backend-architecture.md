@@ -151,7 +151,11 @@ public class FarmerProductController : BaseController   // route: api/FarmerProd
 | Rate limiting | Global 300/min per user/IP; `PolicyAuth` 30/min/IP on login/register; `PolicyAuthCode` 10/10 min on email-sending endpoints |
 | Health | `/health/live`, `/health/ready` (database check) |
 | CORS | Allowed origins from config: the four app origins plus Capacitor (`capacitor://localhost`, `https://localhost`) |
-| Files | `IFileStorage` → local disk in development (`wwwroot/uploads`), S3-compatible in production; DB stores URLs only |
+| Files | `IFileStorage` → S3-compatible (local: SeaweedFS in Docker, `infra/object-storage`; later AWS S3 / R2 / Oracle via `AwsSettings:ServiceUrl`) or local disk; keys are unique, objects get an immutable cache header; images ≤ 10 MB, checked by magic bytes; DB stores URLs only |
+| Compression | Brotli / gzip (fastest level) for JSON |
+| Response cache | ASP.NET output cache on public, user-independent GETs (lookup 1 h, categories/tags 10 min, home 60 s, blogs/market prices 5 min), varied by query + locale; authenticated requests without a locale header are not cached. `PublicCacheInvalidationInterceptor` (EF) evicts the `catalog` / `content` tags after admin changes. In-memory: one API instance; Redis when scaled out (BE-103) |
+| Paging | Exact totals by default; high-traffic catalog search counts at most 1000 rows past the page (`IsTotalCapped`) |
+| Personal data | `[Encrypted]` properties (NID, driving licence) encrypted at rest with AES-256-GCM by an EF value converter |
 | Background jobs | Worker process; `BackgroundService` + scope per run + PostgreSQL advisory lock + idempotent work |
 
 ## 5. Feature modules (Application layer)
@@ -201,7 +205,7 @@ PostgreSQL server and Keycloak server as the reference.
     "ClientId": "organic-option-api",
     "ClientSecret": "<user-secrets>",
     "AdminSecret": "<user-secrets>",
-    "ApiBaseUrl": "https://localhost:7001",
+    "ApiBaseUrl": "https://localhost:5002",
     "AngularBaseUrl": "http://localhost:4201",
     "PostVerificationRedirectUrl": "http://localhost:4201/auth/login",
     "RequireHttpsMetadata": false,
@@ -211,7 +215,7 @@ PostgreSQL server and Keycloak server as the reference.
   "Jwt": { "Secret": "<user-secrets>", "Issuer": "organic-option-backend", "Audience": "organic-option-api" },
   "AppUrls": { "Customer": "http://localhost:4201", "Farmer": "http://localhost:4202", "Rider": "http://localhost:4203", "Admin": "http://localhost:4204" },
   "Cors": { "AllowedOrigins": [ "http://localhost:4201", "http://localhost:4202", "http://localhost:4203", "http://localhost:4204", "capacitor://localhost", "https://localhost" ], "AllowLocalhost": true },
-  "FileStorage": { "Provider": "Local", "RootPath": "wwwroot/uploads", "PublicBaseUrl": "https://localhost:7001/uploads" },
+  "FileStorage": { "Provider": "Local", "RootPath": "wwwroot/uploads", "PublicBaseUrl": "https://localhost:5002/uploads" },
   "Stripe": { "SecretKey": "<user-secrets>", "WebhookSecret": "<user-secrets>", "Currency": "bdt" },
   "BackgroundJobs": { "Enabled": false },
   "RateLimiting": { "Global": { "PermitLimit": 300, "WindowSeconds": 60 } }
@@ -249,13 +253,13 @@ core over gRPC with an outbox for events (tracker V2-001/V2-002).
 ## 8. Local development
 
 ```
-# PostgreSQL 17 + PostGIS and Keycloak 26.4 (realm from keycloak/realm, port 8180) must be running
+# PostgreSQL 17 + PostGIS and Keycloak 26.4 (separate repo D:\Web Application\keycloak, port 8180) must be running
 cd backend
 dotnet user-secrets --project src/Api/OrganicOption.WebApi set "ConnectionStrings:CoreDatabase" "Host = localhost; Database = OrganicOption_Dev; Port = 5432; Username = organic_system; Password = <pwd>"
 dotnet user-secrets --project src/Api/OrganicOption.WebApi set "Keycloak:ClientSecret" "<secret>"
 dotnet user-secrets --project src/Api/OrganicOption.WebApi set "Keycloak:AdminSecret" "<secret>"
 dotnet ef database update -p src/Infrastructure/OrganicOption.Infrastructure.Persistence -s src/Api/OrganicOption.WebApi
-dotnet run --project src/Api/OrganicOption.WebApi      # https://localhost:7001/api (Swagger UI)
+dotnet run --project src/Api/OrganicOption.WebApi      # https://localhost:5002/api (Swagger UI)
 dotnet run --project src/Worker/OrganicOption.Worker
 ```
 
@@ -278,4 +282,4 @@ dotnet run --project src/Worker/OrganicOption.Worker
 | ADR-13 | GUID primary keys (`gen_random_uuid()`), `UserProfile.Id` = Keycloak `sub` | Same as reference (`SystemUser.Id` = Keycloak user id) |
 | ADR-14 | **Modular monolith now; microservices + gRPC only as a v2 option** | See §7 |
 | ADR-15 | Worker = separate project with the CodePack `ScheduledJob` pattern (`PeriodicTimer` + `pg_try_advisory_lock` + scope per run); job logic lives in Application commands | Safe with several replicas; API pods stay stateless |
-| ADR-16 | Integrations: S3 with the reference `AwsSettings` shape (key prefix per project/environment so a bucket can be shared), Mailtrap sandbox SMTP in dev, Stripe **test mode** (cards), **SSLCommerz sandbox** (bKash/Nagad/Rocket), FCM HTTP v1 push (CodePack sender), Keycloak (official image, no theme) with the realm generated by `keycloak/realm/build_realm.py`; BDT only | Same infrastructure as the sister projects; nothing paid or real in development |
+| ADR-16 | Integrations: S3 with the reference `AwsSettings` shape (key prefix per project/environment so a bucket can be shared), Mailtrap sandbox SMTP in dev, Stripe **test mode** (cards), **SSLCommerz sandbox** (bKash/Nagad/Rocket), FCM HTTP v1 push (CodePack sender), Keycloak (official image, no theme) with the realm generated in the separate Keycloak repo (`D:Web Applicationkeycloak`); BDT only | Same infrastructure as the sister projects; nothing paid or real in development |

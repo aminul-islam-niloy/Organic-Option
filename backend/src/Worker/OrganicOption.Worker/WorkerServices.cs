@@ -45,5 +45,5 @@ internal sealed class WorkerAppUrls : IAppUrls
 
     public string? AppBaseUrl(AppType appType) => _configuration[$"AppUrls:{appType}"]?.TrimEnd('/');
 
-    public string ApiBaseUrl => (_configuration["Keycloak:ApiBaseUrl"] ?? "https://localhost:7001").TrimEnd('/');
+    public string ApiBaseUrl => (_configuration["Keycloak:ApiBaseUrl"] ?? "https://localhost:5002").TrimEnd('/');
 }

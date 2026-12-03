@@ -65,6 +65,8 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
         entity.HasIndex(e => e.ExpiresAt).HasFilter("\"Status\" = 'active' AND \"IsDeleted\" = false");
         // Catalog text search (ILIKE) is served by a trigram index.
         entity.HasIndex(e => e.Name, "TRGM_Products_Name").HasMethod("gin").HasOperators("gin_trgm_ops");
+        // Newest-first lists (home "fresh today", default search sort, admin/farmer product lists).
+        entity.HasIndex(e => new { e.CreatedDateTime, e.Id }, "IX_Products_CreatedDateTime_Id").IsDescending(true, false).HasFilter("\"IsDeleted\" = false");
     }
 }
 

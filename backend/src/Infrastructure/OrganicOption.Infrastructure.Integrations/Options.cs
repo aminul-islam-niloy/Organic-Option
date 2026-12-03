@@ -35,8 +35,15 @@ public sealed class FileStorageOptions
     /// <summary>Key prefix inside the bucket, e.g. <c>organic-option/dev</c> so the bucket can be shared.</summary>
     public string FolderName { get; set; } = "organic-option";
     public string Region { get; set; } = "ap-south-1";
-    /// <summary>Public base URL of the bucket (or CDN). Defaults to https://{bucket}.s3.{region}.amazonaws.com.</summary>
+    /// <summary>Public base URL of the bucket (or CDN). Defaults to https://{bucket}.s3.{region}.amazonaws.com,
+    /// or {ServiceUrl}/{bucket} when <see cref="ServiceUrl"/> is set.</summary>
     public string? PublicBaseUrl { get; set; }
+    /// <summary>S3-compatible endpoint (SeaweedFS/MinIO/R2/Oracle), e.g. <c>http://localhost:8333</c>. Empty = AWS.</summary>
+    public string? ServiceUrl { get; set; }
+    /// <summary>Path-style addressing (<c>{endpoint}/{bucket}/{key}</c>) — required by most self-hosted stores.</summary>
+    public bool ForcePathStyle { get; set; }
+    /// <summary>Create the bucket on first upload if it does not exist (local/self-hosted only).</summary>
+    public bool CreateBucketIfMissing { get; set; }
     /// <summary>Local provider: folder under the WebApi content root.</summary>
     public string LocalRootPath { get; set; } = "wwwroot/uploads";
     /// <summary>Local provider: URL prefix served by the WebApi static files middleware.</summary>

@@ -5987,6 +5987,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -6155,6 +6158,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -6319,6 +6325,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -6459,6 +6468,9 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
           },
           "hasNextPage": {
             "type": "boolean"
@@ -6722,6 +6734,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -6859,6 +6874,9 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
           },
           "hasNextPage": {
             "type": "boolean"
@@ -7023,6 +7041,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -7091,6 +7112,9 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
           },
           "hasNextPage": {
             "type": "boolean"
@@ -7404,6 +7428,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -7680,6 +7707,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -7797,6 +7827,9 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
           },
           "hasNextPage": {
             "type": "boolean"
@@ -7963,6 +7996,9 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
           },
           "hasNextPage": {
             "type": "boolean"
@@ -8471,6 +8507,9 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
           },
           "hasNextPage": {
             "type": "boolean"
@@ -9468,6 +9507,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -9763,6 +9805,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -9902,6 +9947,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -10014,6 +10062,9 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
           },
           "hasNextPage": {
             "type": "boolean"
@@ -10140,6 +10191,9 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
           },
           "hasNextPage": {
             "type": "boolean"
@@ -10378,6 +10432,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -10526,6 +10583,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
           "hasNextPage": {
             "type": "boolean"
           }
@@ -10597,6 +10657,9 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
           },
           "hasNextPage": {
             "type": "boolean"
@@ -10702,6 +10765,9 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
           },
           "hasNextPage": {
             "type": "boolean"
@@ -11103,6 +11169,9 @@
           "pageSize": {
             "type": "integer",
             "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
           },
           "hasNextPage": {
             "type": "boolean"

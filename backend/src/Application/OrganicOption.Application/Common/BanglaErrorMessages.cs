@@ -76,7 +76,7 @@ public sealed class BanglaErrorMessages : IErrorMessageLocalizer
         ["A driving licence is required for motorised vehicles."] = "মোটরযানের জন্য ড্রাইভিং লাইসেন্স প্রয়োজন।",
         ["Expiration time cannot be in the past."] = "মেয়াদ শেষের সময় অতীতে হতে পারে না।",
         ["Only JPEG, PNG or WebP images are allowed."] = "শুধু JPEG, PNG বা WebP ছবি দেওয়া যাবে।",
-        ["The image must be 2 MB or smaller."] = "ছবির আকার ২ এমবি বা তার কম হতে হবে।",
+        ["The image must be 10 MB or smaller."] = "ছবির আকার ১০ এমবি বা তার কম হতে হবে।",
         ["You can review a shop after your order from it is delivered."] = "অর্ডার ডেলিভারির পরে দোকানের রিভিউ দেওয়া যাবে।",
         ["You already reviewed this shop for this order."] = "এই অর্ডারের জন্য আপনি আগেই রিভিউ দিয়েছেন।",
         ["A reason is required."] = "কারণ লিখুন।",

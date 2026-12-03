@@ -35,7 +35,7 @@ dotnet run --project src/Api/OrganicOption.WebApi          # applies migrations 
 Smoke test in Swagger (`/api`): register (customer, farmer, rider) → verify e-mail in Mailtrap → login per app →
 farmer profile + shop → admin approves → product → customer cart → quote → place COD order → rider shift + location
 → offer accept → farmer release → rider confirm → wallets show the postings. Stripe: `stripe listen --forward-to
-https://localhost:7001/api/PaymentWebhook/Stripe` with test card 4242 4242 4242 4242.
+https://localhost:5002/api/PaymentWebhook/Stripe` with test card 4242 4242 4242 4242.
 
 ## Report
 

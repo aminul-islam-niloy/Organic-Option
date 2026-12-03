@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.OutputCaching;
+using OrganicOption.WebApi.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -13,10 +15,10 @@ namespace OrganicOption.WebApi.Controllers.Public;
 /// <summary>Anonymous catalog for visitors and customers (C2–C6).</summary>
 public class PublicCatalogController : BaseController
 {
-    [HttpGet, AllowAnonymous]
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Home)]
     public async Task<ActionResult<HomeModel>> Home(CancellationToken ct) => Ok(await Mediator.Send(new GetHomeQuery(), ct));
 
-    [HttpGet, AllowAnonymous]
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Catalog)]
     public async Task<ActionResult<IReadOnlyList<CategoryModel>>> Categories(CancellationToken ct) => Ok(await Mediator.Send(new GetCategoriesQuery(), ct));
 
     [HttpPost, AllowAnonymous]
@@ -48,7 +50,7 @@ public class PublicContentController : BaseController
     public async Task<ActionResult<BlogDetailModel>> Blog(string idOrSlug, CancellationToken ct) =>
         Ok(await Mediator.Send(new GetBlogQuery { IdOrSlug = idOrSlug }, ct));
 
-    [HttpGet, AllowAnonymous]
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Content)]
     public async Task<ActionResult<IReadOnlyList<MarketPriceModel>>> MarketPrices([FromQuery] DateOnly? date, [FromQuery] Guid? categoryId, CancellationToken ct) =>
         Ok(await Mediator.Send(new GetMarketPricesQuery { Date = date, CategoryId = categoryId }, ct));
 }

@@ -38,19 +38,27 @@ builder.Services.AddKeycloakAuthentication(builder.Configuration, builder.Enviro
 builder.Services.AddApiRateLimiting(builder.Configuration);
 builder.Services.AddApiCors(builder.Configuration);
 builder.Services.AddApiDocumentation();
+builder.Services.AddResponsePerformance();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: new[] { "ready" });
 // Scheduled jobs (dispatch, expiry, retention) run in the separate OrganicOption.Worker process.
 
 var app = builder.Build();
 
 // Local development convenience: apply EF migrations at startup (Database:MigrateOnStartup).
-if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
+// Skipped when NSwag loads the app to generate the OpenAPI document during a build (no database side effects).
+var isNSwagGeneration = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name?.Contains("nswag", StringComparison.OrdinalIgnoreCase) == true;
+if (app.Configuration.GetValue("Database:MigrateOnStartup", false) && !isNSwagGeneration)
 {
     using var scope = app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<CoreDbContext>().Database.MigrateAsync();
+    var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+    await db.Database.MigrateAsync();
+    // Encrypt personal data written before column encryption existed (idempotent).
+    var encrypted = await scope.ServiceProvider.GetRequiredService<OrganicOption.Infrastructure.Persistence.Security.FieldProtector>().EncryptExistingAsync(db);
+    if (encrypted > 0) app.Logger.LogInformation("Encrypted {Count} existing personal-data value(s)", encrypted);
 }
 
 app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto });
+app.UseResponseCompression();
 app.UseCustomExceptionHandler();
 // en / bn request culture from X-Locale or Accept-Language (FluentValidation built-in messages follow it).
 var cultures = new[] { "en", "bn" };
@@ -75,6 +83,7 @@ app.UseCors("CorsPolicy");
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+app.UseOutputCache();
 
 app.MapControllers();
 app.MapHub<NotificationHub>(NotificationHub.Path);

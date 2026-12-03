@@ -44,6 +44,14 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         entity.HasIndex(e => e.OrderNo).IsUnique();
         entity.HasIndex(e => new { e.CustomerId, e.PlacedAt });
         entity.HasIndex(e => new { e.Status, e.PlacedAt });
+        // Admin order list (newest first) and dashboard date ranges; avoids a full sort of all orders.
+        entity.HasIndex(e => new { e.PlacedAt, e.Id }, "IX_Orders_PlacedAt_Id").IsDescending(true, false).HasFilter("\"IsDeleted\" = false");
+        // Dashboard GMV / delivery revenue of delivered orders by delivery date.
+        entity.HasIndex(e => e.DeliveredAt, "IX_Orders_DeliveredAt_Delivered").HasFilter("\"Status\" = 'delivered' AND \"IsDeleted\" = false");
+        // Admin order search: contains-match on order no, phone, recipient name (ILIKE '%term%').
+        entity.HasIndex(e => e.OrderNo, "TRGM_Orders_OrderNo").HasMethod("gin").HasOperators("gin_trgm_ops");
+        entity.HasIndex(e => e.RecipientPhone, "TRGM_Orders_RecipientPhone").HasMethod("gin").HasOperators("gin_trgm_ops");
+        entity.HasIndex(e => e.RecipientName, "TRGM_Orders_RecipientName").HasMethod("gin").HasOperators("gin_trgm_ops");
     }
 }
 

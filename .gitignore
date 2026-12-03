@@ -370,6 +370,5 @@ desh/
 js/
 css/
 # Organic Option v2
-deploy/.env
 backend/**/wwwroot/uploads/
 backend/**/logs/

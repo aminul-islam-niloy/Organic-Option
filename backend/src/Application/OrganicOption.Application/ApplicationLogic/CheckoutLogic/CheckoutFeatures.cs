@@ -105,19 +105,20 @@ internal static class CheckoutCalculator
             if (problem is not null) problems.Add($"{line.Product.Name}: {problem}");
         }
 
-        var byShop = lines.GroupBy(l => l.Product.Shop!).ToList();
+        // Group by ShopId, not by the Shop object: untracked queries create one Shop instance per product.
+        var byShop = lines.GroupBy(l => l.Product.ShopId).Select(g => (Shop: g.First().Product.Shop!, Lines: g.ToList())).ToList();
         var charges = calculator.Calculate(target.Latitude, target.Longitude, byShop.Select(g => new DeliveryChargeShop(
-            g.Key.Id, g.Key.Location.Latitude(), g.Key.Location.Longitude(),
-            g.Select(l => new DeliveryChargeLine(l.Product.Id, l.Product.Category!.DeliveryClass, l.Product.Unit, l.Item.Quantity)).ToList())));
+            g.Shop.Id, g.Shop.Location.Latitude(), g.Shop.Location.Longitude(),
+            g.Lines.Select(l => new DeliveryChargeLine(l.Product.Id, l.Product.Category!.DeliveryClass, l.Product.Unit, l.Item.Quantity)).ToList())));
 
         var shops = byShop.Select(g =>
         {
-            var gross = g.Sum(l => Money.Round(l.Product.UnitPrice * l.Item.Quantity));
-            var net = g.Sum(l => Money.Round(l.Product.EffectiveUnitPrice * l.Item.Quantity));
-            var charge = charges.Shops.First(s => s.ShopId == g.Key.Id);
+            var gross = g.Lines.Sum(l => Money.Round(l.Product.UnitPrice * l.Item.Quantity));
+            var net = g.Lines.Sum(l => Money.Round(l.Product.EffectiveUnitPrice * l.Item.Quantity));
+            var charge = charges.Shops.First(s => s.ShopId == g.Shop.Id);
             return new ShopQuoteModel
             {
-                ShopId = g.Key.Id, ShopName = g.Key.Name, DistanceKm = charge.DistanceKm,
+                ShopId = g.Shop.Id, ShopName = g.Shop.Name, DistanceKm = charge.DistanceKm,
                 Subtotal = gross, DiscountTotal = gross - net, DeliveryCharge = charge.Charge
             };
         }).ToList();
@@ -314,8 +315,8 @@ public class PlaceOrderCommand : IRequest<PlaceOrderResult>
             {
                 new(order.CustomerId, NotificationType.OrderPlaced, new object?[] { order.OrderNo }, $"/orders/{order.Id}", nameof(Order), order.Id)
             };
-            requests.AddRange(lines.GroupBy(l => l.Product.Shop!).Select(g => new NotificationRequest(
-                g.Key.OwnerUserId, NotificationType.OrderNewForShop, new object?[] { order.OrderNo, g.Count() },
+            requests.AddRange(lines.GroupBy(l => l.Product.ShopId).Select(g => new NotificationRequest(
+                g.First().Product.Shop!.OwnerUserId, NotificationType.OrderNewForShop, new object?[] { order.OrderNo, g.Count() },
                 $"/orders/{order.Id}", nameof(Order), order.Id)));
             await _notifications.QueueAsync(requests, cancellationToken);
         }

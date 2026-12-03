@@ -251,7 +251,8 @@ public class SetAvatarCommand : IRequest<string>
 
 public static class FileRules
 {
-    public const long MaxImageBytes = 2 * 1024 * 1024;
+    /// <summary>High-quality product/shop photos (phone cameras produce 3–8 MB JPEGs).</summary>
+    public const long MaxImageBytes = 10 * 1024 * 1024;
     private static readonly string[] ImageTypes = { "image/jpeg", "image/png", "image/webp" };
 
     public static void EnsureImage(string contentType, Stream content)
@@ -259,7 +260,30 @@ public static class FileRules
         if (!ImageTypes.Contains(contentType, StringComparer.OrdinalIgnoreCase))
             throw new BadRequestException("Only JPEG, PNG or WebP images are allowed.");
         if (content.CanSeek && content.Length > MaxImageBytes)
-            throw new BadRequestException("The image must be 2 MB or smaller.");
+            throw new BadRequestException("The image must be 10 MB or smaller.");
+        if (content.CanSeek && !HasImageSignature(content))
+            throw new BadRequestException("Only JPEG, PNG or WebP images are allowed.");
+    }
+
+    /// <summary>Checks the file's magic bytes (the declared content type comes from the client).</summary>
+    public static bool HasImageSignature(Stream content)
+    {
+        var position = content.Position;
+        Span<byte> head = stackalloc byte[12];
+        var read = 0;
+        while (read < head.Length)
+        {
+            var n = content.Read(head[read..]);
+            if (n == 0) break;
+            read += n;
+        }
+        content.Position = position;
+        if (read < 12) return false;
+
+        var jpeg = head[0] == 0xFF && head[1] == 0xD8 && head[2] == 0xFF;
+        var png = head[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+        var webp = head[..4].SequenceEqual("RIFF"u8) && head[8..12].SequenceEqual("WEBP"u8);
+        return jpeg || png || webp;
     }
 }
 

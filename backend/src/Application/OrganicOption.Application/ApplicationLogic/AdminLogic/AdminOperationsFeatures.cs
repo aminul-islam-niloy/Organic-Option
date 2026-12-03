@@ -700,8 +700,11 @@ public class GetAdminDashboardQuery : IRequest<AdminDashboardModel>
             var since30 = dayStart.AddDays(-29);
             var orders = c.Orders.AsNoTracking();
 
+            // Aggregated in SQL (one row per UTC day) instead of loading a month of orders into memory.
             var daily = await orders.Where(o => o.PlacedAt >= since30 && o.Status != OrderStatus.Cancelled && o.Status != OrderStatus.PendingPayment)
-                .Select(o => new { o.PlacedAt, o.Total }).ToListAsync(cancellationToken);
+                .GroupBy(o => DateOnly.FromDateTime(o.PlacedAt.UtcDateTime))
+                .Select(g => new { Day = g.Key, Orders = g.Count(), Gmv = g.Sum(x => x.Total) })
+                .ToListAsync(cancellationToken);
 
             return new AdminDashboardModel
             {
@@ -719,8 +722,8 @@ public class GetAdminDashboardQuery : IRequest<AdminDashboardModel>
                 RiderCashInHandTotal = await c.Wallets.Where(w => w.OwnerType == WalletOwnerType.Rider).SumAsync(w => (decimal?)w.CashInHand, cancellationToken) ?? 0,
                 OrdersByStatus = await orders.Where(o => o.PlacedAt >= monthStart).GroupBy(o => o.Status)
                     .Select(g => new StatusCountModel { Status = g.Key, Count = g.Count() }).ToListAsync(cancellationToken),
-                DailyRevenue = daily.GroupBy(o => DateOnly.FromDateTime(o.PlacedAt.UtcDateTime)).OrderBy(g => g.Key)
-                    .Select(g => new DailyRevenueModel { Date = g.Key, Orders = g.Count(), Gmv = g.Sum(x => x.Total) }).ToList()
+                DailyRevenue = daily.OrderBy(d => d.Day)
+                    .Select(d => new DailyRevenueModel { Date = d.Day, Orders = d.Orders, Gmv = d.Gmv }).ToList()
             };
         }
     }

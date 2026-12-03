@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -70,7 +71,7 @@ public class ProfileController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> UpdateLocation(UpdateMyLocationCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
-    [HttpPost, RequestSizeLimit(3 * 1024 * 1024)]
+    [HttpPost, RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ActionResult<string>> UploadAvatar(IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
@@ -105,17 +106,17 @@ public class DeviceController : BaseController
 public class LookupController : BaseController
 {
     /// <param name="names">Comma-separated option-set names, e.g. <c>order_status,payment_method</c>; empty = all.</param>
-    [HttpGet, AllowAnonymous]
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Lookup)]
     public async Task<ActionResult<IReadOnlyList<OptionSetModel>>> Options([FromQuery] string? names, CancellationToken ct) =>
         Ok(await Mediator.Send(new GetOptionSetsQuery
         {
             Names = string.IsNullOrWhiteSpace(names) ? null : names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         }, ct));
 
-    [HttpGet, AllowAnonymous]
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Catalog)]
     public async Task<ActionResult<IReadOnlyList<LookupItem>>> Categories(CancellationToken ct) => Ok(await Mediator.Send(new GetCategoryOptionsQuery(), ct));
 
-    [HttpGet, AllowAnonymous]
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Catalog)]
     public async Task<ActionResult<IReadOnlyList<LookupItem>>> Tags(CancellationToken ct) => Ok(await Mediator.Send(new GetTagOptionsQuery(), ct));
 }
 

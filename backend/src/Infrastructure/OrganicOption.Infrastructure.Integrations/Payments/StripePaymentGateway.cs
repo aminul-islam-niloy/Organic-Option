@@ -8,7 +8,7 @@ namespace OrganicOption.Infrastructure.Integrations.Payments;
 
 /// <summary>
 /// Stripe Checkout in <b>test mode</b> for development (keys <c>sk_test_…</c>; webhook via
-/// <c>stripe listen --forward-to https://localhost:7001/api/PaymentWebhook/Stripe</c>).
+/// <c>stripe listen --forward-to https://localhost:5002/api/PaymentWebhook/Stripe</c>).
 /// Amounts are sent in minor units (paisa) — fixes legacy defect L3.
 /// </summary>
 public sealed class StripePaymentGateway : IPaymentGateway
