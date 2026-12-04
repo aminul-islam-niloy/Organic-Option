@@ -57,7 +57,7 @@ public sealed class PublicCacheInvalidationInterceptor : SaveChangesInterceptor
             if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted)) continue;
             switch (entry.Entity)
             {
-                case ProductCategory or ProductTag:
+                case ProductCategory or ProductTag or DeliveryChargeRule:
                     _pending.Add(PublicCacheTags.Catalog);
                     break;
                 case BlogPost or MarketPrice:

@@ -49,6 +49,11 @@ public class CustomerOrderController : BaseController
 
     [HttpPost]
     public async Task<ActionResult<bool>> Cancel(CancelMyOrderCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>Categories this customer orders most (home "Your usual picks").</summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<FrequentCategoryModel>>> FrequentCategories([FromQuery] int take, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetMyFrequentCategoriesQuery { Take = take <= 0 ? 6 : take }, ct));
 }
 
 [AuthorizeCustomer]

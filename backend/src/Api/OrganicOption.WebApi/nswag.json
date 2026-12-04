@@ -78,7 +78,7 @@
       "templateDirectory": null,
       "serviceHost": null,
       "serviceSchemes": null,
-      "output": "../../../../frontend/projects/api-services/organic-api-service.ts",
+      "output": "../../../../../organic-option-web-apps/projects/api-services/organic-api-service.ts",
       "newLineBehavior": "Auto"
     }
   }

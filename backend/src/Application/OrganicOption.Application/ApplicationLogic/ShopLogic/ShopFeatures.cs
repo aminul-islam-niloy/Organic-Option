@@ -28,6 +28,8 @@ public class ShopCardModel
     public int ReviewCount { get; set; }
     public string? District { get; set; }
     public string? Area { get; set; }
+    /// <summary>Street line of the shop's address (filled by `PublicShop/Nearby`; the map popup shows it).</summary>
+    public string? AddressLine { get; set; }
     public double Latitude { get; set; }
     public double Longitude { get; set; }
     public double? DistanceKm { get; set; }
@@ -71,6 +73,10 @@ public class GetNearbyShopsQuery : PagedRequest, IRequest<PagedResult<ShopCardMo
     /// <summary>Defaults to the platform setting Shop.NearbyRadiusKm (7 km, legacy).</summary>
     public double? RadiusKm { get; set; }
     public Guid? CategoryId { get; set; }
+    /// <summary>nearest (default) | rating (best rated first, then nearest)</summary>
+    public string? Sort { get; set; }
+    /// <summary>Only shops that are open now.</summary>
+    public bool OpenOnly { get; set; }
 
     public class Handler : IRequestHandler<GetNearbyShopsQuery, PagedResult<ShopCardModel>>
     {
@@ -95,13 +101,19 @@ public class GetNearbyShopsQuery : PagedRequest, IRequest<PagedResult<ShopCardMo
                 query = query.Where(s => EF.Functions.ILike(s.Name, $"%{request.SearchValue.Trim()}%"));
             if (request.CategoryId is { } categoryId)
                 query = query.Where(s => s.Products.Any(p => p.CategoryId == categoryId && p.Status == ProductStatus.Active));
+            if (request.OpenOnly) query = query.Where(s => s.IsOpen);
 
-            return await query
-                .OrderBy(s => s.Location.Distance(point)).ThenBy(s => s.Id)
+            var ordered = string.Equals(request.Sort, "rating", StringComparison.OrdinalIgnoreCase)
+                ? query.OrderByDescending(s => s.AverageRating).ThenByDescending(s => s.ReviewCount)
+                    .ThenBy(s => s.Location.Distance(point)).ThenBy(s => s.Id)
+                : query.OrderBy(s => s.Location.Distance(point)).ThenBy(s => s.Id);
+
+            return await ordered
                 .Select(s => new ShopCardModel
                 {
                     Id = s.Id, Name = s.Name, Slug = s.Slug, CoverImageUrl = s.CoverImageUrl, LogoUrl = s.LogoUrl, IsOpen = s.IsOpen,
                     AverageRating = s.AverageRating, ReviewCount = s.ReviewCount, District = s.Address.District, Area = s.Address.Area,
+                    AddressLine = s.Address.AddressLine,
                     Latitude = GeoSql.Latitude(s.Location), Longitude = GeoSql.Longitude(s.Location),
                     DistanceKm = Math.Round(s.Location.Distance(point) / 1000, 2)
                 })

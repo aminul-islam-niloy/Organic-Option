@@ -123,6 +123,10 @@ Seeded `PlatformSettings`:
 
 Seeded `DeliveryChargeRules` reproduce the legacy tiers (doc 00 §3.1).
 
+Seeded `ProductCategories` (12, `SeedData.Categories()`): Vegetables, Fruits, Crops & Grains, Fish, Meat, Dairy,
+Eggs & Poultry, Honey & Oil, Cattle, Spices, Dates & Desserts (`dates-desserts`, migration 005), Cakes (`cakes`,
+migration 006).
+
 ## 3. Relationships (core)
 
 ```mermaid

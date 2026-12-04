@@ -372,3 +372,6 @@ css/
 # Organic Option v2
 backend/**/wwwroot/uploads/
 backend/**/logs/
+
+# local server logs from scripts/start-all.ps1
+logs/

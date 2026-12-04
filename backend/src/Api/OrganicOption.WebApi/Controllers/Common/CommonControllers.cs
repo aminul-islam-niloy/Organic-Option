@@ -118,6 +118,11 @@ public class LookupController : BaseController
 
     [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Catalog)]
     public async Task<ActionResult<IReadOnlyList<LookupItem>>> Tags(CancellationToken ct) => Ok(await Mediator.Send(new GetTagOptionsQuery(), ct));
+
+    /// <summary>Active delivery-charge tiers (distance + quantity per delivery class) for estimates before checkout.</summary>
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Catalog)]
+    public async Task<ActionResult<IReadOnlyList<DeliveryChargeTierModel>>> DeliveryCharges(CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetDeliveryChargeTiersQuery(), ct));
 }
 
 public class NotificationController : BaseController

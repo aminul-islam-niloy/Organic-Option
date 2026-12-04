@@ -8,7 +8,7 @@ PostgreSQL + PostGIS and Keycloak, and four separately built Angular apps.
 |---|---|---|
 | `backend/` | ASP.NET Core 10 Web API + worker (clean architecture), EF Core migrations, unit tests | Code complete, builds, 48 unit tests green; not yet run against a live stack |
 | `D:\Web Application\keycloak` (separate repo) | Realm builder, render script, docker compose (official image, no theme) | Running locally |
-| `frontend/` | Angular monorepo: customer, farmer, rider (Ionic) and admin (ng-zorro) apps | Planned |
+| `../organic-option-web-apps` (separate git repository) | Angular monorepo: customer, farmer, rider (Ionic) and admin (ng-zorro) apps, each built and deployed separately | Foundation built (P4) |
 | `docs/` | Architecture, auth, database, business logic per app, migration plan, task tracker | Current |
 | `legacy/OrganicOption.Mvc/` | Original MVC application (reference only) | Frozen |
 

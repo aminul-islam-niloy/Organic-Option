@@ -88,7 +88,7 @@ Read first: `docs/01-backend-architecture.md` (layers, ADRs), `docs/03-database-
 ## API client (NSwag)
 
 A Debug build of `OrganicOption.WebApi` runs `nswag.json`: it rewrites `backend/openapi/v1.json` and
-`frontend/projects/api-services/organic-api-service.ts` (one `{Controller}Service` per controller, token
+`../organic-option-web-apps/projects/api-services/organic-api-service.ts` (separate frontend repository) (one `{Controller}Service` per controller, token
 `ORGANIC_API_BASE_URL`). After changing a model, command or endpoint, build in Debug and check the diff of both files;
 renamed/removed properties are breaking for the apps. Skip generation with `-p:NSwag=false`.
 

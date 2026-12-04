@@ -1,5 +1,6 @@
 using OrganicOption.Common.Geo;
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Common.Contracts;
@@ -308,5 +309,66 @@ public class GetOrderForAdminQuery : IRequest<OrderDetailModel>
         public async Task<OrderDetailModel> Handle(GetOrderForAdminQuery request, CancellationToken cancellationToken) =>
             await OrderReader.LoadDetailAsync(_service.Context, _service.Context.Orders.Where(o => o.Id == request.Id), includeOtp: false, cancellationToken)
             ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
+    }
+}
+
+public class FrequentCategoryModel : CategoryModel
+{
+    /// <summary>Orders (not cancelled / unpaid) that contained this category.</summary>
+    public int OrderCount { get; set; }
+    public DateTimeOffset LastOrderedAt { get; set; }
+}
+
+/// <summary>
+/// Categories the signed-in customer buys most often (C2 home "Your usual picks"): counted per order, most recent
+/// breaks ties. Cancelled, failed and unpaid orders are ignored. Products deleted since still count.
+/// </summary>
+public class GetMyFrequentCategoriesQuery : IRequest<IReadOnlyList<FrequentCategoryModel>>
+{
+    public int Take { get; set; } = 6;
+
+    public class Handler : IRequestHandler<GetMyFrequentCategoriesQuery, IReadOnlyList<FrequentCategoryModel>>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<IReadOnlyList<FrequentCategoryModel>> Handle(GetMyFrequentCategoriesQuery request, CancellationToken cancellationToken)
+        {
+            var userId = _service.CurrentUserId;
+            var take = Math.Clamp(request.Take, 1, 20);
+            var context = _service.Context;
+
+            var stats = await (
+                    from order in context.Orders
+                    where order.CustomerId == userId
+                          && order.Status != OrderStatus.Cancelled
+                          && order.Status != OrderStatus.DeliveryFailed
+                          && order.Status != OrderStatus.PendingPayment
+                    from item in order.Items
+                    join product in context.Products.IgnoreQueryFilters() on item.ProductId equals product.Id
+                    select new { product.CategoryId, OrderId = order.Id, order.PlacedAt })
+                .AsNoTracking()
+                .GroupBy(x => x.CategoryId)
+                .Select(g => new { CategoryId = g.Key, Orders = g.Select(x => x.OrderId).Distinct().Count(), Last = g.Max(x => x.PlacedAt) })
+                .OrderByDescending(x => x.Orders).ThenByDescending(x => x.Last).ThenBy(x => x.CategoryId)
+                .Take(take)
+                .ToListAsync(cancellationToken);
+            if (stats.Count == 0) return Array.Empty<FrequentCategoryModel>();
+
+            var ids = stats.Select(s => s.CategoryId).ToList();
+            var categories = await context.ProductCategories.AsNoTracking()
+                .Where(c => ids.Contains(c.Id) && c.IsActive)
+                .ToDictionaryAsync(c => c.Id, cancellationToken);
+
+            return stats.Where(s => categories.ContainsKey(s.CategoryId)).Select(s =>
+            {
+                var c = categories[s.CategoryId];
+                return new FrequentCategoryModel
+                {
+                    Id = c.Id, Name = c.Name, NameBn = c.NameBn, Slug = c.Slug, IconUrl = c.IconUrl, DeliveryClass = c.DeliveryClass,
+                    OrderCount = s.Orders, LastOrderedAt = s.Last
+                };
+            }).ToList();
+        }
     }
 }

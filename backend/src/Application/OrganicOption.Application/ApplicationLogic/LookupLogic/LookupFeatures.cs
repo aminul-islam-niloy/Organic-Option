@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Common.Contracts;
+using OrganicOption.Common.Pricing;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Enums;
 using OrganicOption.Shared.Mediator;
@@ -85,5 +86,46 @@ public class GetTagOptionsQuery : IRequest<IReadOnlyList<LookupItem>>
                 .OrderBy(t => t.Name)
                 .Select(t => new LookupItem { Value = t.Id, Label = t.Name, Code = t.Slug })
                 .ToListAsync(cancellationToken);
+    }
+}
+
+/// <summary>One active delivery-charge tier, shown to customers before checkout (BR-14).</summary>
+public class DeliveryChargeTierModel
+{
+    public DeliveryChargeRuleType RuleType { get; set; }
+    /// <summary>Null for distance tiers.</summary>
+    public DeliveryClass? DeliveryClass { get; set; }
+    /// <summary>Upper bound (km for distance, kg/item/liter for quantity); null = everything above the previous tier.</summary>
+    public decimal? UpToValue { get; set; }
+    public decimal Charge { get; set; }
+    public bool IsPerUnit { get; set; }
+}
+
+/// <summary>
+/// Public delivery-charge table: the active rules, or the legacy defaults when none are configured — the same
+/// tiers <see cref="DeliveryChargeCalculator"/> uses, so a client estimate matches the checkout quote.
+/// </summary>
+public class GetDeliveryChargeTiersQuery : IRequest<IReadOnlyList<DeliveryChargeTierModel>>
+{
+    public class Handler : IRequestHandler<GetDeliveryChargeTiersQuery, IReadOnlyList<DeliveryChargeTierModel>>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<IReadOnlyList<DeliveryChargeTierModel>> Handle(GetDeliveryChargeTiersQuery request, CancellationToken cancellationToken)
+        {
+            var rules = await _service.Context.DeliveryChargeRules.AsNoTracking().Where(r => r.IsActive).ToListAsync(cancellationToken);
+            if (rules.Count == 0)
+                rules = DeliveryChargeCalculator.DefaultRules().ToList();
+
+            return rules
+                .OrderBy(r => r.RuleType).ThenBy(r => r.DeliveryClass)
+                .ThenBy(r => r.UpToValue is null ? 1 : 0).ThenBy(r => r.UpToValue).ThenBy(r => r.SortOrder)
+                .Select(r => new DeliveryChargeTierModel
+                {
+                    RuleType = r.RuleType, DeliveryClass = r.DeliveryClass, UpToValue = r.UpToValue, Charge = r.Charge, IsPerUnit = r.IsPerUnit
+                })
+                .ToList();
+        }
     }
 }
