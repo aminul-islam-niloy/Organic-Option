@@ -2544,6 +2544,45 @@
         ]
       }
     },
+    "/api/CustomerOrder/FrequentCategories": {
+      "get": {
+        "tags": [
+          "CustomerOrder"
+        ],
+        "operationId": "CustomerOrder_FrequentCategories",
+        "parameters": [
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FrequentCategoryModel"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/CustomerPayment/CreateSession/{orderId}": {
       "post": {
         "tags": [
@@ -3486,6 +3525,29 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/LookupItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/Lookup/DeliveryCharges": {
+      "get": {
+        "tags": [
+          "Lookup"
+        ],
+        "operationId": "Lookup_DeliveryCharges",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeliveryChargeTierModel"
                   }
                 }
               }
@@ -6766,6 +6828,14 @@
                 "format": "guid",
                 "nullable": true
               },
+              "shopIds": {
+                "type": "array",
+                "nullable": true,
+                "items": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              },
               "minPrice": {
                 "type": "number",
                 "format": "decimal",
@@ -6775,6 +6845,14 @@
                 "type": "number",
                 "format": "decimal",
                 "nullable": true
+              },
+              "quantities": {
+                "type": "array",
+                "nullable": true,
+                "items": {
+                  "type": "number",
+                  "format": "decimal"
+                }
               },
               "campaign": {
                 "nullable": true,
@@ -6800,6 +6878,10 @@
                 "nullable": true
               },
               "sort": {
+                "type": "string",
+                "nullable": true
+              },
+              "direction": {
                 "type": "string",
                 "nullable": true
               }
@@ -6924,6 +7006,10 @@
             "type": "string",
             "nullable": true
           },
+          "addressLine": {
+            "type": "string",
+            "nullable": true
+          },
           "latitude": {
             "type": "number",
             "format": "double"
@@ -6965,6 +7051,13 @@
                 "type": "string",
                 "format": "guid",
                 "nullable": true
+              },
+              "sort": {
+                "type": "string",
+                "nullable": true
+              },
+              "openOnly": {
+                "type": "boolean"
               }
             }
           }
@@ -8854,6 +8947,27 @@
           }
         }
       },
+      "FrequentCategoryModel": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CategoryModel"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "orderCount": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "lastOrderedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
       "PaymentSessionModel": {
         "type": "object",
         "additionalProperties": false,
@@ -9484,6 +9598,47 @@
             "nullable": true
           }
         }
+      },
+      "DeliveryChargeTierModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ruleType": {
+            "$ref": "#/components/schemas/DeliveryChargeRuleType"
+          },
+          "deliveryClass": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryClass"
+              }
+            ]
+          },
+          "upToValue": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "charge": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isPerUnit": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DeliveryChargeRuleType": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Distance",
+          "Quantity"
+        ],
+        "enum": [
+          "distance",
+          "quantity"
+        ]
       },
       "PagedResultOfNotificationModel": {
         "type": "object",
@@ -11366,18 +11521,6 @@
             "type": "boolean"
           }
         }
-      },
-      "DeliveryChargeRuleType": {
-        "type": "string",
-        "description": "",
-        "x-enumNames": [
-          "Distance",
-          "Quantity"
-        ],
-        "enum": [
-          "distance",
-          "quantity"
-        ]
       },
       "UpsertDeliveryChargeRuleCommand": {
         "allOf": [

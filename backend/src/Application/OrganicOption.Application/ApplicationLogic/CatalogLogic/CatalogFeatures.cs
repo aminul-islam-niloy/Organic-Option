@@ -92,8 +92,15 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
     public Guid? CategoryId { get; set; }
     public Guid? TagId { get; set; }
     public Guid? ShopId { get; set; }
+    /// <summary>Only products of these shops (multi-select; empty or null: any shop).</summary>
+    public List<Guid>? ShopIds { get; set; }
     public decimal? MinPrice { get; set; }
     public decimal? MaxPrice { get; set; }
+    /// <summary>
+    /// Quantities the customer wants (e.g. 1, 2, 12): only products that can be ordered in at least one of them —
+    /// enough stock and a minimum order not above it. Empty or null: any.
+    /// </summary>
+    public List<decimal>? Quantities { get; set; }
     public ProductCampaigns? Campaign { get; set; }
     /// <summary>With latitude/longitude: only products from shops within this radius (km), sortable by distance.</summary>
     public double? Latitude { get; set; }
@@ -101,6 +108,11 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
     public double? RadiusKm { get; set; }
     /// <summary>newest | price | expiring | nearest | popular</summary>
     public string? Sort { get; set; }
+    /// <summary>
+    /// asc | desc. Null: the sort's natural order (newest and popular descending, the others ascending; price also
+    /// honours <c>IsDescending</c>).
+    /// </summary>
+    public string? Direction { get; set; }
 
     public const int SearchCountCap = 1000;
 
@@ -126,8 +138,12 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
             if (request.CategoryId is { } c) query = query.Where(p => p.CategoryId == c);
             if (request.TagId is { } t) query = query.Where(p => p.TagId == t);
             if (request.ShopId is { } s) query = query.Where(p => p.ShopId == s);
+            if (request.ShopIds?.Distinct().Take(50).ToList() is { Count: > 0 } shopList)
+                query = query.Where(p => shopList.Contains(p.ShopId));
             if (request.MinPrice is { } min) query = query.Where(p => p.UnitPrice >= min);
             if (request.MaxPrice is { } max) query = query.Where(p => p.UnitPrice <= max);
+            if (request.Quantities?.Where(q => q > 0).Distinct().Take(10).ToList() is { Count: > 0 } quantities)
+                query = query.Where(p => quantities.Any(q => p.StockQuantity >= q && p.MinOrderQuantity <= q));
             if (request.Campaign is { } campaign and not ProductCampaigns.None) query = query.Where(p => (p.Campaigns & campaign) != 0);
 
             var point = request.Latitude is { } lat && request.Longitude is { } lon ? GeoPoints.Create(lat, lon) : null;
@@ -135,13 +151,17 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
                 query = query.Where(p => p.Shop!.Location.IsWithinDistance(point, radius * 1000));
 
             var filtered = query;
+            var direction = request.Direction?.Trim().ToLowerInvariant();
+            bool Descending(bool natural) => direction switch { "desc" => true, "asc" => false, _ => natural };
             query = (request.Sort ?? "newest").ToLowerInvariant() switch
             {
-                "price" => request.IsDescending ? query.OrderByDescending(p => p.UnitPrice).ThenBy(p => p.Id) : query.OrderBy(p => p.UnitPrice).ThenBy(p => p.Id),
-                "expiring" => query.OrderBy(p => p.ExpiresAt).ThenBy(p => p.Id),
-                "popular" => query.OrderByDescending(p => p.SoldQuantity).ThenBy(p => p.Id),
-                "nearest" when point is not null => query.OrderBy(p => p.Shop!.Location.Distance(point)).ThenBy(p => p.Id),
-                _ => query.OrderByDescending(p => p.CreatedDateTime).ThenBy(p => p.Id)
+                "price" => Descending(request.IsDescending) ? query.OrderByDescending(p => p.UnitPrice).ThenBy(p => p.Id) : query.OrderBy(p => p.UnitPrice).ThenBy(p => p.Id),
+                "expiring" => Descending(false) ? query.OrderByDescending(p => p.ExpiresAt).ThenBy(p => p.Id) : query.OrderBy(p => p.ExpiresAt).ThenBy(p => p.Id),
+                "popular" => Descending(true) ? query.OrderByDescending(p => p.SoldQuantity).ThenBy(p => p.Id) : query.OrderBy(p => p.SoldQuantity).ThenBy(p => p.Id),
+                "nearest" when point is not null => Descending(false)
+                    ? query.OrderByDescending(p => p.Shop!.Location.Distance(point)).ThenBy(p => p.Id)
+                    : query.OrderBy(p => p.Shop!.Location.Distance(point)).ThenBy(p => p.Id),
+                _ => Descending(true) ? query.OrderByDescending(p => p.CreatedDateTime).ThenBy(p => p.Id) : query.OrderBy(p => p.CreatedDateTime).ThenBy(p => p.Id)
             };
 
             var bangla = _service.CurrentLocale == "bn";

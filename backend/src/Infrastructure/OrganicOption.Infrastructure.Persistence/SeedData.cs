@@ -25,7 +25,9 @@ internal static class SeedData
             ("Eggs & Poultry", "ডিম ও হাঁস-মুরগি", "eggs-poultry", DeliveryClass.Standard),
             ("Cattle", "গবাদি পশু", "cattle", DeliveryClass.Livestock),
             ("Honey & Oil", "মধু ও তেল", "honey-oil", DeliveryClass.Liquid),
-            ("Spices", "মসলা", "spices", DeliveryClass.Standard)
+            ("Spices", "মসলা", "spices", DeliveryClass.Standard),
+            ("Dates & Desserts", "খেজুর ও মিষ্টি", "dates-desserts", DeliveryClass.Standard),
+            ("Cakes", "কেক", "cakes", DeliveryClass.Standard)
         };
 
         return items.Select((c, i) => new ProductCategory

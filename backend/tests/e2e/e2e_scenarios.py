@@ -161,6 +161,8 @@ try:
     check("pending offer withdrawn from rider", current_offer(R1) is None)
     call("POST", "CustomerOrder/Cancel", {"orderId": o1["orderId"], "reason": "again"}, token=C, expect=400)
     step("second cancel rejected (400)")
+    check("cancelled orders do not count as usual picks", call("GET", "CustomerOrder/FrequentCategories", token=C) == [])
+    call("GET", "CustomerOrder/FrequentCategories", expect=401)
 
     # ------------------------------------------------------------------------------------------------ 2. decline -> next rider
     print("== 2. rider declines -> next rider; delivery fails -> admin re-dispatch -> delivered")
@@ -173,6 +175,8 @@ try:
     check("declining rider has no offer", current_offer(R1) is None)
     call("POST", f'RiderOffer/Accept/{offer2["offerId"]}', token=R2)
     check("accepted -> rider_assigned", order_status(o2["orderId"]) == "rider_assigned")
+    usual = call("GET", "CustomerOrder/FrequentCategories?take=3", token=C)
+    check("usual picks: vegetables from the placed order", [(u["id"], u["orderCount"]) for u in usual] == [(veg, 1)], usual)
     active = call("GET", "RiderDelivery/Active", token=R2)
     call("POST", "RiderDelivery/ReportFailure", {"deliveryId": active["deliveryId"], "reason": "Customer unreachable"}, token=R2)
     check("failure reported -> delivery_failed", order_status(o2["orderId"]) == "delivery_failed")

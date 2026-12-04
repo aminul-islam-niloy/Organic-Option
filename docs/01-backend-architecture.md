@@ -146,7 +146,7 @@ public class FarmerProductController : BaseController   // route: api/FarmerProd
 | Errors | `ExceptionHandlerMiddleware` → `ResponseMessage<string>` (`errorCode`, `errorMessage`, `messageType`) |
 | Audit | `CoreDbContext.SaveChangesAsync` fills `CreatedBy/CreatedDateTime/LastModifiedBy/LastModifiedDateTime` |
 | Logging | Serilog (console + rolling file; Seq optional) with request logging |
-| API docs | NSwag OpenAPI at `/swagger/v1/swagger.json`, UI at `/api`; `nswag.json` generates the Angular client into `frontend/projects/api-services/organic-api-service.ts` |
+| API docs | NSwag OpenAPI at `/swagger/v1/swagger.json`, UI at `/api`; `nswag.json` generates the Angular client into the sibling frontend repository `organic-option-web-apps/projects/api-services/organic-api-service.ts` |
 | Real-time | SignalR hub `/hubs/notify` (token from `access_token` query string); user groups by `sub` |
 | Rate limiting | Global 300/min per user/IP; `PolicyAuth` 30/min/IP on login/register; `PolicyAuthCode` 10/10 min on email-sending endpoints |
 | Health | `/health/live`, `/health/ready` (database check) |

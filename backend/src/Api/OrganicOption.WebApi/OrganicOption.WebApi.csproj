@@ -24,7 +24,8 @@
   </ItemGroup>
 
   <!-- Same as the reference service: every Debug build regenerates backend/openapi/v1.json and the Angular client
-       frontend/projects/api-services/organic-api-service.ts. Skip with: dotnet build -p:NSwag=false -->
+       ../organic-option-web-apps/projects/api-services/organic-api-service.ts (sibling frontend repository,
+       "D:/Web Application/organic-option-web-apps"). Skip with: dotnet build -p:NSwag=false -->
   <Target Name="NSwag" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug' And '$(NSwag)' != 'false'">
     <Exec Command="$(NSwagExe_Net100) run nswag.json /variables:Configuration=$(Configuration)" />
   </Target>

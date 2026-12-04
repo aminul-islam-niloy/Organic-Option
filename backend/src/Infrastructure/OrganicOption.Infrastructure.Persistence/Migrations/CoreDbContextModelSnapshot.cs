@@ -1874,6 +1874,32 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             NameBn = "মসলা",
                             Slug = "spices",
                             SortOrder = 10
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000011"),
+                            CreatedBy = "SYSTEM",
+                            CreatedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            DeliveryClass = "standard",
+                            IsActive = true,
+                            IsDeleted = false,
+                            Name = "Dates & Desserts",
+                            NameBn = "খেজুর ও মিষ্টি",
+                            Slug = "dates-desserts",
+                            SortOrder = 11
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000012"),
+                            CreatedBy = "SYSTEM",
+                            CreatedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            DeliveryClass = "standard",
+                            IsActive = true,
+                            IsDeleted = false,
+                            Name = "Cakes",
+                            NameBn = "কেক",
+                            Slug = "cakes",
+                            SortOrder = 12
                         });
                 });
 
