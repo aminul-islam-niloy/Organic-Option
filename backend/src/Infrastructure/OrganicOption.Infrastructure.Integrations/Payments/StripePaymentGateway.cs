@@ -64,6 +64,19 @@ public sealed class StripePaymentGateway : IPaymentGateway
         return new CheckoutSessionResult(session.Id, session.Url);
     }
 
+    public async Task<PaymentWebhookResult> GetSessionResultAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        if (!IsConfigured)
+            throw new Shared.Exceptions.ServiceUnavailableException("Card payments are not configured.");
+
+        var session = await new SessionService(new StripeClient(_options.SecretKey)).GetAsync(sessionId, cancellationToken: cancellationToken);
+        Guid? paymentId = session.Metadata is not null && session.Metadata.TryGetValue("paymentId", out var p) && Guid.TryParse(p, out var g) ? g : null;
+        var outcome = session.PaymentStatus == "paid" ? PaymentWebhookOutcome.Succeeded
+            : session.Status == "expired" ? PaymentWebhookOutcome.Expired
+            : PaymentWebhookOutcome.Ignored; // still open: nothing to change yet
+        return new PaymentWebhookResult(outcome, session.Id, session.PaymentIntentId, paymentId, $"{{\"source\":\"session-lookup\",\"id\":\"{session.Id}\",\"payment_status\":\"{session.PaymentStatus}\",\"status\":\"{session.Status}\"}}", null);
+    }
+
     public PaymentWebhookResult ParseWebhook(string payload, string signatureHeader)
     {
         if (string.IsNullOrWhiteSpace(_options.WebhookSecret))

@@ -1987,6 +1987,117 @@
         ]
       }
     },
+    "/api/FarmerOrder/Accept/{shopOrderId}": {
+      "post": {
+        "tags": [
+          "FarmerOrder"
+        ],
+        "operationId": "FarmerOrder_Accept",
+        "parameters": [
+          {
+            "name": "shopOrderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrder/Reject": {
+      "post": {
+        "tags": [
+          "FarmerOrder"
+        ],
+        "operationId": "FarmerOrder_Reject",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectShopOrderCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrder/AnswerCancel": {
+      "post": {
+        "tags": [
+          "FarmerOrder"
+        ],
+        "operationId": "FarmerOrder_AnswerCancel",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerCancelRequestCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/FarmerOrder/MarkReady/{shopOrderId}": {
       "post": {
         "tags": [
@@ -2544,6 +2655,43 @@
         ]
       }
     },
+    "/api/CustomerOrder/RequestCancel": {
+      "post": {
+        "tags": [
+          "CustomerOrder"
+        ],
+        "operationId": "CustomerOrder_RequestCancel",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestCancelMyOrderCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/CustomerOrder/FrequentCategories": {
       "get": {
         "tags": [
@@ -2626,6 +2774,43 @@
           "CustomerPayment"
         ],
         "operationId": "CustomerPayment_Status",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentStatusModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerPayment/Confirm/{orderId}": {
+      "post": {
+        "tags": [
+          "CustomerPayment"
+        ],
+        "operationId": "CustomerPayment_Confirm",
         "parameters": [
           {
             "name": "orderId",
@@ -2757,6 +2942,105 @@
               "application/json": {
                 "schema": {
                   "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerFavorite/Products": {
+      "post": {
+        "tags": [
+          "CustomerFavorite"
+        ],
+        "operationId": "CustomerFavorite_Products",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetMyFavoriteProductsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfProductCardModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerFavorite/ToggleProduct/{productId}": {
+      "post": {
+        "tags": [
+          "CustomerFavorite"
+        ],
+        "operationId": "CustomerFavorite_ToggleProduct",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerFavorite/Ids": {
+      "get": {
+        "tags": [
+          "CustomerFavorite"
+        ],
+        "operationId": "CustomerFavorite_Ids",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteIdsModel"
                 }
               }
             }
@@ -4489,6 +4773,43 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AdminCancelOrderCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminOrder/AnswerCancel": {
+      "post": {
+        "tags": [
+          "AdminOrder"
+        ],
+        "operationId": "AdminOrder_AnswerCancel",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerCancelRequestCommand"
               }
             }
           },
@@ -8146,6 +8467,20 @@
             "format": "date-time",
             "nullable": true
           },
+          "acceptedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "acceptBy": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "cancelRequestReason": {
+            "type": "string",
+            "nullable": true
+          },
           "rider": {
             "nullable": true,
             "oneOf": [
@@ -8308,6 +8643,42 @@
             }
           }
         ]
+      },
+      "RejectShopOrderCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopOrderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "AnswerCancelRequestCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopOrderId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "orderId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "approve": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
       },
       "CartModel": {
         "type": "object",
@@ -8775,6 +9146,17 @@
           "canCancel": {
             "type": "boolean"
           },
+          "canRequestCancel": {
+            "type": "boolean"
+          },
+          "cancelRequest": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CancelRequestModel"
+              }
+            ]
+          },
           "canReview": {
             "type": "boolean"
           },
@@ -8799,6 +9181,49 @@
             }
           }
         }
+      },
+      "CancelRequestModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CancelRequestStatus"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "answerNote": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "CancelRequestStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Pending",
+          "Approved",
+          "Declined"
+        ],
+        "enum": [
+          "pending",
+          "approved",
+          "declined"
+        ]
       },
       "ShopOrderModel": {
         "type": "object",
@@ -8947,6 +9372,19 @@
           }
         }
       },
+      "RequestCancelMyOrderCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "FrequentCategoryModel": {
         "allOf": [
           {
@@ -9055,6 +9493,37 @@
             "additionalProperties": false
           }
         ]
+      },
+      "GetMyFavoriteProductsQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false
+          }
+        ]
+      },
+      "FavoriteIdsModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "guid"
+            }
+          },
+          "shopIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "guid"
+            }
+          }
+        }
       },
       "IdentityResponseModel": {
         "type": "object",
@@ -9724,6 +10193,10 @@
           "OrderDeliveryFailed",
           "OrderNoRiderFound",
           "PaymentSucceeded",
+          "OrderAcceptedByShop",
+          "OrderNotAccepted",
+          "CancelRequested",
+          "CancelRequestDeclined",
           "OfferCreated",
           "OfferWithdrawn",
           "ProductExpiring",
@@ -9751,6 +10224,10 @@
           "order_delivery_failed",
           "order_no_rider_found",
           "payment_succeeded",
+          "order_accepted_by_shop",
+          "order_not_accepted",
+          "cancel_requested",
+          "cancel_request_declined",
           "offer_created",
           "offer_withdrawn",
           "product_expiring",

@@ -85,6 +85,22 @@ public class OrderItemConfiguration : IEntityTypeConfiguration<OrderItem>
     }
 }
 
+public class OrderCancelRequestConfiguration : IEntityTypeConfiguration<OrderCancelRequest>
+{
+    public void Configure(EntityTypeBuilder<OrderCancelRequest> entity)
+    {
+        entity.ToTable("OrderCancelRequests", Schemas.Sales);
+        entity.HasGuidKey();
+        entity.Property(e => e.Reason).HasMaxLength(500);
+        entity.Property(e => e.AnsweredBy).HasMaxLength(100);
+        entity.Property(e => e.AnswerNote).HasMaxLength(500);
+        entity.HasOne(e => e.Order).WithMany(o => o.CancelRequests).HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasIndex(e => e.OrderId, "IX_OrderCancelRequests_OrderId");
+        // One open request per order.
+        entity.HasIndex(e => e.OrderId, "UX_OrderCancelRequests_OrderId_Pending").IsUnique().HasFilter("\"Status\" = 'pending'");
+    }
+}
+
 public class OrderStatusHistoryConfiguration : IEntityTypeConfiguration<OrderStatusHistory>
 {
     public void Configure(EntityTypeBuilder<OrderStatusHistory> entity)

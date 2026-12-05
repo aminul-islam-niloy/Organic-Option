@@ -1,0 +1,182 @@
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.Common;
+using OrganicOption.Application.Services;
+using OrganicOption.Common.Contracts;
+using OrganicOption.Common.Settings;
+using OrganicOption.Domain.Entities;
+using OrganicOption.Domain.Enums;
+using OrganicOption.Shared.Exceptions;
+using OrganicOption.Shared.Mediator;
+
+namespace OrganicOption.Application.ApplicationLogic.OrderLogic;
+
+/// <summary>
+/// BR-37 shop acceptance: a new order waits for every shop in it (shop order <c>pending</c>). Accept → <c>preparing</c>;
+/// when the last shop accepted, the rider search starts. Reject, or no answer within <c>Shop.AcceptTimeoutMinutes</c>,
+/// cancels the whole order (stock back, a paid order becomes refund_pending) and tells the customer why.
+/// </summary>
+public class AcceptShopOrderCommand : IRequest<bool>
+{
+    public Guid ShopOrderId { get; set; }
+
+    public class Handler : IRequestHandler<AcceptShopOrderCommand, bool>
+    {
+        private readonly ICoreService _service;
+        private readonly INotificationService _notifications;
+        private readonly IDispatchService _dispatch;
+
+        public Handler(ICoreService service, INotificationService notifications, IDispatchService dispatch)
+        {
+            _service = service;
+            _notifications = notifications;
+            _dispatch = dispatch;
+        }
+
+        public async Task<bool> Handle(AcceptShopOrderCommand request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            var shopOrder = await _service.Context.ShopOrders.Include(s => s.Order)
+                                .FirstOrDefaultAsync(s => s.Id == request.ShopOrderId && s.ShopId == shop.Id, cancellationToken)
+                            ?? throw new NotFoundException(ErrorMessages.ShopOrderNotFound);
+            var order = shopOrder.Order!;
+            if (shopOrder.Status != ShopOrderStatus.Pending || order.Status != OrderStatus.Placed)
+                throw new BadRequestException("This order is no longer waiting for your confirmation.");
+
+            shopOrder.Status = ShopOrderStatus.Preparing;
+            shopOrder.AcceptedAt = DateTimeOffset.UtcNow;
+            await _notifications.QueueAsync(new NotificationRequest(order.CustomerId, NotificationType.OrderAcceptedByShop,
+                new object?[] { order.OrderNo, shop.Name }, $"/orders/{order.Id}", nameof(Order), order.Id), cancellationToken);
+            try
+            {
+                await _service.Context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw new ConflictException("The order changed meanwhile. Please refresh.");
+            }
+            await _notifications.DispatchPendingAsync(cancellationToken);
+
+            // Last shop accepted → look for a rider now (the worker retries if none is free).
+            await _dispatch.TryDispatchAsync(order.Id, cancellationToken);
+            return true;
+        }
+    }
+}
+
+public class RejectShopOrderCommand : IRequest<bool>
+{
+    public Guid ShopOrderId { get; set; }
+    public string Reason { get; set; } = string.Empty;
+
+    public class Handler : IRequestHandler<RejectShopOrderCommand, bool>
+    {
+        private readonly ICoreService _service;
+        private readonly IOrderWorkflow _workflow;
+        private readonly INotificationService _notifications;
+
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications)
+        {
+            _service = service;
+            _workflow = workflow;
+            _notifications = notifications;
+        }
+
+        public async Task<bool> Handle(RejectShopOrderCommand request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            var shopOrder = await _service.Context.ShopOrders.Include(s => s.Order)
+                                .FirstOrDefaultAsync(s => s.Id == request.ShopOrderId && s.ShopId == shop.Id, cancellationToken)
+                            ?? throw new NotFoundException(ErrorMessages.ShopOrderNotFound);
+            if (shopOrder.Status != ShopOrderStatus.Pending || shopOrder.Order!.Status != OrderStatus.Placed)
+                throw new BadRequestException("Only orders waiting for your confirmation can be rejected.");
+
+            await ShopAcceptance.CancelNotAcceptedAsync(_service.Context, _workflow, _notifications, shopOrder.Order!, shop.Name,
+                request.Reason.Trim(), _service.CurrentUser.UserId, cancellationToken);
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            return true;
+        }
+    }
+}
+
+public class RejectShopOrderCommandValidator : AbstractValidator<RejectShopOrderCommand>
+{
+    public RejectShopOrderCommandValidator()
+    {
+        RuleFor(x => x.ShopOrderId).NotEmpty();
+        RuleFor(x => x.Reason).NotEmpty().MaximumLength(500);
+    }
+}
+
+/// <summary>Worker job: cancels orders a shop did not accept in time (BR-37). Returns the number cancelled.</summary>
+public class ExpireUnacceptedOrdersCommand : IRequest<int>
+{
+    public class Handler : IRequestHandler<ExpireUnacceptedOrdersCommand, int>
+    {
+        private readonly ICoreService _service;
+        private readonly IPlatformSettings _settings;
+        private readonly IOrderWorkflow _workflow;
+        private readonly INotificationService _notifications;
+
+        public Handler(ICoreService service, IPlatformSettings settings, IOrderWorkflow workflow, INotificationService notifications)
+        {
+            _service = service;
+            _settings = settings;
+            _workflow = workflow;
+            _notifications = notifications;
+        }
+
+        public async Task<int> Handle(ExpireUnacceptedOrdersCommand request, CancellationToken cancellationToken)
+        {
+            var timeout = (await _settings.GetAsync(cancellationToken)).ShopAcceptTimeoutMinutes;
+            var before = DateTimeOffset.UtcNow.AddMinutes(-timeout);
+            // The clock starts when the order became "placed" (after payment for card orders).
+            var late = await _service.Context.ShopOrders.AsNoTracking()
+                .Where(s => s.Status == ShopOrderStatus.Pending
+                            && s.Order!.Status == OrderStatus.Placed
+                            && _service.Context.OrderStatusHistories
+                                .Where(h => h.OrderId == s.OrderId && h.ToStatus == OrderStatus.Placed)
+                                .Max(h => (DateTimeOffset?)h.ChangedAt) < before)
+                .OrderBy(s => s.OrderId)
+                .Select(s => new { s.OrderId, ShopName = s.Shop!.Name })
+                .Take(100)
+                .ToListAsync(cancellationToken);
+
+            var cancelled = 0;
+            foreach (var group in late.GroupBy(l => l.OrderId))
+            {
+                var order = await _service.Context.Orders.FirstAsync(o => o.Id == group.Key, cancellationToken);
+                if (order.Status != OrderStatus.Placed) continue;
+                var shops = string.Join(", ", group.Select(g => g.ShopName).Distinct());
+                await ShopAcceptance.CancelNotAcceptedAsync(_service.Context, _workflow, _notifications, order, shops,
+                    reason: null, "system", cancellationToken);
+                cancelled++;
+            }
+
+            if (cancelled > 0)
+            {
+                await _service.Context.SaveChangesAsync(cancellationToken);
+                await _notifications.DispatchPendingAsync(cancellationToken);
+            }
+            return cancelled;
+        }
+    }
+}
+
+internal static class ShopAcceptance
+{
+    /// <summary>Cancels the order (caller saves): customer gets "not confirmed" with the reason, the other shops "cancelled".</summary>
+    public static async Task CancelNotAcceptedAsync(ICoreDbContext context, IOrderWorkflow workflow, INotificationService notifications,
+        Order order, string shopName, string? reason, string? changedBy, CancellationToken cancellationToken)
+    {
+        var note = reason is null ? $"Not confirmed in time by {shopName}" : $"Rejected by {shopName}: {reason}";
+        await workflow.CancelAsync(order, note, changedBy, cancellationToken);
+
+        await notifications.QueueAsync(new NotificationRequest(order.CustomerId, NotificationType.OrderNotAccepted,
+            new object?[] { order.OrderNo, shopName, reason ?? string.Empty }, $"/orders/{order.Id}", nameof(Order), order.Id), cancellationToken);
+        var shopOwners = await context.ShopOrders.Where(s => s.OrderId == order.Id).Select(s => s.Shop!.OwnerUserId).Distinct().ToListAsync(cancellationToken);
+        await notifications.QueueAsync(shopOwners.Select(u => new NotificationRequest(u, NotificationType.OrderCancelled,
+            new object?[] { order.OrderNo }, $"/orders/{order.Id}", nameof(Order), order.Id)), cancellationToken);
+    }
+}

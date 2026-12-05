@@ -1,8 +1,10 @@
-using OrganicOption.Common.Geo;
+﻿using OrganicOption.Common.Geo;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.ShopLogic;
 using OrganicOption.Application.Common;
+using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Domain.Entities;
 using OrganicOption.Domain.Enums;
@@ -183,6 +185,88 @@ public class GetMyFavoriteShopsQuery : PagedRequest, IRequest<PagedResult<ShopCa
     }
 }
 
+public class ToggleFavoriteProductCommand : IRequest<bool>
+{
+    public Guid ProductId { get; set; }
+
+    /// <summary>Returns true when the product is now a favorite.</summary>
+    public class Handler : IRequestHandler<ToggleFavoriteProductCommand, bool>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<bool> Handle(ToggleFavoriteProductCommand request, CancellationToken cancellationToken)
+        {
+            var userId = _service.CurrentUserId;
+            var existing = await _service.Context.FavoriteProducts.FirstOrDefaultAsync(f => f.UserId == userId && f.ProductId == request.ProductId, cancellationToken);
+            if (existing is not null)
+            {
+                _service.Context.FavoriteProducts.Remove(existing);
+                await _service.Context.SaveChangesAsync(cancellationToken);
+                return false;
+            }
+            if (!await _service.Context.Products.AnyAsync(p => p.Id == request.ProductId && p.Status == ProductStatus.Active, cancellationToken))
+                throw new NotFoundException(ErrorMessages.ProductNotFound);
+            _service.Context.FavoriteProducts.Add(new FavoriteProduct { Id = Guid.NewGuid(), UserId = userId, ProductId = request.ProductId, CreatedDateTime = DateTimeOffset.UtcNow });
+            try
+            {
+                await _service.Context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                // Double tap: the other request saved it already.
+            }
+            return true;
+        }
+    }
+}
+
+/// <summary>C13 saved products, newest first; out-of-stock ones stay listed (the card shows it).</summary>
+public class GetMyFavoriteProductsQuery : PagedRequest, IRequest<PagedResult<ProductCardModel>>
+{
+    public class Handler : IRequestHandler<GetMyFavoriteProductsQuery, PagedResult<ProductCardModel>>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public Task<PagedResult<ProductCardModel>> Handle(GetMyFavoriteProductsQuery request, CancellationToken cancellationToken)
+        {
+            var userId = _service.CurrentUserId;
+            var query = _service.Context.FavoriteProducts.AsNoTracking()
+                .Where(f => f.UserId == userId && f.Product!.Status == ProductStatus.Active && f.Product.Shop!.Status == ShopStatus.Active)
+                .OrderByDescending(f => f.CreatedDateTime).ThenBy(f => f.Id)
+                .Select(f => f.Product!);
+            return query.ToCards(_service.CurrentLocale == Locales.Bangla).ToPagedResultAsync(request, cancellationToken);
+        }
+    }
+}
+
+public class FavoriteIdsModel
+{
+    public IReadOnlyList<Guid> ProductIds { get; set; } = Array.Empty<Guid>();
+    public IReadOnlyList<Guid> ShopIds { get; set; } = Array.Empty<Guid>();
+}
+
+/// <summary>Ids of everything the customer saved, so the app can fill the hearts (one small call after login).</summary>
+public class GetMyFavoriteIdsQuery : IRequest<FavoriteIdsModel>
+{
+    public class Handler : IRequestHandler<GetMyFavoriteIdsQuery, FavoriteIdsModel>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<FavoriteIdsModel> Handle(GetMyFavoriteIdsQuery request, CancellationToken cancellationToken)
+        {
+            var userId = _service.CurrentUserId;
+            return new FavoriteIdsModel
+            {
+                ProductIds = await _service.Context.FavoriteProducts.AsNoTracking().Where(f => f.UserId == userId).Select(f => f.ProductId).Take(1000).ToListAsync(cancellationToken),
+                ShopIds = await _service.Context.FavoriteShops.AsNoTracking().Where(f => f.UserId == userId).Select(f => f.ShopId).Take(1000).ToListAsync(cancellationToken)
+            };
+        }
+    }
+}
+
 // ------------------------------------------------------------------ notifications
 
 public class NotificationModel
@@ -196,6 +280,7 @@ public class NotificationModel
     public Guid? ReferenceId { get; set; }
     public bool IsRead { get; set; }
     public DateTimeOffset CreatedDateTime { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string? Args { get; set; }
 }
 
 public class GetMyNotificationsQuery : PagedRequest, IRequest<PagedResult<NotificationModel>>
@@ -207,17 +292,25 @@ public class GetMyNotificationsQuery : PagedRequest, IRequest<PagedResult<Notifi
         private readonly ICoreService _service;
         public Handler(ICoreService service) => _service = service;
 
-        public Task<PagedResult<NotificationModel>> Handle(GetMyNotificationsQuery request, CancellationToken cancellationToken)
+        public async Task<PagedResult<NotificationModel>> Handle(GetMyNotificationsQuery request, CancellationToken cancellationToken)
         {
             var query = _service.Context.Notifications.AsNoTracking().Where(n => n.UserId == _service.CurrentUserId);
             if (request.UnreadOnly) query = query.Where(n => !n.IsRead);
-            return query.OrderByDescending(n => n.CreatedDateTime).ThenBy(n => n.Id)
+            var page = await query.OrderByDescending(n => n.CreatedDateTime).ThenBy(n => n.Id)
                 .Select(n => new NotificationModel
                 {
                     Id = n.Id, Type = n.Type, Title = n.Title, Message = n.Message, Route = n.Route, ReferenceType = n.ReferenceType,
-                    ReferenceId = n.ReferenceId, IsRead = n.IsRead, CreatedDateTime = n.CreatedDateTime
+                    ReferenceId = n.ReferenceId, IsRead = n.IsRead, CreatedDateTime = n.CreatedDateTime, Args = n.Args
                 })
                 .ToPagedResultAsync(request, cancellationToken);
+            // Rendered in the language the app asks for (X-Locale), not the one it had when it was created.
+            var locale = _service.CurrentLocale;
+            foreach (var n in page.Items)
+            {
+                if (NotificationTexts.RenderStored(n.Type, locale, n.Args) is { } text)
+                    (n.Title, n.Message) = text;
+            }
+            return page;
         }
     }
 }

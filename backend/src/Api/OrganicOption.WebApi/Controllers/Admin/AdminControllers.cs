@@ -105,6 +105,14 @@ public class AdminOrderController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> Cancel(AdminCancelOrderCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
+    /// <summary>Approve or decline a customer's cancel request (BR-02a).</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> AnswerCancel(AnswerCancelRequestCommand command, CancellationToken ct)
+    {
+        command.ShopOrderId = null;
+        return Ok(await Mediator.Send(command, ct));
+    }
+
     [HttpPost("{id:guid}")]
     public async Task<ActionResult<bool>> Redispatch(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new AdminRedispatchOrderCommand { OrderId = id }, ct));
 }

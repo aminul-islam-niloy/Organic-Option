@@ -7,12 +7,18 @@ Run:   python backend/tests/e2e/e2e_scenarios.py "D:/Web Application/keycloak/.e
 Scenarios: customer cancel (stock + offer released), rider decline -> next rider, failed delivery -> admin re-dispatch
 -> delivered, offer expiry -> next rider, admin cancel, card / mobile banking without gateway keys (503 + order stays
 pending_payment), admin screens (lists, details, blog + market price round trip, settings).
+Realtime (BE-100): customer, farmer and both riders listen on SignalR (`signalr_sse.py`, SSE transport); the checks
+cover events raised in the API (OrderStatusChanged from the status-history interceptor, OfferWithdrawn) and in the
+worker (offer expiry -> OfferWithdrawn + OfferCreated + NotificationReceived, relayed over PostgreSQL NOTIFY).
 Shop is placed in Uttara (away from the happy-path data in Dhanmondi) so riders from older runs do not interfere.
 """
 import json, os, subprocess, sys, time, urllib.request, urllib.error, urllib.parse
 sys.stdout.reconfigure(encoding="utf-8")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from signalr_sse import HubClient
 
-API = "http://localhost:5001/api"
+HOST = "http://localhost:5001"
+API = f"{HOST}/api"
 KC = "http://localhost:8180"
 REALM = "organic-option"
 PSQL = r"C:\Program Files\PostgreSQL\18\bin\psql.exe"
@@ -119,6 +125,13 @@ print("== setup (farmer, 2 riders, customer)")
 sql("""update delivery."RiderProfiles" set "IsOnShift" = false where "IsOnShift" and "UserId" in
        (select "Id" from identity."UserProfiles" where "Email" like 'edgerider%@test.organicoption.local')""")
 A = login("superadmin@organicoption.local", env["ORGANIC_SUPERADMIN_PASSWORD"], "admin")["accessToken"]
+# Orders of earlier test runs still waiting for a rider would be offered to this run's riders (worker retry).
+leftovers = sql("""select distinct o."Id" from sales."Orders" o join sales."ShopOrders" so on so."OrderId" = o."Id"
+                   join shop."Shops" s on s."Id" = so."ShopId"
+                   where o."Status" in ('placed', 'delivery_failed') and (s."Name" like 'Edge Farm %' or s."Name" like 'E2E Farm %')""").split()
+for leftover in leftovers:
+    call("POST", "AdminOrder/Cancel", {"orderId": leftover, "reason": "Left over from an earlier test run"}, token=A, expect=(200, 400))
+if leftovers: print(f"  (cancelled {len(leftovers)} waiting order(s) left by earlier test runs)")
 f_email, F = register("EdgeFarmer", "farmer")
 r1_email, R1 = register("EdgeRiderNear", "rider")
 r2_email, R2 = register("EdgeRiderFar", "rider")
@@ -146,6 +159,13 @@ addr = call("POST", "Profile/UpsertAddress", {"label": "home", "recipientName": 
                                              "address": {"district": "Dhaka", "area": "Uttara", "addressLine": "Sector 4"},
                                              "latitude": CUSTOMER_AT[0], "longitude": CUSTOMER_AT[1], "isDefault": True}, token=C)
 step("setup done", f"shop {shop_id}, stock {stock()}")
+hubs = {name: HubClient(HOST, token).start() for name, token in (("customer", C), ("farmer", F), ("near", R1), ("far", R2))}
+step("SignalR connected (customer, farmer, 2 riders)")
+
+
+def status_event(hub, order_id, status, seconds=10):
+    """OrderStatusChanged for this order with this status (snake_case on the wire)."""
+    return hubs[hub].wait("OrderStatusChanged", lambda p: p["orderId"] == order_id and p["status"] == status, seconds)
 
 try:
     # ------------------------------------------------------------------------------------------------ 1. customer cancel
@@ -159,6 +179,10 @@ try:
     check("order cancelled", order_status(o1["orderId"]) == "cancelled")
     check("stock restored", stock() == before, stock())
     check("pending offer withdrawn from rider", current_offer(R1) is None)
+    check("realtime: rider got OfferCreated", hubs["near"].find("OfferCreated", lambda p: p["orderId"] == o1["orderId"]) is not None)
+    check("realtime: rider got OfferWithdrawn", hubs["near"].wait("OfferWithdrawn", lambda p: p["offerId"] == offer["offerId"]) is not None)
+    check("realtime: customer got OrderStatusChanged cancelled", status_event("customer", o1["orderId"], "cancelled") is not None)
+    check("realtime: farmer got OrderStatusChanged cancelled", status_event("farmer", o1["orderId"], "cancelled") is not None)
     call("POST", "CustomerOrder/Cancel", {"orderId": o1["orderId"], "reason": "again"}, token=C, expect=400)
     step("second cancel rejected (400)")
     check("cancelled orders do not count as usual picks", call("GET", "CustomerOrder/FrequentCategories", token=C) == [])
@@ -175,11 +199,15 @@ try:
     check("declining rider has no offer", current_offer(R1) is None)
     call("POST", f'RiderOffer/Accept/{offer2["offerId"]}', token=R2)
     check("accepted -> rider_assigned", order_status(o2["orderId"]) == "rider_assigned")
+    check("realtime: customer + farmer got rider_assigned", status_event("customer", o2["orderId"], "rider_assigned") is not None
+          and status_event("farmer", o2["orderId"], "rider_assigned") is not None)
     usual = call("GET", "CustomerOrder/FrequentCategories?take=3", token=C)
     check("usual picks: vegetables from the placed order", [(u["id"], u["orderCount"]) for u in usual] == [(veg, 1)], usual)
     active = call("GET", "RiderDelivery/Active", token=R2)
     call("POST", "RiderDelivery/ReportFailure", {"deliveryId": active["deliveryId"], "reason": "Customer unreachable"}, token=R2)
     check("failure reported -> delivery_failed", order_status(o2["orderId"]) == "delivery_failed")
+    check("realtime: customer + assigned rider got delivery_failed", status_event("customer", o2["orderId"], "delivery_failed") is not None
+          and status_event("far", o2["orderId"], "delivery_failed") is not None)
     call("POST", f'AdminOrder/Redispatch/{o2["orderId"]}', token=A)
     redo = wait_for(lambda: current_offer(R1) or current_offer(R2), 12)
     check("admin re-dispatch -> new offer", redo is not None and redo["orderId"] == o2["orderId"], "to " + ("near" if current_offer(R1) else "far") + " rider")
@@ -189,6 +217,7 @@ try:
     call("POST", f'FarmerOrder/Release/{so["shopOrderId"]}', token=F)
     call("POST", "RiderDelivery/Confirm", {"deliveryId": call("GET", "RiderDelivery/Active", token=rider_token)["deliveryId"]}, token=rider_token)
     check("delivered after re-dispatch", order_status(o2["orderId"]) == "delivered")
+    check("realtime: customer got delivered", status_event("customer", o2["orderId"], "delivered") is not None)
     history = call("GET", f'AdminOrder/Get/{o2["orderId"]}', token=A)
     statuses = [h["toStatus"] for h in sorted(history["history"], key=lambda h: h["changedAt"])]
     check("status history recorded", "delivery_failed" in statuses and statuses[-1] == "delivered", statuses)
@@ -203,6 +232,13 @@ try:
     nxt = wait_for(lambda: current_offer(other), 25)
     check("worker expired it and offered the other rider", nxt is not None and nxt["orderId"] == o3["orderId"])
     check("expired offer recorded", sql(f"select \"Status\" from delivery.\"DeliveryOffers\" where \"Id\" = '{first['offerId']}'") == "expired")
+    # Raised in the worker (no SignalR hub there) -> PostgreSQL NOTIFY -> API relay -> client (BE-100).
+    first_hub, other_hub = (hubs["near"], hubs["far"]) if first_rider is R1 else (hubs["far"], hubs["near"])
+    check("realtime from worker: OfferWithdrawn to the first rider", first_hub.wait("OfferWithdrawn", lambda p: p["offerId"] == first["offerId"]) is not None)
+    created = other_hub.wait("OfferCreated", lambda p: p["offerId"] == nxt["offerId"])
+    check("realtime from worker: OfferCreated to the next rider", created is not None and created["orderId"] == o3["orderId"], created)
+    note = other_hub.wait("NotificationReceived", lambda p: p.get("referenceId") == nxt["offerId"] or o3["orderNo"] in (p.get("message") or ""))
+    check("realtime from worker: NotificationReceived (snake_case type)", note is not None and note["type"].islower(), note and note["type"])
 
     # ------------------------------------------------------------------------------------------------ 4. admin cancel
     print("== 4. admin cancels the order with a pending offer")
@@ -216,11 +252,19 @@ try:
     print("== 5. card / mobile banking without gateway keys")
     # Without gateway keys the method is refused at checkout, so no unpayable order is created.
     # (With Stripe / SSLCommerz sandbox keys: order -> pending_payment -> CreateSession -> webhook/IPN -> placed.)
+    # With keys (card: Stripe test keys in user-secrets, BE-111) the order waits in pending_payment and is not dispatched.
     for method in ("card", "mobile_banking"):
         before = stock()
-        body = place(payment=method, expect=400)
-        step(f"{method}: refused while gateway not configured (400)", body.get("errorMessage"))
-        check(f"{method}: no stock reserved, no offer", stock() == before and current_offer(R1) is None and current_offer(R2) is None)
+        body = place(payment=method, expect=(200, 400))
+        if "orderId" in body:
+            check(f"{method}: gateway configured -> pending_payment, not dispatched",
+                  body["status"] == "pending_payment" and order_status(body["orderId"]) == "pending_payment"
+                  and current_offer(R1) is None and current_offer(R2) is None, body["status"])
+            call("POST", "CustomerOrder/Cancel", {"orderId": body["orderId"], "reason": "Test payment not needed"}, token=C)
+            check(f"{method}: unpaid order cancelled, stock restored", stock() == before, stock())
+        else:
+            step(f"{method}: refused while gateway not configured (400)", body.get("errorMessage"))
+            check(f"{method}: no stock reserved, no offer", stock() == before and current_offer(R1) is None and current_offer(R2) is None)
     call("POST", "CustomerCart/Clear", token=C)
 
     # ------------------------------------------------------------------------------------------------ 6. admin screens
@@ -231,7 +275,8 @@ try:
     check("login logs", call("POST", "AdminUser/LoginLogs", paged, token=A)["totalCount"] > 0)
     check("shops search", call("POST", "AdminShop/GetAll", {**paged, "searchValue": f"Edge Farm {stamp}"}, token=A)["totalCount"] == 1)
     check("products by shop", call("POST", "AdminCatalog/Products", {**paged, "shopId": shop_id}, token=A)["totalCount"] == 1)
-    check("orders by shop", call("POST", "AdminOrder/GetAll", {**paged, "shopId": shop_id}, token=A)["totalCount"] == 3)
+    expected_orders = 3 + sum(1 for r in results if "pending_payment, not dispatched" in r)
+    check("orders by shop", call("POST", "AdminOrder/GetAll", {**paged, "shopId": shop_id}, token=A)["totalCount"] == expected_orders, expected_orders)
     check("orders search by order no", call("POST", "AdminOrder/GetAll", {**paged, "searchValue": o2["orderNo"]}, token=A)["totalCount"] == 1)
     call("POST", "AdminDispatch/Waiting", paged, token=A); step("waiting orders")
     check("online riders", call("POST", "AdminDispatch/OnlineRiders", paged, token=A)["totalCount"] >= 2)
@@ -258,5 +303,7 @@ try:
 
     print(f"\nPASSED {len(results)} steps")
 finally:
+    for hub in globals().get("hubs", {}).values():
+        hub.close()
     for token in (R1, R2):
         call("POST", "RiderShift/End", token=token, expect=(200, 400))

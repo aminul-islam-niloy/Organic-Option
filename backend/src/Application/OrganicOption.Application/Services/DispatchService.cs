@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using OrganicOption.Application.Common;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Common.Geo;
+using OrganicOption.Common.Pricing;
 using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Common;
 using OrganicOption.Domain.Entities;
@@ -10,9 +11,12 @@ using OrganicOption.Domain.Enums;
 
 namespace OrganicOption.Application.Services;
 
-public enum DispatchResult { NotDispatchable = 0, OfferCreated = 1, AlreadyPending = 2, NoRiderAvailable = 3 }
+public enum DispatchResult { NotDispatchable = 0, OfferCreated = 1, AlreadyPending = 2, NoRiderAvailable = 3, WaitingForShop = 4 }
 
-/// <summary>Rider matching and offers (BR-30 … BR-36). Distances are computed by PostGIS on geography points.</summary>
+/// <summary>
+/// Rider matching and offers (BR-30 … BR-38). An order is offered only after every shop accepted it; the rider
+/// must carry a bag big enough for the order's load, then the nearest one wins. Distances are computed by PostGIS.
+/// </summary>
 public interface IDispatchService
 {
     /// <summary>Offers the order to the nearest eligible rider. Saves changes and dispatches notifications.</summary>
@@ -52,8 +56,28 @@ public sealed class DispatchService : IDispatchService
         if (order is null || order.Status != OrderStatus.Placed)
             return DispatchResult.NotDispatchable;
 
+        // BR-37: riders are searched only once every shop has accepted its part.
+        if (await _context.ShopOrders.AnyAsync(s => s.OrderId == orderId && s.Status == ShopOrderStatus.Pending, cancellationToken))
+            return DispatchResult.WaitingForShop;
+
         if (await _context.DeliveryOffers.AnyAsync(o => o.OrderId == orderId && o.Status == DeliveryOfferStatus.Pending, cancellationToken))
             return DispatchResult.AlreadyPending;
+
+        // BR-38: the order's load decides the bag a rider needs.
+        var lines = await _context.OrderItems.AsNoTracking()
+            .Where(i => i.OrderId == orderId && i.ShopOrder!.Status != ShopOrderStatus.Cancelled)
+            .Select(i => new
+            {
+                i.Unit,
+                i.Quantity,
+                Livestock = _context.Products.IgnoreQueryFilters()
+                    .Where(p => p.Id == i.ProductId)
+                    .Select(p => p.Category!.DeliveryClass == DeliveryClass.Livestock)
+                    .FirstOrDefault()
+            })
+            .ToListAsync(cancellationToken);
+        var loadKg = OrderLoad.EstimateKg(lines.Select(l => (l.Unit, l.Quantity)), settings);
+        var bagsThatFit = OrderLoad.BagsThatFit(OrderLoad.RequiredBag(loadKg, lines.Any(l => l.Livestock), settings)).ToList();
 
         // Pickup anchor: the shop with the largest share of the order (BR-30).
         var anchor = await _context.ShopOrders.AsNoTracking()
@@ -77,6 +101,7 @@ public sealed class DispatchService : IDispatchService
 
         var candidate = await _context.RiderProfiles.AsNoTracking()
             .Where(r => r.IsOnShift
+                        && bagsThatFit.Contains(r.BagType)
                         && r.VerificationStatus == VerificationStatus.Approved
                         && r.CurrentLocation != null
                         && r.LastLocationAt >= freshSince
@@ -102,7 +127,18 @@ public sealed class DispatchService : IDispatchService
                 await _notifications.QueueAsync(new NotificationRequest(order.CustomerId, NotificationType.OrderNoRiderFound,
                     new object?[] { order.OrderNo }, $"/orders/{order.Id}", nameof(Order), order.Id), cancellationToken);
             }
-            await _context.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException ex)
+            {
+                // The worker's dispatch round (or a payment callback) updated this order at the same moment: that
+                // dispatcher carries on; drop our stale copy so the caller's later saves are not blocked by it.
+                _logger.LogInformation("Concurrent dispatch for order {OrderId}", orderId);
+                foreach (var entry in ex.Entries) entry.State = EntityState.Detached;
+                return DispatchResult.AlreadyPending;
+            }
             await _notifications.DispatchPendingAsync(cancellationToken);
             return DispatchResult.NoRiderAvailable;
         }
@@ -137,8 +173,9 @@ public sealed class DispatchService : IDispatchService
         }
         catch (DbUpdateException ex)
         {
-            // Another dispatcher created the pending offer first (unique partial index) — fine.
+            // Another dispatcher created the pending offer first (unique partial index) or updated the order — fine.
             _logger.LogInformation(ex, "Concurrent dispatch for order {OrderId}", orderId);
+            foreach (var entry in ex.Entries) entry.State = EntityState.Detached;
             return DispatchResult.AlreadyPending;
         }
 
@@ -178,6 +215,7 @@ public sealed class DispatchService : IDispatchService
         var retryBefore = DateTimeOffset.UtcNow.AddSeconds(-60);
         var orderIds = await _context.Orders.AsNoTracking()
             .Where(o => o.Status == OrderStatus.Placed
+                        && !_context.ShopOrders.Any(s => s.OrderId == o.Id && s.Status == ShopOrderStatus.Pending)
                         && (o.LastDispatchAt == null || o.LastDispatchAt < retryBefore)
                         && !_context.DeliveryOffers.Any(d => d.OrderId == o.Id && d.Status == DeliveryOfferStatus.Pending))
             .OrderBy(o => o.PlacedAt).ThenBy(o => o.Id)

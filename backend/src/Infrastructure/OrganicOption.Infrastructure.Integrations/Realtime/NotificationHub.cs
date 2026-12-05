@@ -24,7 +24,7 @@ public sealed class NotificationHub : Hub
     }
 }
 
-/// <summary>Publishes through the in-process hub. (A Redis backplane is needed when the worker must publish.)</summary>
+/// <summary>Publishes through the in-process hub. Worker events arrive through <see cref="PostgresRealtimeRelay"/>.</summary>
 public sealed class SignalRRealtimePublisher : IRealtimePublisher
 {
     private readonly IHubContext<NotificationHub> _hub;
@@ -38,7 +38,7 @@ public sealed class SignalRRealtimePublisher : IRealtimePublisher
         _hub.Clients.Groups(userIds.Distinct().Select(NotificationHub.UserGroup).ToList()).SendAsync(eventName, payload, cancellationToken);
 }
 
-/// <summary>Used by processes without a hub (worker): realtime is skipped, clients refetch; push still works.</summary>
+/// <summary>Used when the relay is off ("Realtime:Relay": "None"): realtime is skipped, clients refetch; push still works.</summary>
 public sealed class NullRealtimePublisher : IRealtimePublisher
 {
     public Task PublishToUserAsync(Guid userId, string eventName, object payload, CancellationToken cancellationToken) => Task.CompletedTask;

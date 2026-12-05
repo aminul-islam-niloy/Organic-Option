@@ -44,12 +44,12 @@ public class OrderRuleTests
     [Theory]
     [InlineData(OrderStatus.PendingPayment, false, true)]
     [InlineData(OrderStatus.Placed, false, true)]
-    [InlineData(OrderStatus.RiderAssigned, false, true)]
+    [InlineData(OrderStatus.Placed, true, false)]
     [InlineData(OrderStatus.RiderAssigned, true, false)]
-    [InlineData(OrderStatus.OnDelivery, false, false)]
-    [InlineData(OrderStatus.Delivered, false, false)]
-    public void Customer_cancellation_follows_BR02(OrderStatus status, bool anyReleased, bool expected) =>
-        Assert.Equal(expected, OrderRules.CanCustomerCancel(status, anyReleased));
+    [InlineData(OrderStatus.OnDelivery, true, false)]
+    [InlineData(OrderStatus.Delivered, true, false)]
+    public void Customer_cancellation_follows_BR02(OrderStatus status, bool anyAccepted, bool expected) =>
+        Assert.Equal(expected, OrderRules.CanCustomerCancel(status, anyAccepted));
 
     [Theory]
     [InlineData(100, 0, 100)]

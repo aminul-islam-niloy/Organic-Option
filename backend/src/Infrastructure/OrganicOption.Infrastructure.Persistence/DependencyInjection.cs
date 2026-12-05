@@ -21,10 +21,13 @@ public static class DependencyInjection
         services.AddSingleton(Security.FieldProtector.FromConfiguration(configuration));
         services.TryAddSingleton<IPublicCache, NullPublicCache>();
         services.AddScoped<PublicCacheInvalidationInterceptor>();
+        services.AddScoped<OrderStatusRealtimeInterceptor>();
         services.AddDbContext<CoreDbContext>((provider, options) =>
         {
             Configure(options, connectionString);
-            options.AddInterceptors(provider.GetRequiredService<PublicCacheInvalidationInterceptor>());
+            options.AddInterceptors(
+                provider.GetRequiredService<PublicCacheInvalidationInterceptor>(),
+                provider.GetRequiredService<OrderStatusRealtimeInterceptor>());
         });
         services.AddScoped<ICoreDbContext>(provider => provider.GetRequiredService<CoreDbContext>());
         return services;

@@ -18,8 +18,13 @@ public interface IOrderWorkflow
 public sealed class OrderWorkflow : IOrderWorkflow
 {
     private readonly ICoreDbContext _context;
+    private readonly IRealtimePublisher _realtime;
 
-    public OrderWorkflow(ICoreDbContext context) => _context = context;
+    public OrderWorkflow(ICoreDbContext context, IRealtimePublisher realtime)
+    {
+        _context = context;
+        _realtime = realtime;
+    }
 
     public void ChangeStatus(Order order, OrderStatus to, string? changedBy, string? note = null)
     {
@@ -69,8 +74,19 @@ public sealed class OrderWorkflow : IOrderWorkflow
         foreach (var shopOrder in shopOrders)
             shopOrder.Status = ShopOrderStatus.Cancelled;
 
-        await _context.DeliveryOffers.Where(o => o.OrderId == order.Id && o.Status == DeliveryOfferStatus.Pending)
-            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, DeliveryOfferStatus.Cancelled).SetProperty(o => o.RespondedAt, now), cancellationToken);
+        var pendingOffers = await _context.DeliveryOffers.AsNoTracking()
+            .Where(o => o.OrderId == order.Id && o.Status == DeliveryOfferStatus.Pending)
+            .Select(o => new { o.Id, RiderUserId = o.Rider!.UserId })
+            .ToListAsync(cancellationToken);
+        if (pendingOffers.Count > 0)
+        {
+            var offerIds = pendingOffers.Select(o => o.Id).ToList();
+            await _context.DeliveryOffers.Where(o => offerIds.Contains(o.Id) && o.Status == DeliveryOfferStatus.Pending)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, DeliveryOfferStatus.Cancelled).SetProperty(o => o.RespondedAt, now), cancellationToken);
+            // ExecuteUpdate is already committed: tell the riders now so the offer leaves their screen.
+            foreach (var offer in pendingOffers)
+                await _realtime.PublishToUserAsync(offer.RiderUserId, RealtimeEvents.OfferWithdrawn, new { OfferId = offer.Id }, cancellationToken);
+        }
 
         var delivery = await _context.Deliveries.FirstOrDefaultAsync(d => d.OrderId == order.Id, cancellationToken);
         if (delivery is not null && delivery.Status is DeliveryStatus.Assigned or DeliveryStatus.PickedUp)

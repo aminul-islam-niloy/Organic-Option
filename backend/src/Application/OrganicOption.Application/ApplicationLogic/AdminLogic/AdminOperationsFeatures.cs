@@ -248,6 +248,9 @@ public class AssignRiderCommand : IRequest<Guid>
         {
             var order = await _service.Context.Orders.FirstOrDefaultAsync(o => o.Id == request.OrderId, cancellationToken) ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
             if (order.Status != OrderStatus.Placed) throw new BadRequestException("Only orders waiting for a rider can be assigned.");
+            // BR-37: a rider is only sent for orders every shop has accepted.
+            if (await _service.Context.ShopOrders.AnyAsync(s => s.OrderId == order.Id && s.Status == ShopOrderStatus.Pending, cancellationToken))
+                throw new BadRequestException("Every shop must accept the order before a rider is assigned.");
             var rider = await _service.Context.RiderProfiles.FirstOrDefaultAsync(r => r.Id == request.RiderId, cancellationToken) ?? throw new NotFoundException(ErrorMessages.RiderProfileRequired);
             if (rider.VerificationStatus != VerificationStatus.Approved || !rider.IsOnShift)
                 throw new BadRequestException("The rider must be approved and online.");
@@ -267,8 +270,6 @@ public class AssignRiderCommand : IRequest<Guid>
             };
             _service.Context.Deliveries.Add(delivery);
             _workflow.ChangeStatus(order, OrderStatus.RiderAssigned, _service.CurrentUser.UserId, "Rider assigned by admin");
-            await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id && s.Status == ShopOrderStatus.Pending)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ShopOrderStatus.Preparing), cancellationToken);
 
             var riderName = await _service.Context.UserProfiles.Where(u => u.Id == rider.UserId).Select(u => u.FirstName + " " + u.LastName).FirstAsync(cancellationToken);
             var owners = await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id).Select(s => s.Shop!.OwnerUserId).Distinct().ToListAsync(cancellationToken);

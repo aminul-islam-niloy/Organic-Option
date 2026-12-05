@@ -58,6 +58,8 @@ public class Notification : BaseEntity
     /// <summary>App route opened when the notification / push is tapped, e.g. <c>/orders/{id}</c>.</summary>
     public string? Route { get; set; }
     public string? Data { get; set; }
+    /// <summary>Text arguments (JSON string array) so the title/message can be rendered in the reader's language.</summary>
+    public string? Args { get; set; }
     public bool IsRead { get; set; }
     public DateTimeOffset? ReadAt { get; set; }
     /// <summary>When the push was sent (or skipped); null = push still pending.</summary>

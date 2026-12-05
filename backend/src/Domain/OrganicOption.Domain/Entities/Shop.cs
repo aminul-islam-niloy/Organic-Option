@@ -55,6 +55,15 @@ public class ShopReview : AuditableEntity
     public bool IsHidden { get; set; }
 }
 
+/// <summary>A product the customer saved (C13).</summary>
+public class FavoriteProduct : BaseEntity
+{
+    public Guid UserId { get; set; }
+    public Guid ProductId { get; set; }
+    public Product? Product { get; set; }
+    public DateTimeOffset CreatedDateTime { get; set; }
+}
+
 public class FavoriteShop : BaseEntity
 {
     public Guid UserId { get; set; }

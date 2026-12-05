@@ -739,6 +739,32 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.FavoriteProduct", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("UserId", "ProductId")
+                        .IsUnique();
+
+                    b.ToTable("FavoriteProducts", "shop");
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.FavoriteShop", b =>
                 {
                     b.Property<Guid>("Id")
@@ -937,6 +963,9 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<string>("Args")
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset>("CreatedDateTime")
                         .HasColumnType("timestamp with time zone");
 
@@ -994,7 +1023,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Notifications", "content", t =>
                         {
-                            t.HasCheckConstraint("CK_Notifications_Type", "\"Type\" IN ('general', 'order_placed', 'order_new_for_shop', 'order_rider_assigned', 'order_released', 'order_on_delivery', 'order_delivered', 'order_cancelled', 'order_delivery_failed', 'order_no_rider_found', 'payment_succeeded', 'offer_created', 'offer_withdrawn', 'product_expiring', 'withdrawal_requested', 'withdrawal_approved', 'withdrawal_paid', 'withdrawal_rejected', 'cash_deposit_submitted', 'cash_deposit_confirmed', 'cash_deposit_rejected', 'wallet_credited', 'verification_approved', 'verification_rejected', 'account_suspended')");
+                            t.HasCheckConstraint("CK_Notifications_Type", "\"Type\" IN ('general', 'order_placed', 'order_new_for_shop', 'order_rider_assigned', 'order_released', 'order_on_delivery', 'order_delivered', 'order_cancelled', 'order_delivery_failed', 'order_no_rider_found', 'payment_succeeded', 'order_accepted_by_shop', 'order_not_accepted', 'cancel_requested', 'cancel_request_declined', 'offer_created', 'offer_withdrawn', 'product_expiring', 'withdrawal_requested', 'withdrawal_approved', 'withdrawal_paid', 'withdrawal_rejected', 'cash_deposit_submitted', 'cash_deposit_confirmed', 'cash_deposit_rejected', 'wallet_credited', 'verification_approved', 'verification_rejected', 'account_suspended')");
                         });
                 });
 
@@ -1191,6 +1220,54 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_Orders_PaymentStatus", "\"PaymentStatus\" IN ('unpaid', 'paid', 'refunded', 'failed', 'refund_pending')");
 
                             t.HasCheckConstraint("CK_Orders_Status", "\"Status\" IN ('pending_payment', 'placed', 'rider_assigned', 'on_delivery', 'delivered', 'cancelled', 'delivery_failed')");
+                        });
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.OrderCancelRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("AnswerNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("AnsweredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AnsweredBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "OrderId" }, "IX_OrderCancelRequests_OrderId");
+
+                    b.HasIndex(new[] { "OrderId" }, "UX_OrderCancelRequests_OrderId_Pending")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'pending'");
+
+                    b.ToTable("OrderCancelRequests", "sales", t =>
+                        {
+                            t.HasCheckConstraint("CK_OrderCancelRequests_Status", "\"Status\" IN ('pending', 'approved', 'declined')");
                         });
                 });
 
@@ -1535,6 +1612,51 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Value = "30",
                             ValueType = "integer"
+                        },
+                        new
+                        {
+                            Key = "Shop.AcceptTimeoutMinutes",
+                            Description = "Minutes a shop has to accept a new order before it is cancelled",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "10",
+                            ValueType = "integer"
+                        },
+                        new
+                        {
+                            Key = "Dispatch.BagMediumMaxKg",
+                            Description = "Heaviest order (kg) a medium bag carries",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "8",
+                            ValueType = "decimal"
+                        },
+                        new
+                        {
+                            Key = "Dispatch.BagLargeMaxKg",
+                            Description = "Heaviest order (kg) a large bag carries; heavier needs a container",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "20",
+                            ValueType = "decimal"
+                        },
+                        new
+                        {
+                            Key = "Dispatch.LoadKgPerPiece",
+                            Description = "Weight assumed per piece when estimating an order's load (kg)",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "0.5",
+                            ValueType = "decimal"
+                        },
+                        new
+                        {
+                            Key = "Dispatch.LoadKgPerDozen",
+                            Description = "Weight assumed per dozen when estimating an order's load (kg)",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "0.75",
+                            ValueType = "decimal"
                         });
                 });
 
@@ -2365,6 +2487,9 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset?>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal>("CommissionAmount")
                         .HasPrecision(18, 2)
@@ -3219,6 +3344,23 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.FavoriteProduct", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OrganicOption.Domain.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.FavoriteShop", b =>
                 {
                     b.HasOne("OrganicOption.Domain.Entities.Shop", "Shop")
@@ -3277,6 +3419,17 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.OrderCancelRequest", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.Order", "Order")
+                        .WithMany("CancelRequests")
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Order");
                 });
 
             modelBuilder.Entity("OrganicOption.Domain.Entities.OrderItem", b =>
@@ -3533,6 +3686,8 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("OrganicOption.Domain.Entities.Order", b =>
                 {
+                    b.Navigation("CancelRequests");
+
                     b.Navigation("Delivery");
 
                     b.Navigation("Items");

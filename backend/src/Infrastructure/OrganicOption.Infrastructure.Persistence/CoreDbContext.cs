@@ -32,6 +32,8 @@ public class CoreDbContext : DbContext, ICoreDbContext
     public DbSet<Shop> Shops => Set<Shop>();
     public DbSet<ShopReview> ShopReviews => Set<ShopReview>();
     public DbSet<FavoriteShop> FavoriteShops => Set<FavoriteShop>();
+    public DbSet<FavoriteProduct> FavoriteProducts => Set<FavoriteProduct>();
+    public DbSet<OrderCancelRequest> OrderCancelRequests => Set<OrderCancelRequest>();
 
     // catalog
     public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();

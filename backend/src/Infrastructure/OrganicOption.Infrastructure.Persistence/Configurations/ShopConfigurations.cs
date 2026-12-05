@@ -62,6 +62,18 @@ public class ShopReviewConfiguration : IEntityTypeConfiguration<ShopReview>
     }
 }
 
+public class FavoriteProductConfiguration : IEntityTypeConfiguration<FavoriteProduct>
+{
+    public void Configure(EntityTypeBuilder<FavoriteProduct> entity)
+    {
+        entity.ToTable("FavoriteProducts", Schemas.Shop);
+        entity.HasGuidKey();
+        entity.HasOne(e => e.Product).WithMany().HasForeignKey(e => e.ProductId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne<UserProfile>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasIndex(e => new { e.UserId, e.ProductId }).IsUnique();
+    }
+}
+
 public class FavoriteShopConfiguration : IEntityTypeConfiguration<FavoriteShop>
 {
     public void Configure(EntityTypeBuilder<FavoriteShop> entity)

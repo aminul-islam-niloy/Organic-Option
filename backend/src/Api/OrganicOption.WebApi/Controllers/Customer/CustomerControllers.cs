@@ -1,3 +1,4 @@
+using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using Microsoft.AspNetCore.Mvc;
 using OrganicOption.Application.ApplicationLogic.CartLogic;
 using OrganicOption.Application.ApplicationLogic.CheckoutLogic;
@@ -50,6 +51,10 @@ public class CustomerOrderController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> Cancel(CancelMyOrderCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
+    /// <summary>BR-02a: ask to cancel an order a shop already accepted; the shop or an admin answers.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> RequestCancel(RequestCancelMyOrderCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
     /// <summary>Categories this customer orders most (home "Your usual picks").</summary>
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<FrequentCategoryModel>>> FrequentCategories([FromQuery] int take, CancellationToken ct) =>
@@ -66,6 +71,11 @@ public class CustomerPaymentController : BaseController
     [HttpGet("{orderId:guid}")]
     public async Task<ActionResult<PaymentStatusModel>> Status(Guid orderId, CancellationToken ct) =>
         Ok(await Mediator.Send(new GetPaymentStatusQuery { OrderId = orderId }, ct));
+
+    /// <summary>Back from the card page: checks the session with Stripe and completes the payment if it was paid.</summary>
+    [HttpPost("{orderId:guid}")]
+    public async Task<ActionResult<PaymentStatusModel>> Confirm(Guid orderId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new ConfirmMyPaymentCommand { OrderId = orderId }, ct));
 }
 
 [AuthorizeCustomer]
@@ -84,4 +94,14 @@ public class CustomerFavoriteController : BaseController
     /// <summary>Returns true when the shop is now a favorite.</summary>
     [HttpPost("{shopId:guid}")]
     public async Task<ActionResult<bool>> Toggle(Guid shopId, CancellationToken ct) => Ok(await Mediator.Send(new ToggleFavoriteShopCommand { ShopId = shopId }, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<ProductCardModel>>> Products(GetMyFavoriteProductsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    /// <summary>Returns true when the product is now a favorite.</summary>
+    [HttpPost("{productId:guid}")]
+    public async Task<ActionResult<bool>> ToggleProduct(Guid productId, CancellationToken ct) => Ok(await Mediator.Send(new ToggleFavoriteProductCommand { ProductId = productId }, ct));
+
+    [HttpGet]
+    public async Task<ActionResult<FavoriteIdsModel>> Ids(CancellationToken ct) => Ok(await Mediator.Send(new GetMyFavoriteIdsQuery(), ct));
 }

@@ -18,6 +18,10 @@ public static class NotificationTexts
         [NotificationType.OrderDelivered] = ("Delivered", "Order {0} has been delivered.", "ডেলিভারি সম্পন্ন", "অর্ডার {0} ডেলিভারি সম্পন্ন হয়েছে।"),
         [NotificationType.OrderCancelled] = ("Order cancelled", "Order {0} was cancelled.", "অর্ডার বাতিল", "অর্ডার {0} বাতিল করা হয়েছে।"),
         [NotificationType.OrderDeliveryFailed] = ("Delivery failed", "Delivery of order {0} failed: {1}", "ডেলিভারি ব্যর্থ", "অর্ডার {0}-এর ডেলিভারি ব্যর্থ: {1}"),
+        [NotificationType.OrderAcceptedByShop] = ("Shop confirmed", "{1} confirmed order {0} and is preparing it.", "দোকান নিশ্চিত করেছে", "{1} অর্ডার {0} নিশ্চিত করেছে এবং প্রস্তুত করছে।"),
+        [NotificationType.OrderNotAccepted] = ("Order not confirmed", "{1} could not take order {0}, so it was cancelled. {2}", "অর্ডার নিশ্চিত হয়নি", "{1} অর্ডার {0} নিতে পারেনি, তাই এটি বাতিল করা হয়েছে। {2}"),
+        [NotificationType.CancelRequested] = ("Cancel requested", "The customer asks to cancel order {0}: {1}", "বাতিলের অনুরোধ", "গ্রাহক অর্ডার {0} বাতিল করতে চান: {1}"),
+        [NotificationType.CancelRequestDeclined] = ("Cancel request declined", "Your order {0} goes ahead: {1}", "বাতিলের অনুরোধ গৃহীত হয়নি", "আপনার অর্ডার {0} চলবে: {1}"),
         [NotificationType.OrderNoRiderFound] = ("Finding a rider", "We are still looking for a rider for order {0}.", "রাইডার খোঁজা হচ্ছে", "অর্ডার {0}-এর জন্য রাইডার খোঁজা হচ্ছে।"),
         [NotificationType.PaymentSucceeded] = ("Payment received", "Payment for order {0} was successful.", "পেমেন্ট সম্পন্ন", "অর্ডার {0}-এর পেমেন্ট সফল হয়েছে।"),
         [NotificationType.OfferCreated] = ("New delivery offer", "Pickup at {0}, earn ৳{1}. Respond within {2} seconds.", "নতুন ডেলিভারি অফার", "{0} থেকে পিকআপ, আয় ৳{1}। {2} সেকেন্ডের মধ্যে সাড়া দিন।"),
@@ -36,6 +40,25 @@ public static class NotificationTexts
         [NotificationType.AccountSuspended] = ("Account suspended", "Your account has been suspended.", "অ্যাকাউন্ট স্থগিত", "আপনার অ্যাকাউন্ট স্থগিত করা হয়েছে।"),
         [NotificationType.General] = ("{0}", "{1}", "{0}", "{1}")
     };
+
+    /// <summary>Arguments as stored on <c>Notification.Args</c> (invariant strings).</summary>
+    public static string[] ArgStrings(IReadOnlyList<object?> args) =>
+        args.Select(x => x switch { null => string.Empty, IFormattable f => f.ToString(null, System.Globalization.CultureInfo.InvariantCulture), _ => x.ToString() ?? string.Empty }).ToArray();
+
+    /// <summary>Renders a stored notification in <paramref name="locale"/>; null when it has no stored arguments (old rows).</summary>
+    public static (string Title, string Body)? RenderStored(NotificationType type, string locale, string? argsJson)
+    {
+        if (argsJson is null) return null;
+        try
+        {
+            var args = System.Text.Json.JsonSerializer.Deserialize<string[]>(argsJson) ?? Array.Empty<string>();
+            return Render(type, locale, args);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
 
     public static (string Title, string Body) Render(NotificationType type, string locale, IReadOnlyList<object?> args)
     {

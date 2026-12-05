@@ -46,6 +46,7 @@ public class Order : AuditableEntity
     public ICollection<ShopOrder> ShopOrders { get; set; } = new List<ShopOrder>();
     public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
     public ICollection<OrderStatusHistory> StatusHistory { get; set; } = new List<OrderStatusHistory>();
+    public ICollection<OrderCancelRequest> CancelRequests { get; set; } = new List<OrderCancelRequest>();
     public ICollection<Payment> Payments { get; set; } = new List<Payment>();
     public Delivery? Delivery { get; set; }
 }
@@ -63,6 +64,8 @@ public class ShopOrder : AuditOnlyEntity
     public double DistanceKm { get; set; }
     public decimal CommissionAmount { get; set; }
     public decimal FarmerEarning { get; set; }
+    /// <summary>When the shop accepted the order (BR-37); null while it waits for the shop.</summary>
+    public DateTimeOffset? AcceptedAt { get; set; }
     public DateTimeOffset? ReleasedAt { get; set; }
 
     public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
@@ -84,6 +87,22 @@ public class OrderItem : BaseEntity
     /// <summary>Quantity × discounted unit price.</summary>
     public decimal LineTotal { get; set; }
     public bool RequiresPreservation { get; set; }
+}
+
+/// <summary>
+/// A customer's request to cancel an order a shop already accepted (BR-02a). A shop of the order or an admin
+/// approves it (the order is cancelled) or declines it with a note. One open request per order.
+/// </summary>
+public class OrderCancelRequest : BaseEntity
+{
+    public Guid OrderId { get; set; }
+    public Order? Order { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public CancelRequestStatus Status { get; set; } = CancelRequestStatus.Pending;
+    public DateTimeOffset RequestedAt { get; set; }
+    public string? AnsweredBy { get; set; }
+    public DateTimeOffset? AnsweredAt { get; set; }
+    public string? AnswerNote { get; set; }
 }
 
 public class OrderStatusHistory : BaseEntity

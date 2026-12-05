@@ -4,8 +4,10 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Duende.IdentityModel" />
+    <PackageReference Include="MailKit" />
     <PackageReference Include="Stripe.net" />
     <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="Npgsql" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Domain\OrganicOption.Common\OrganicOption.Common.csproj" />

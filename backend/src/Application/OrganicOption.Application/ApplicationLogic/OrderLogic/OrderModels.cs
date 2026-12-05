@@ -91,7 +91,12 @@ public class OrderDetailModel
     public DateTimeOffset? DeliveredAt { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
     public string? CancelReason { get; set; }
+    /// <summary>The customer can cancel at once (BR-02).</summary>
     public bool CanCancel { get; set; }
+    /// <summary>The customer can ask the shop to cancel (BR-02a): a shop already accepted.</summary>
+    public bool CanRequestCancel { get; set; }
+    /// <summary>The latest cancel request, if any.</summary>
+    public CancelRequestModel? CancelRequest { get; set; }
     public bool CanReview { get; set; }
     public IReadOnlyList<ShopOrderModel> ShopOrders { get; set; } = Array.Empty<ShopOrderModel>();
     public OrderRiderModel? Rider { get; set; }
@@ -132,6 +137,23 @@ public class FarmerShopOrderModel
     public decimal FarmerEarning { get; set; }
     public DateTimeOffset PlacedAt { get; set; }
     public DateTimeOffset? ReleasedAt { get; set; }
+    public DateTimeOffset? AcceptedAt { get; set; }
+    /// <summary>While <c>pending</c>: when the order is cancelled if the shop has not accepted it (BR-37).</summary>
+    public DateTimeOffset? AcceptBy { get; set; }
+    /// <summary>Start of the acceptance clock (the order's latest move to <c>placed</c>); only used to compute <see cref="AcceptBy"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public DateTimeOffset? WaitingSince { get; set; }
+    /// <summary>The customer's open cancel request (BR-02a) — the shop approves or declines it.</summary>
+    public string? CancelRequestReason { get; set; }
     public OrderRiderModel? Rider { get; set; }
     public IReadOnlyList<OrderItemModel> Items { get; set; } = Array.Empty<OrderItemModel>();
+}
+
+public class CancelRequestModel
+{
+    public Guid Id { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public CancelRequestStatus Status { get; set; }
+    public DateTimeOffset RequestedAt { get; set; }
+    public DateTimeOffset? AnsweredAt { get; set; }
+    public string? AnswerNote { get; set; }
 }

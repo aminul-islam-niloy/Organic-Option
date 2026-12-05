@@ -7,8 +7,8 @@ using OrganicOption.Worker;
 using Serilog;
 
 // Separate process for scheduled jobs (CodePack Studio worker pattern). Several replicas are safe: each job takes a
-// PostgreSQL advisory lock per tick. Realtime (SignalR) is not available here; users still get FCM push and the apps
-// refetch on reconnect. Add a Redis backplane to relay realtime events from the worker (tracker BE-100).
+// PostgreSQL advisory lock per tick. There is no SignalR hub here: realtime events are relayed to the API over
+// PostgreSQL NOTIFY (PostgresRealtimePublisher, BE-100 / ADR-17); users also get FCM push.
 var builder = Host.CreateApplicationBuilder(args);
 
 builder.Services.AddSerilog((services, logger) => logger

@@ -83,7 +83,12 @@ internal static class SeedData
             S(PlatformSettingKeys.WithdrawalMinAmount, "100", SettingValueType.Decimal, "Minimum withdrawal amount"),
             S(PlatformSettingKeys.ShopNearbyRadiusKm, "7", SettingValueType.Decimal, "Default nearby-shop radius (km)"),
             S(PlatformSettingKeys.DeliveryRequireOtp, "false", SettingValueType.Boolean, "Rider must enter the customer's delivery OTP"),
-            S(PlatformSettingKeys.PaymentPendingTimeoutMinutes, "30", SettingValueType.Integer, "Unpaid card orders are cancelled after (minutes)")
+            S(PlatformSettingKeys.PaymentPendingTimeoutMinutes, "30", SettingValueType.Integer, "Unpaid card orders are cancelled after (minutes)"),
+            S(PlatformSettingKeys.ShopAcceptTimeoutMinutes, "10", SettingValueType.Integer, "Minutes a shop has to accept a new order before it is cancelled"),
+            S(PlatformSettingKeys.BagMediumMaxKg, "8", SettingValueType.Decimal, "Heaviest order (kg) a medium bag carries"),
+            S(PlatformSettingKeys.BagLargeMaxKg, "20", SettingValueType.Decimal, "Heaviest order (kg) a large bag carries; heavier needs a container"),
+            S(PlatformSettingKeys.LoadKgPerPiece, "0.5", SettingValueType.Decimal, "Weight assumed per piece when estimating an order's load (kg)"),
+            S(PlatformSettingKeys.LoadKgPerDozen, "0.75", SettingValueType.Decimal, "Weight assumed per dozen when estimating an order's load (kg)")
         };
     }
 }

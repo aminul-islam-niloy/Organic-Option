@@ -20,6 +20,11 @@ public static class PlatformSettingKeys
     public const string ShopNearbyRadiusKm = "Shop.NearbyRadiusKm";
     public const string DeliveryRequireOtp = "Delivery.RequireOtp";
     public const string PaymentPendingTimeoutMinutes = "Payment.PendingTimeoutMinutes";
+    public const string ShopAcceptTimeoutMinutes = "Shop.AcceptTimeoutMinutes";
+    public const string BagMediumMaxKg = "Dispatch.BagMediumMaxKg";
+    public const string BagLargeMaxKg = "Dispatch.BagLargeMaxKg";
+    public const string LoadKgPerPiece = "Dispatch.LoadKgPerPiece";
+    public const string LoadKgPerDozen = "Dispatch.LoadKgPerDozen";
 }
 
 /// <summary>Typed snapshot of <c>config.PlatformSettings</c>. Defaults keep legacy behaviour.</summary>
@@ -38,6 +43,14 @@ public sealed class PlatformSettingsSnapshot
     public double ShopNearbyRadiusKm { get; init; } = 7;
     public bool DeliveryRequireOtp { get; init; }
     public int PaymentPendingTimeoutMinutes { get; init; } = 30;
+    /// <summary>Minutes a shop has to accept a new order before it is cancelled (BR-37).</summary>
+    public int ShopAcceptTimeoutMinutes { get; init; } = 10;
+    /// <summary>Most an order may weigh (kg) for a medium bag; above it a large bag, above that a container (BR-38).</summary>
+    public decimal BagMediumMaxKg { get; init; } = 8;
+    public decimal BagLargeMaxKg { get; init; } = 20;
+    /// <summary>Weight assumed for a piece / a dozen when estimating an order's load.</summary>
+    public decimal LoadKgPerPiece { get; init; } = 0.5m;
+    public decimal LoadKgPerDozen { get; init; } = 0.75m;
 }
 
 public interface IPlatformSettings
@@ -81,7 +94,12 @@ public sealed class PlatformSettingsService : IPlatformSettings
             WithdrawalMinAmount = Dec(values, PlatformSettingKeys.WithdrawalMinAmount, d.WithdrawalMinAmount),
             ShopNearbyRadiusKm = (double)Dec(values, PlatformSettingKeys.ShopNearbyRadiusKm, (decimal)d.ShopNearbyRadiusKm),
             DeliveryRequireOtp = Bool(values, PlatformSettingKeys.DeliveryRequireOtp, d.DeliveryRequireOtp),
-            PaymentPendingTimeoutMinutes = Int(values, PlatformSettingKeys.PaymentPendingTimeoutMinutes, d.PaymentPendingTimeoutMinutes)
+            PaymentPendingTimeoutMinutes = Int(values, PlatformSettingKeys.PaymentPendingTimeoutMinutes, d.PaymentPendingTimeoutMinutes),
+            ShopAcceptTimeoutMinutes = Int(values, PlatformSettingKeys.ShopAcceptTimeoutMinutes, d.ShopAcceptTimeoutMinutes),
+            BagMediumMaxKg = Dec(values, PlatformSettingKeys.BagMediumMaxKg, d.BagMediumMaxKg),
+            BagLargeMaxKg = Dec(values, PlatformSettingKeys.BagLargeMaxKg, d.BagLargeMaxKg),
+            LoadKgPerPiece = Dec(values, PlatformSettingKeys.LoadKgPerPiece, d.LoadKgPerPiece),
+            LoadKgPerDozen = Dec(values, PlatformSettingKeys.LoadKgPerDozen, d.LoadKgPerDozen)
         };
 
         _cache.Set(CacheKey, snapshot, TimeSpan.FromMinutes(5));

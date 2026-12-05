@@ -33,9 +33,12 @@ public class CancelMyOrderCommand : IRequest<bool>
         {
             var order = await _service.Context.Orders.FirstOrDefaultAsync(o => o.Id == request.OrderId && o.CustomerId == _service.CurrentUserId, cancellationToken)
                         ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
-            var anyReleased = await _service.Context.ShopOrders.AnyAsync(s => s.OrderId == order.Id && s.Status == ShopOrderStatus.Released, cancellationToken);
-            if (!OrderRules.CanCustomerCancel(order.Status, anyReleased))
-                throw new BadRequestException("This order can no longer be cancelled.");
+            var anyAccepted = await _service.Context.ShopOrders.AnyAsync(s => s.OrderId == order.Id
+                && s.Status != ShopOrderStatus.Pending && s.Status != ShopOrderStatus.Cancelled, cancellationToken);
+            if (!OrderRules.CanCustomerCancel(order.Status, anyAccepted))
+                throw new BadRequestException(anyAccepted
+                    ? "A shop already accepted this order: send a cancel request instead."
+                    : "This order can no longer be cancelled.");
 
             await _workflow.CancelAsync(order, request.Reason.Trim(), _service.CurrentUser.UserId, cancellationToken);
             await OrderNotifications.QueueCancelledAsync(_service.Context, _notifications, order, cancellationToken);
@@ -126,7 +129,8 @@ public class AdminRedispatchOrderCommand : IRequest<bool>
 
             await _service.Context.Deliveries.Where(d => d.OrderId == order.Id).ExecuteDeleteAsync(cancellationToken);
             await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id && s.Status != ShopOrderStatus.Cancelled)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ShopOrderStatus.Pending).SetProperty(x => x.ReleasedAt, (DateTimeOffset?)null), cancellationToken);
+                // Shops already accepted (BR-37): back to preparing, not to "waiting for the shop".
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ShopOrderStatus.Preparing).SetProperty(x => x.ReleasedAt, (DateTimeOffset?)null), cancellationToken);
             order.DispatchAttempts = 0;
             _workflow.ChangeStatus(order, OrderStatus.Placed, _service.CurrentUser.UserId, "Re-dispatched by admin");
             await _service.Context.SaveChangesAsync(cancellationToken);
@@ -136,7 +140,7 @@ public class AdminRedispatchOrderCommand : IRequest<bool>
     }
 }
 
-/// <summary>Farmer marks a shop order ready for pickup (F12, optional step).</summary>
+/// <summary>Farmer marks an accepted shop order ready for pickup (F12, optional step).</summary>
 public class MarkShopOrderReadyCommand : IRequest<bool>
 {
     public Guid ShopOrderId { get; set; }
@@ -151,7 +155,9 @@ public class MarkShopOrderReadyCommand : IRequest<bool>
             var shop = await _service.GetMyShopAsync(cancellationToken);
             var shopOrder = await _service.Context.ShopOrders.FirstOrDefaultAsync(s => s.Id == request.ShopOrderId && s.ShopId == shop.Id, cancellationToken)
                             ?? throw new NotFoundException(ErrorMessages.ShopOrderNotFound);
-            if (shopOrder.Status is not (ShopOrderStatus.Pending or ShopOrderStatus.Preparing))
+            if (shopOrder.Status == ShopOrderStatus.Pending)
+                throw new BadRequestException("Accept the order first.");
+            if (shopOrder.Status != ShopOrderStatus.Preparing)
                 throw new BadRequestException("This order cannot be marked ready now.");
             shopOrder.Status = ShopOrderStatus.ReadyForPickup;
             await _service.Context.SaveChangesAsync(cancellationToken);
@@ -173,14 +179,12 @@ public class ReleaseShopOrderCommand : IRequest<bool>
         private readonly ICoreService _service;
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
-        private readonly IRealtimePublisher _realtime;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IRealtimePublisher realtime)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications)
         {
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
-            _realtime = realtime;
         }
 
         public async Task<bool> Handle(ReleaseShopOrderCommand request, CancellationToken cancellationToken)
@@ -193,6 +197,8 @@ public class ReleaseShopOrderCommand : IRequest<bool>
 
             if (shopOrder.Status == ShopOrderStatus.Released)
                 throw new BadRequestException("This order was already released.");
+            if (shopOrder.Status == ShopOrderStatus.Pending)
+                throw new BadRequestException("Accept the order first.");
             if (order.Status != OrderStatus.RiderAssigned || shopOrder.Status is ShopOrderStatus.Cancelled or ShopOrderStatus.Delivered)
                 throw new BadRequestException("A rider must be assigned before you release the order.");
 
@@ -215,13 +221,11 @@ public class ReleaseShopOrderCommand : IRequest<bool>
                 delivery.PickedUpAt = now;
                 _workflow.ChangeStatus(order, OrderStatus.OnDelivery, _service.CurrentUser.UserId, "All items picked up");
                 await _notifications.QueueAsync(new NotificationRequest(order.CustomerId, NotificationType.OrderOnDelivery,
-                    new object?[] { order.OrderNo }, $"/orders/{order.Id}/track", nameof(Order), order.Id), cancellationToken);
+                    new object?[] { order.OrderNo }, $"/orders/{order.Id}", nameof(Order), order.Id), cancellationToken);
             }
 
             await _service.Context.SaveChangesAsync(cancellationToken);
             await _notifications.DispatchPendingAsync(cancellationToken);
-            if (allReleased)
-                await _realtime.PublishToUserAsync(order.CustomerId, RealtimeEvents.OrderStatusChanged, new { OrderId = order.Id, Status = order.Status }, cancellationToken);
             return true;
         }
     }

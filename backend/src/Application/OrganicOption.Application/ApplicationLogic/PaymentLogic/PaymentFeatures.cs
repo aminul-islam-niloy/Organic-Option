@@ -131,6 +131,59 @@ public class GetPaymentStatusQuery : IRequest<PaymentStatusModel>
 }
 
 /// <summary>
+/// The customer is back from Stripe Checkout: ask Stripe (server to server, secret key) how the session ended and
+/// complete the payment the same way the webhook does. Never trusts the redirect itself; idempotent with the webhook
+/// (whichever comes first completes, the other sees a non-pending payment). Returns the order's payment state.
+/// </summary>
+public class ConfirmMyPaymentCommand : IRequest<PaymentStatusModel>
+{
+    public Guid OrderId { get; set; }
+
+    public class Handler : IRequestHandler<ConfirmMyPaymentCommand, PaymentStatusModel>
+    {
+        private readonly ICoreService _service;
+        private readonly IPaymentGateway _gateway;
+        private readonly IOrderWorkflow _workflow;
+        private readonly INotificationService _notifications;
+        private readonly IDispatchService _dispatch;
+        private readonly IMediator _mediator;
+
+        public Handler(ICoreService service, IPaymentGateway gateway, IOrderWorkflow workflow, INotificationService notifications,
+            IDispatchService dispatch, IMediator mediator)
+        {
+            _service = service;
+            _gateway = gateway;
+            _workflow = workflow;
+            _notifications = notifications;
+            _dispatch = dispatch;
+            _mediator = mediator;
+        }
+
+        public async Task<PaymentStatusModel> Handle(ConfirmMyPaymentCommand request, CancellationToken cancellationToken)
+        {
+            var payment = await _service.Context.Payments.Include(p => p.Order)
+                .Where(p => p.OrderId == request.OrderId && p.Order!.CustomerId == _service.CurrentUserId
+                            && p.Provider == PaymentProvider.Stripe && p.Status == PaymentRecordStatus.Pending && p.ProviderSessionId != null)
+                .OrderByDescending(p => p.CreatedDateTime)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (payment is not null && _gateway.IsConfigured)
+            {
+                var result = await _gateway.GetSessionResultAsync(payment.ProviderSessionId!, cancellationToken);
+                if (result.Outcome != PaymentWebhookOutcome.Ignored)
+                {
+                    payment.RawResponse = result.RawPayload;
+                    var outcome = result.Outcome == PaymentWebhookOutcome.Succeeded ? PaymentRecordStatus.Succeeded : PaymentRecordStatus.Cancelled;
+                    await PaymentCompletion.CompleteAsync(_service, _workflow, _notifications, _dispatch, payment, outcome,
+                        result.ProviderPaymentId, result.FailureReason, "stripe-lookup", cancellationToken);
+                }
+            }
+            return await _mediator.Send(new GetPaymentStatusQuery { OrderId = request.OrderId }, cancellationToken);
+        }
+    }
+}
+
+/// <summary>
 /// Stripe webhook (anonymous, signature verified). The only place that marks a card order as paid; the redirect
 /// page never changes data (BR-21). Idempotent: repeated events are ignored.
 /// </summary>

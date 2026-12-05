@@ -38,8 +38,18 @@ public static class DependencyInjection
         else
             services.AddSingleton<IPushSender, NullPushSender>();
 
+        // Realtime: the API publishes to its own hub; the worker relays through PostgreSQL NOTIFY and every API
+        // instance forwards to its clients (BE-100, ADR-17). "Realtime:Relay" = Postgres (default) | None.
+        var relayEnabled = !string.Equals(configuration["Realtime:Relay"], "None", StringComparison.OrdinalIgnoreCase);
+        var connectionString = configuration.GetConnectionString("CoreDatabase");
         if (withSignalRHub)
+        {
             services.AddSingleton<IRealtimePublisher, SignalRRealtimePublisher>();
+            if (relayEnabled && !string.IsNullOrWhiteSpace(connectionString))
+                services.AddHostedService(provider => ActivatorUtilities.CreateInstance<PostgresRealtimeRelay>(provider, connectionString));
+        }
+        else if (relayEnabled && !string.IsNullOrWhiteSpace(connectionString))
+            services.AddSingleton<IRealtimePublisher>(provider => ActivatorUtilities.CreateInstance<PostgresRealtimePublisher>(provider, connectionString));
         else
             services.AddSingleton<IRealtimePublisher, NullRealtimePublisher>();
 

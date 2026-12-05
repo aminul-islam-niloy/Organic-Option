@@ -278,7 +278,7 @@ public class UpdateRiderLocationCommand : IRequest<bool>
             if (updated == 0) throw new NotFoundException(ErrorMessages.RiderProfileRequired);
 
             var active = await _service.Context.Deliveries.AsNoTracking()
-                .Where(d => d.Rider!.UserId == userId && d.Status == DeliveryStatus.PickedUp)
+                .Where(d => d.Rider!.UserId == userId && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp))
                 .Select(d => new { d.OrderId, d.Order!.CustomerId })
                 .FirstOrDefaultAsync(cancellationToken);
             if (active is not null)

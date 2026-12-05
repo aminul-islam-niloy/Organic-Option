@@ -85,6 +85,11 @@ public interface IPaymentGateway
     Task<CheckoutSessionResult> CreateCheckoutSessionAsync(CheckoutSessionRequest request, CancellationToken cancellationToken);
     /// <summary>Verifies the signature and translates the provider event.</summary>
     PaymentWebhookResult ParseWebhook(string payload, string signatureHeader);
+    /// <summary>
+    /// Asks the provider (server to server, with the secret key) how a checkout session ended. Used when the customer
+    /// returns to the app, so payments complete even when the webhook cannot reach the API (local development).
+    /// </summary>
+    Task<PaymentWebhookResult> GetSessionResultAsync(string sessionId, CancellationToken cancellationToken);
 }
 
 // ---------------------------------------------------------------- Mobile banking (SSLCommerz: bKash, Nagad, Rocket, cards)

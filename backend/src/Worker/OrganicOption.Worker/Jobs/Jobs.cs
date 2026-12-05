@@ -1,5 +1,6 @@
 using OrganicOption.Application.ApplicationLogic.EngagementLogic;
 using OrganicOption.Application.ApplicationLogic.JobLogic;
+using OrganicOption.Application.ApplicationLogic.OrderLogic;
 using OrganicOption.Application.ApplicationLogic.PaymentLogic;
 using OrganicOption.Shared.Mediator;
 
@@ -27,6 +28,18 @@ internal sealed class UnpaidOrderExpiryJob : ScheduledJob
 
     protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
         services.GetRequiredService<IMediator>().Send(new ExpireUnpaidOrdersCommand(), cancellationToken);
+}
+
+/// <summary>Cancels orders a shop did not accept within Shop.AcceptTimeoutMinutes (BR-37).</summary>
+internal sealed class ShopAcceptExpiryJob : ScheduledJob
+{
+    public ShopAcceptExpiryJob(IServiceScopeFactory scopeFactory, ILogger<ShopAcceptExpiryJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "sales.shop_accept_expiry";
+    protected override TimeSpan Interval => TimeSpan.FromSeconds(30);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new ExpireUnacceptedOrdersCommand(), cancellationToken);
 }
 
 /// <summary>Marks expired products and warns farmers 24 h before expiry (BR-62).</summary>

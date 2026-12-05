@@ -131,15 +131,13 @@ public class AcceptOfferCommand : IRequest<Guid>
         private readonly ICoreService _service;
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
-        private readonly IRealtimePublisher _realtime;
         private readonly IPlatformSettings _settings;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IRealtimePublisher realtime, IPlatformSettings settings)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IPlatformSettings settings)
         {
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
-            _realtime = realtime;
             _settings = settings;
         }
 
@@ -169,8 +167,6 @@ public class AcceptOfferCommand : IRequest<Guid>
             offer.Status = DeliveryOfferStatus.Accepted;
             offer.RespondedAt = now;
             _workflow.ChangeStatus(order, OrderStatus.RiderAssigned, rider.UserId.ToString(), "Rider accepted the offer");
-            await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id && s.Status == ShopOrderStatus.Pending)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ShopOrderStatus.Preparing), cancellationToken);
 
             var riderName = (await _service.Context.UserProfiles.AsNoTracking().Where(u => u.Id == rider.UserId)
                 .Select(u => u.FirstName + " " + u.LastName).FirstAsync(cancellationToken)).Trim();
@@ -188,8 +184,6 @@ public class AcceptOfferCommand : IRequest<Guid>
             }
 
             await _notifications.DispatchPendingAsync(cancellationToken);
-            await _realtime.PublishToUsersAsync(shopOwners.Append(order.CustomerId), RealtimeEvents.OrderStatusChanged,
-                new { OrderId = order.Id, Status = order.Status }, cancellationToken);
             return delivery.Id;
         }
     }
@@ -288,17 +282,14 @@ public class ConfirmDeliveryCommand : IRequest<bool>
         private readonly IOrderWorkflow _workflow;
         private readonly IWalletLedger _ledger;
         private readonly INotificationService _notifications;
-        private readonly IRealtimePublisher _realtime;
         private readonly IPlatformSettings _settings;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, IWalletLedger ledger, INotificationService notifications,
-            IRealtimePublisher realtime, IPlatformSettings settings)
+        public Handler(ICoreService service, IOrderWorkflow workflow, IWalletLedger ledger, INotificationService notifications, IPlatformSettings settings)
         {
             _service = service;
             _workflow = workflow;
             _ledger = ledger;
             _notifications = notifications;
-            _realtime = realtime;
             _settings = settings;
         }
 
@@ -373,7 +364,6 @@ public class ConfirmDeliveryCommand : IRequest<bool>
             await _notifications.QueueAsync(notifications, cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
             await _notifications.DispatchPendingAsync(cancellationToken);
-            await _realtime.PublishToUserAsync(order.CustomerId, RealtimeEvents.OrderStatusChanged, new { OrderId = order.Id, Status = order.Status }, cancellationToken);
             return true;
         }
     }

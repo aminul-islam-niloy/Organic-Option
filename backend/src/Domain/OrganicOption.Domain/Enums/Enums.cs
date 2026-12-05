@@ -125,9 +125,17 @@ public enum OrderStatus
 }
 
 [OptionSet]
+public enum CancelRequestStatus
+{
+    [EnumLabel("Waiting for an answer", "উত্তরের অপেক্ষায়")] Pending = 1,
+    [EnumLabel("Approved", "অনুমোদিত")] Approved = 2,
+    [EnumLabel("Declined", "প্রত্যাখ্যাত")] Declined = 3
+}
+
+[OptionSet]
 public enum ShopOrderStatus
 {
-    [EnumLabel("Waiting for rider", "রাইডারের অপেক্ষায়")] Pending = 1,
+    [EnumLabel("Waiting for the shop", "দোকানের নিশ্চিতকরণের অপেক্ষায়")] Pending = 1,
     [EnumLabel("Preparing", "প্রস্তুত হচ্ছে")] Preparing = 2,
     [EnumLabel("Ready for pickup", "পিকআপের জন্য প্রস্তুত")] ReadyForPickup = 3,
     [EnumLabel("Released", "রাইডারকে হস্তান্তরিত")] Released = 4,
@@ -319,6 +327,10 @@ public enum NotificationType
     OrderDeliveryFailed = 17,
     OrderNoRiderFound = 18,
     PaymentSucceeded = 19,
+    OrderAcceptedByShop = 20,
+    OrderNotAccepted = 21,
+    CancelRequested = 22,
+    CancelRequestDeclined = 23,
     OfferCreated = 30,
     OfferWithdrawn = 31,
     ProductExpiring = 40,

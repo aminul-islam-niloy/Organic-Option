@@ -110,6 +110,23 @@ public class FarmerOrderController : BaseController
     public async Task<ActionResult<FarmerShopOrderModel>> Get(Guid shopOrderId, CancellationToken ct) =>
         Ok(await Mediator.Send(new GetMyShopOrderQuery { ShopOrderId = shopOrderId }, ct));
 
+    /// <summary>Accept a new order (BR-37); the rider search starts when every shop of the order accepted.</summary>
+    [HttpPost("{shopOrderId:guid}")]
+    public async Task<ActionResult<bool>> Accept(Guid shopOrderId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new AcceptShopOrderCommand { ShopOrderId = shopOrderId }, ct));
+
+    /// <summary>Reject a new order with a reason; the whole order is cancelled and the customer told why.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> Reject(RejectShopOrderCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>Approve (the order is cancelled) or decline, with a note, the customer's cancel request (BR-02a).</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> AnswerCancel(AnswerCancelRequestCommand command, CancellationToken ct)
+    {
+        command.OrderId = null;
+        return Ok(await Mediator.Send(command, ct));
+    }
+
     [HttpPost("{shopOrderId:guid}")]
     public async Task<ActionResult<bool>> MarkReady(Guid shopOrderId, CancellationToken ct) =>
         Ok(await Mediator.Send(new MarkShopOrderReadyCommand { ShopOrderId = shopOrderId }, ct));

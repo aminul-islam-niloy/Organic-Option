@@ -1,3 +1,4 @@
+using OrganicOption.Application.ApplicationLogic.IdentityLogic.Command;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -40,6 +41,7 @@ public sealed class NotificationService : INotificationService
     private readonly IRealtimePublisher _realtime;
     private readonly IPushSender _push;
     private readonly IEmailSender _email;
+    private readonly IAppUrls _urls;
     private readonly ILogger<NotificationService> _logger;
     private readonly List<Notification> _pending = new();
 
@@ -51,12 +53,13 @@ public sealed class NotificationService : INotificationService
         NotificationType.VerificationRejected, NotificationType.AccountSuspended
     };
 
-    public NotificationService(ICoreDbContext context, IRealtimePublisher realtime, IPushSender push, IEmailSender email, ILogger<NotificationService> logger)
+    public NotificationService(ICoreDbContext context, IRealtimePublisher realtime, IPushSender push, IEmailSender email, IAppUrls urls, ILogger<NotificationService> logger)
     {
         _context = context;
         _realtime = realtime;
         _push = push;
         _email = email;
+        _urls = urls;
         _logger = logger;
     }
 
@@ -74,7 +77,8 @@ public sealed class NotificationService : INotificationService
         foreach (var request in list)
         {
             var locale = locales.GetValueOrDefault(request.UserId, Locales.English);
-            var (title, body) = NotificationTexts.Render(request.Type, locale, request.Args);
+            var args = NotificationTexts.ArgStrings(request.Args);
+            var (title, body) = NotificationTexts.Render(request.Type, locale, args);
             var notification = new Notification
             {
                 Id = Guid.NewGuid(),
@@ -86,6 +90,7 @@ public sealed class NotificationService : INotificationService
                 ReferenceType = request.ReferenceType,
                 ReferenceId = request.ReferenceId,
                 Data = request.Data is null ? null : JsonSerializer.Serialize(request.Data),
+                Args = JsonSerializer.Serialize(args),
                 CreatedDateTime = now
             };
             _context.Notifications.Add(notification);
@@ -112,9 +117,17 @@ public sealed class NotificationService : INotificationService
         {
             foreach (var n in batch)
             {
+                // Both languages, so the app shows the toast in the language it is using right now.
+                var en = NotificationTexts.RenderStored(n.Type, Locales.English, n.Args) ?? (n.Title, n.Message);
+                var bn = NotificationTexts.RenderStored(n.Type, Locales.Bangla, n.Args) ?? (n.Title, n.Message);
                 await _realtime.PublishToUserAsync(n.UserId, RealtimeEvents.NotificationReceived, new
                 {
-                    n.Id, Type = n.Type.ToString(), n.Title, n.Message, n.Route, n.ReferenceType, n.ReferenceId, n.CreatedDateTime
+                    n.Id, n.Type, n.Title, n.Message, n.Route, n.ReferenceType, n.ReferenceId, n.CreatedDateTime,
+                    Texts = new Dictionary<string, object>
+                    {
+                        [Locales.English] = new { Title = en.Title, Message = en.Body },
+                        [Locales.Bangla] = new { Title = bn.Title, Message = bn.Body }
+                    }
                 }, cancellationToken);
             }
 
@@ -172,10 +185,19 @@ public sealed class NotificationService : INotificationService
         var userIds = toSend.Select(n => n.UserId).Distinct().ToList();
         var users = await _context.UserProfiles.AsNoTracking().Where(u => userIds.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => new { u.Email, u.FirstName, u.Locale }, cancellationToken);
+        // Order e-mails to the order's customer carry the whole order (items, totals, address, link).
+        var orderIds = toSend.Where(n => OrderEmails.Types.Contains(n.Type) && n.ReferenceType == nameof(Order) && n.ReferenceId is not null)
+            .Select(n => n.ReferenceId!.Value).Distinct().ToList();
+        var orders = await OrderEmails.LoadAsync(_context, orderIds, cancellationToken);
+        var appBase = _urls.AppBaseUrl(AppType.Customer);
+
         foreach (var n in toSend)
         {
             if (!users.TryGetValue(n.UserId, out var u) || string.IsNullOrWhiteSpace(u.Email)) continue;
-            var message = EmailTemplates.Notification(u.Locale, u.FirstName, n.Title, n.Message, null);
+            var message = n.ReferenceId is { } id && orders.TryGetValue(id, out var order) && order.CustomerId == n.UserId
+                ? OrderEmails.Render(u.Locale, u.FirstName, n.Title, n.Message, order,
+                    string.IsNullOrWhiteSpace(appBase) ? null : $"{appBase}/orders/{order.OrderId}")
+                : EmailTemplates.Notification(u.Locale, u.FirstName, n.Title, n.Message, null);
             await _email.SendAsync(message with { To = u.Email }, cancellationToken);
         }
     }

@@ -4,6 +4,7 @@ using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Common.Contracts;
+using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Entities;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Exceptions;
@@ -62,13 +63,26 @@ internal static class OrderReader
         if (order is null) return null;
         if (!includeOtp) order.DeliveryOtp = null;
         order.Rider = await LoadRiderAsync(context, order.Id, cancellationToken);
-        order.CanCancel = OrderRules.CanCustomerCancel(order.Status, order.ShopOrders.Any(s => s.Status == ShopOrderStatus.Released));
+        var anyAccepted = order.ShopOrders.Any(s => OrderRules.IsAccepted(s.Status));
+        var anyReleased = order.ShopOrders.Any(s => s.Status == ShopOrderStatus.Released);
+        order.CancelRequest = await context.OrderCancelRequests.AsNoTracking()
+            .Where(r => r.OrderId == order.Id)
+            .OrderByDescending(r => r.RequestedAt)
+            .Select(r => new CancelRequestModel
+            {
+                Id = r.Id, Reason = r.Reason, Status = r.Status, RequestedAt = r.RequestedAt, AnsweredAt = r.AnsweredAt, AnswerNote = r.AnswerNote
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+        order.CanCancel = OrderRules.CanCustomerCancel(order.Status, anyAccepted);
+        order.CanRequestCancel = !order.CanCancel && order.CancelRequest?.Status != CancelRequestStatus.Pending
+                                 && OrderRules.CanRequestCancel(order.Status, anyAccepted, anyReleased);
         return order;
     }
 
     public static Task<OrderRiderModel?> LoadRiderAsync(ICoreDbContext context, Guid orderId, CancellationToken cancellationToken) =>
         context.Deliveries.AsNoTracking()
             .Where(d => d.OrderId == orderId && d.Status != DeliveryStatus.Cancelled)
+            // BR-43: the position is shared while the rider works on this order (to the shop, then to the customer).
             .Select(d => new OrderRiderModel
             {
                 RiderId = d.RiderId,
@@ -77,8 +91,8 @@ internal static class OrderReader
                 VehicleType = d.Rider.VehicleType,
                 AverageRating = d.Rider.AverageRating,
                 DeliveryStatus = d.Status,
-                Latitude = d.Status == DeliveryStatus.PickedUp && d.Rider.CurrentLocation != null ? GeoSql.Latitude(d.Rider.CurrentLocation) : null,
-                Longitude = d.Status == DeliveryStatus.PickedUp && d.Rider.CurrentLocation != null ? GeoSql.Longitude(d.Rider.CurrentLocation) : null,
+                Latitude = (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp) && d.Rider.CurrentLocation != null ? GeoSql.Latitude(d.Rider.CurrentLocation) : null,
+                Longitude = (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp) && d.Rider.CurrentLocation != null ? GeoSql.Longitude(d.Rider.CurrentLocation) : null,
                 LastLocationAt = d.Rider.LastLocationAt
             })
             .FirstOrDefaultAsync(cancellationToken);
@@ -86,9 +100,16 @@ internal static class OrderReader
 
 public static class OrderRules
 {
-    /// <summary>BR-02.</summary>
-    public static bool CanCustomerCancel(OrderStatus status, bool anyReleased) =>
-        status is OrderStatus.PendingPayment or OrderStatus.Placed or OrderStatus.RiderAssigned && !anyReleased;
+    /// <summary>BR-02: cancel at once while unpaid or while no shop has accepted yet.</summary>
+    public static bool CanCustomerCancel(OrderStatus status, bool anyAccepted) =>
+        status == OrderStatus.PendingPayment || (status == OrderStatus.Placed && !anyAccepted);
+
+    /// <summary>BR-02a: once a shop accepted — and until anything is handed to the rider — only as a request.</summary>
+    public static bool CanRequestCancel(OrderStatus status, bool anyAccepted, bool anyReleased) =>
+        !anyReleased && ((status == OrderStatus.Placed && anyAccepted) || status == OrderStatus.RiderAssigned);
+
+    /// <summary>A shop order counts as accepted once it left "waiting for the shop" (and was not cancelled).</summary>
+    public static bool IsAccepted(ShopOrderStatus status) => status is not (ShopOrderStatus.Pending or ShopOrderStatus.Cancelled);
 }
 
 // ------------------------------------------------------------------ customer
@@ -186,7 +207,13 @@ public class GetMyShopOrdersQuery : PagedRequest, IRequest<PagedResult<FarmerSho
     public class Handler : IRequestHandler<GetMyShopOrdersQuery, PagedResult<FarmerShopOrderModel>>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IPlatformSettings _settings;
+
+        public Handler(ICoreService service, IPlatformSettings settings)
+        {
+            _service = service;
+            _settings = settings;
+        }
 
         public async Task<PagedResult<FarmerShopOrderModel>> Handle(GetMyShopOrdersQuery request, CancellationToken cancellationToken)
         {
@@ -201,7 +228,15 @@ public class GetMyShopOrdersQuery : PagedRequest, IRequest<PagedResult<FarmerSho
                 .Select(FarmerProjection)
                 .ToPagedResultAsync(request, cancellationToken);
             await AttachRidersAsync(page.Items, cancellationToken);
+            await SetAcceptDeadlinesAsync(_settings, page.Items, cancellationToken);
             return page;
+        }
+
+        internal static async Task SetAcceptDeadlinesAsync(IPlatformSettings settings, IEnumerable<FarmerShopOrderModel> items, CancellationToken cancellationToken)
+        {
+            var timeout = (await settings.GetAsync(cancellationToken)).ShopAcceptTimeoutMinutes;
+            foreach (var item in items)
+                item.AcceptBy = item.WaitingSince?.AddMinutes(timeout);
         }
 
         internal static readonly System.Linq.Expressions.Expression<Func<ShopOrder, FarmerShopOrderModel>> FarmerProjection = s => new FarmerShopOrderModel
@@ -210,6 +245,11 @@ public class GetMyShopOrdersQuery : PagedRequest, IRequest<PagedResult<FarmerSho
             PaymentMethod = s.Order.PaymentMethod,
             CustomerArea = (s.Order.DeliveryAddress.Area ?? "") + ", " + (s.Order.DeliveryAddress.District ?? ""),
             Subtotal = s.Subtotal, DiscountTotal = s.DiscountTotal, FarmerEarning = s.FarmerEarning, PlacedAt = s.Order.PlacedAt, ReleasedAt = s.ReleasedAt,
+            AcceptedAt = s.AcceptedAt,
+            CancelRequestReason = s.Order.CancelRequests.Where(r => r.Status == CancelRequestStatus.Pending).Select(r => r.Reason).FirstOrDefault(),
+            WaitingSince = s.Status == ShopOrderStatus.Pending
+                ? s.Order.StatusHistory.Where(h => h.ToStatus == OrderStatus.Placed).Max(h => (DateTimeOffset?)h.ChangedAt)
+                : null,
             Items = s.Items.Select(i => new OrderItemModel
             {
                 ProductId = i.ProductId, ProductName = i.ProductName, ProductImageUrl = i.ProductImageUrl, Unit = i.Unit, UnitPrice = i.UnitPrice,
@@ -246,7 +286,13 @@ public class GetMyShopOrderQuery : IRequest<FarmerShopOrderModel>
     public class Handler : IRequestHandler<GetMyShopOrderQuery, FarmerShopOrderModel>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IPlatformSettings _settings;
+
+        public Handler(ICoreService service, IPlatformSettings settings)
+        {
+            _service = service;
+            _settings = settings;
+        }
 
         public async Task<FarmerShopOrderModel> Handle(GetMyShopOrderQuery request, CancellationToken cancellationToken)
         {
@@ -257,6 +303,7 @@ public class GetMyShopOrderQuery : IRequest<FarmerShopOrderModel>
                             .FirstOrDefaultAsync(cancellationToken)
                         ?? throw new NotFoundException(ErrorMessages.ShopOrderNotFound);
             model.Rider = await OrderReader.LoadRiderAsync(_service.Context, model.OrderId, cancellationToken);
+            await GetMyShopOrdersQuery.Handler.SetAcceptDeadlinesAsync(_settings, new[] { model }, cancellationToken);
             return model;
         }
     }
