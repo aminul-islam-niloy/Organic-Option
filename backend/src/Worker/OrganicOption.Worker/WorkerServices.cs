@@ -12,6 +12,7 @@ internal static class WorkerJobs
         services.AddHostedService<Jobs.DispatchJob>();
         services.AddHostedService<Jobs.UnpaidOrderExpiryJob>();
         services.AddHostedService<Jobs.ShopAcceptExpiryJob>();
+        services.AddHostedService<Jobs.CancelRequestExpiryJob>();
         services.AddHostedService<Jobs.ProductExpiryJob>();
         services.AddHostedService<Jobs.NotificationRetentionJob>();
         return services;

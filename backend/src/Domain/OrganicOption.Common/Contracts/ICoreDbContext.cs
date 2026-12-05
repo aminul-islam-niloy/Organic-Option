@@ -21,6 +21,9 @@ public interface ICoreDbContext
     DbSet<FavoriteShop> FavoriteShops { get; }
     DbSet<FavoriteProduct> FavoriteProducts { get; }
     DbSet<OrderCancelRequest> OrderCancelRequests { get; }
+    DbSet<OrderComplaint> OrderComplaints { get; }
+    DbSet<OrderComplaintItem> OrderComplaintItems { get; }
+    DbSet<OrderComplaintPhoto> OrderComplaintPhotos { get; }
 
     // catalog
     DbSet<ProductCategory> ProductCategories { get; }

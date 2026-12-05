@@ -12,6 +12,8 @@ public class ProductCategory : AuditableEntity
     public DeliveryClass DeliveryClass { get; set; } = DeliveryClass.Standard;
     public int SortOrder { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>BR-44: goods of this category can be sent back. Perishables (vegetables, fish, meat, milk …) cannot.</summary>
+    public bool IsReturnable { get; set; }
 }
 
 public class ProductTag : AuditableEntity

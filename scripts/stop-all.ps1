@@ -1,7 +1,7 @@
 <#
   Stops the local Organic Option servers started by start-all.ps1 (API, worker, Angular apps).
     powershell -ExecutionPolicy Bypass -File "D:\Web Application\Organic-Option\scripts\stop-all.ps1"
-     -Docker   also stop the Keycloak and SeaweedFS containers (PostgreSQL service is left running)
+     -Docker   also stop the Keycloak, SeaweedFS and Mailpit containers (PostgreSQL service is left running)
 #>
 param([switch]$Docker)
 
@@ -24,5 +24,6 @@ foreach ($id in ($ids | Where-Object { $_ -and $_ -ne $PID } | Select-Object -Un
 if ($Docker) {
   Push-Location (Join-Path $webRoot 'keycloak'); docker compose stop; Pop-Location
   Push-Location (Join-Path $root 'infra\object-storage'); docker compose stop; Pop-Location
+  Push-Location (Join-Path $root 'infra\mail'); docker compose stop; Pop-Location
 }
 Write-Host 'stopped'

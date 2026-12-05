@@ -51,11 +51,15 @@
 
 | Event | Payload | Receivers |
 |---|---|---|
-| `NotificationReceived` | `{ id, type, title, message, referenceType, referenceId, createdDateTime }` | user |
-| `OfferCreated` | `{ offerId, orderId, expiresAt, ... }` | rider |
-| `OfferWithdrawn` | `{ offerId }` | rider |
-| `OrderStatusChanged` | `{ orderId, status }` | customer, farmers of the order |
+| `NotificationReceived` | `{ id, type, title, message, route, referenceType, referenceId, createdDateTime }` (`type` snake_case like REST) | user |
+| `OfferCreated` | `{ offerId, orderId, expiresAt, estimatedEarning, estimatedMinutes, distanceToShopKm }` | rider |
+| `OfferWithdrawn` | `{ offerId }` — expired, cancelled with the order, or taken | rider |
+| `OrderStatusChanged` | `{ orderId, status }` — sent after **every** saved status change (`OrderStatusRealtimeInterceptor` reads the new `OrderStatusHistory` rows) | customer, farmers of the order, assigned rider |
 | `RiderLocation` | `{ orderId, latitude, longitude, at }` | customer of the order |
+
+Events raised in the worker (offer expiry / re-dispatch, unpaid-order expiry, notifications) reach the clients through
+the PostgreSQL `LISTEN/NOTIFY` relay (ADR-17). Realtime is best effort: clients refetch after a reconnect and keep a
+slow polling fallback; push (FCM) carries the same notifications to closed apps.
 
 ## Versioning
 

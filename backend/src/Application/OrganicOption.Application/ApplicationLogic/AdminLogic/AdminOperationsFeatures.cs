@@ -27,6 +27,8 @@ public class UpsertCategoryCommand : IRequest<Guid>
     public DeliveryClass DeliveryClass { get; set; } = DeliveryClass.Standard;
     public int SortOrder { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>BR-44: goods of this category may be sent back (false for perishables).</summary>
+    public bool IsReturnable { get; set; }
 
     public class Handler : IRequestHandler<UpsertCategoryCommand, Guid>
     {
@@ -52,6 +54,7 @@ public class UpsertCategoryCommand : IRequest<Guid>
             category.DeliveryClass = request.DeliveryClass;
             category.SortOrder = request.SortOrder;
             category.IsActive = request.IsActive;
+            category.IsReturnable = request.IsReturnable;
             await _service.Context.SaveChangesAsync(cancellationToken);
             return category.Id;
         }
@@ -251,6 +254,8 @@ public class AssignRiderCommand : IRequest<Guid>
             // BR-37: a rider is only sent for orders every shop has accepted.
             if (await _service.Context.ShopOrders.AnyAsync(s => s.OrderId == order.Id && s.Status == ShopOrderStatus.Pending, cancellationToken))
                 throw new BadRequestException("Every shop must accept the order before a rider is assigned.");
+            if (await _service.Context.OrderCancelRequests.AnyAsync(r => r.OrderId == order.Id && r.Status == CancelRequestStatus.Pending, cancellationToken))
+                throw new BadRequestException("Answer the customer's cancel request first.");
             var rider = await _service.Context.RiderProfiles.FirstOrDefaultAsync(r => r.Id == request.RiderId, cancellationToken) ?? throw new NotFoundException(ErrorMessages.RiderProfileRequired);
             if (rider.VerificationStatus != VerificationStatus.Approved || !rider.IsOnShift)
                 throw new BadRequestException("The rider must be approved and online.");

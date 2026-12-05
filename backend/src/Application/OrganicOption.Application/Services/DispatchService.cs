@@ -11,7 +11,7 @@ using OrganicOption.Domain.Enums;
 
 namespace OrganicOption.Application.Services;
 
-public enum DispatchResult { NotDispatchable = 0, OfferCreated = 1, AlreadyPending = 2, NoRiderAvailable = 3, WaitingForShop = 4 }
+public enum DispatchResult { NotDispatchable = 0, OfferCreated = 1, AlreadyPending = 2, NoRiderAvailable = 3, WaitingForShop = 4, WaitingForCancelAnswer = 5 }
 
 /// <summary>
 /// Rider matching and offers (BR-30 … BR-38). An order is offered only after every shop accepted it; the rider
@@ -59,6 +59,9 @@ public sealed class DispatchService : IDispatchService
         // BR-37: riders are searched only once every shop has accepted its part.
         if (await _context.ShopOrders.AnyAsync(s => s.OrderId == orderId && s.Status == ShopOrderStatus.Pending, cancellationToken))
             return DispatchResult.WaitingForShop;
+        // BR-02a: no rider while the customer's cancel request is open.
+        if (await _context.OrderCancelRequests.AnyAsync(r => r.OrderId == orderId && r.Status == CancelRequestStatus.Pending, cancellationToken))
+            return DispatchResult.WaitingForCancelAnswer;
 
         if (await _context.DeliveryOffers.AnyAsync(o => o.OrderId == orderId && o.Status == DeliveryOfferStatus.Pending, cancellationToken))
             return DispatchResult.AlreadyPending;
@@ -216,6 +219,7 @@ public sealed class DispatchService : IDispatchService
         var orderIds = await _context.Orders.AsNoTracking()
             .Where(o => o.Status == OrderStatus.Placed
                         && !_context.ShopOrders.Any(s => s.OrderId == o.Id && s.Status == ShopOrderStatus.Pending)
+                        && !_context.OrderCancelRequests.Any(r => r.OrderId == o.Id && r.Status == CancelRequestStatus.Pending)
                         && (o.LastDispatchAt == null || o.LastDispatchAt < retryBefore)
                         && !_context.DeliveryOffers.Any(d => d.OrderId == o.Id && d.Status == DeliveryOfferStatus.Pending))
             .OrderBy(o => o.PlacedAt).ThenBy(o => o.Id)

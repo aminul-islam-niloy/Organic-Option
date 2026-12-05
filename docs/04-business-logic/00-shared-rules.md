@@ -23,8 +23,29 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
 → Released (handed to rider) → Delivered`; `Cancelled` with the order.
 
 - **BR-01** Every status change writes an `OrderStatusHistories` row and a notification to the affected parties.
-- **BR-02** A customer may cancel while the order is `PendingPayment`, `Placed` or `RiderAssigned` and no
-  ShopOrder is `Released`. A paid card order becomes `PaymentStatus = RefundPending` (admin refunds).
+- **BR-02** A customer cancels at once while the order is `PendingPayment`, or `Placed` and no shop has accepted
+  it yet (BR-37). A paid card order becomes `PaymentStatus = RefundPending` (admin refunds).
+- **BR-02a** Once a shop accepted, and only **until a rider accepts** (order `Placed`), the customer can only
+  **request** cancellation with a reason (`CustomerOrder/RequestCancel`; one open request per order). The shops of the
+  order and the admins are notified (`cancel_requested`). While the request is open no rider is searched: a pending
+  offer is withdrawn, dispatch / worker retries / admin manual assignment skip the order, a rider cannot accept it. A
+  shop of the order (`FarmerOrder/AnswerCancel`) or an admin (`AdminOrder/AnswerCancel`) approves — the whole order is
+  cancelled as in BR-03 — or declines with a note the customer sees (`cancel_request_declined`). Nobody answered
+  within `Shop.AcceptTimeoutMinutes` → declined automatically (worker `sales.cancel_request_expiry`,
+  `cancel_request_expired`) and the rider search goes on. After a decline the customer may ask again.
+  **Once a rider accepted (`RiderAssigned`, `OnDelivery`) the customer cannot cancel or request it at all** — only the
+  rider can (BR-45); problems after delivery are complaints / returns (BR-44).
+- **BR-44 (owner 2026-12-06; defaults until the owner changes them)** Complaints and returns, one per shop part of a
+  delivered order, within `Complaint.WindowHours` (24) of delivery (`CustomerComplaint/Create`, items + quantities,
+  reason, note, then 1–5 photos). Perishable goods ("kacha mal": categories with `IsReturnable = false`, the default)
+  are **complaint-only** — no goods come back. A **return** is possible only when every item's category is returnable.
+  The shop accepts or disputes (note required) — `FarmerComplaint/Answer`; an admin decides (`AdminComplaint/Decide`):
+  reject with a note, or approve with who is at fault (platform / shop / rider / customer), the refund (≤ the items'
+  value) and an action on the shop (none / warning / fine). The fine is taken from the farmer wallet at once; this many
+  fines (`Complaint.FinesBeforeSuspension`, 3) within `Complaint.FineWindowDays` (90) suspend the shop. A complaint is
+  refunded at once; a return waits until the shop (or an admin) confirms the goods are back. Refund → customer wallet;
+  it is paid by whoever is at fault (farmer / rider wallet, else the platform). Return delivery charge: paid by the
+  farmer when the shop is at fault, otherwise kept from the customer's refund. Rider pickup of returns: later (part I).
 - **BR-03** Cancelling restores stock (`StockMovement SaleCancelled`) and cancels pending offers and the delivery.
 
 ## 2. Checkout and pricing
@@ -81,23 +102,49 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
   rider→shop and shop→customer, ETA `= distance / AverageSpeedKmh × 60 + HandlingMinutes`, estimated earning
   `= DeliveryCharge × RiderSharePercent / 100`, item summary, COD amount to collect.
 - **BR-34** Accept: offer must be `Pending` and not expired, order still `Placed`, rider still eligible. Creates
-  `Delivery(Assigned)`, order `RiderAssigned`, ShopOrders `Preparing`; notifies farmers and customer. A unique
+  `Delivery(Assigned)`, order `RiderAssigned` (ShopOrders are already `Preparing`/`ReadyForPickup` — BR-37); notifies farmers and customer. A unique
   index on `Deliveries.OrderId` guarantees one rider per order.
 - **BR-35** Decline or expiry (worker every 10 s): offer `Declined/Expired`, next rider is tried immediately.
 - **BR-36** No eligible rider: retry every 60 s; after `Dispatch.MaxAttempts` offers or 30 minutes the admins
   get an alert; admin can assign a rider manually or cancel.
+- **BR-37** Shop acceptance (standard flow, 2026-12-06): a new order (after payment for card orders) waits for
+  every shop in it — ShopOrder `Pending` ("waiting for the shop"), the farmer gets "new order". Accept →
+  `Preparing`, `AcceptedAt` set, customer notified "shop confirmed"; the rider search (BR-30…) starts only when
+  **no** ShopOrder of the order is `Pending` (also for admin manual assignment). Reject (reason required) or no
+  answer within `Shop.AcceptTimeoutMinutes` (default 10, clock from the order's latest move to `Placed`; worker
+  job `sales.shop_accept_expiry` every 30 s) cancels the **whole** order through `CancelAsync` (stock back, a
+  paid order becomes `refund_pending`); customer gets "not confirmed" with the shop and reason, the other shops
+  "cancelled". Mark ready and release need an accepted ShopOrder; a re-dispatch puts released ShopOrders back to
+  `Preparing`, never to `Pending`.
+- **BR-38** Bag fit: the order's load decides the rider bag. Load (kg) = kg and litre as they are, grams / 1000,
+  pieces × `Dispatch.LoadKgPerPiece` (0.5), dozens × `Dispatch.LoadKgPerDozen` (0.75). Up to
+  `Dispatch.BagMediumMaxKg` (8) a medium bag, up to `Dispatch.BagLargeMaxKg` (20) a large bag, above that — or any
+  livestock item (category delivery class) — a container. A rider is eligible only when the bag of the shift fits
+  (container ⊇ large ⊇ medium); among eligible riders the nearest gets the offer (BR-32).
 
 ## 5. Delivery
 
-- **BR-40** Farmer releases a ShopOrder only when a rider is assigned; release sets `ReleasedAt`; when every
+- **BR-40** Farmer releases a ShopOrder only when it was accepted (BR-37) and a rider is assigned; release sets `ReleasedAt`; when every
   ShopOrder of the order is released → order `OnDelivery`, delivery `PickedUp`, customer notified "on the way".
 - **BR-41** Rider confirms delivery (with the customer's OTP when `Delivery.RequireOtp = true`): delivery
   `Delivered`, order `Delivered`, ShopOrders `Delivered`, COD payment recorded, wallet postings (BR-50), rider
   free for new offers, customer invited to review each shop.
 - **BR-42** Rider reports failure with a reason → order `DeliveryFailed`; admin decides (re-dispatch, return to
   shop, cancel + restock). No wallet postings happen for failed deliveries.
+- **BR-45** Rider cancel (owner 2026-12-06). After accepting, the rider can give the delivery up only for a reason
+  (`RiderDelivery/Cancel`, `RiderCancelReason` + optional note, stored on `Deliveries.CancelReason`):
+  - `accident` — any time. The rider's shift ends (no new offers). Nothing handed over yet → the delivery row is
+    removed, the order goes back to `Placed` and the next rider is searched at once (customer, shops and admins get
+    `order_rider_changed`). Goods already on board → as below.
+  - `wrong_product` — wrong or bad product from the shop, only before the pickup is complete (delivery `Assigned`).
+    Shop at fault.
+  - `items_lost` — goods lost after they were handed over. Rider at fault.
+  Every case except the accident before pickup makes the delivery `Failed` and the order `DeliveryFailed` (BR-42):
+  customer, shops and admins are told the reason and an admin decides (re-dispatch, cancel + refund). The reason tells
+  who is at fault for the fines / deductions of BR-44 (applied by the admin, part J). No wallet postings happen here.
 - **BR-43** While on shift the rider app sends its location every 15–30 s (`POST /api/RiderShift/Location`);
-  the customer sees rider position while the order is `OnDelivery`.
+  the customer sees the rider position (live `RiderLocation`) from rider assigned — on the way to the shop — until
+  delivered, with an ETA (to the shop + to the customer while collecting; straight to the customer once on delivery).
 
 ## 6. Money (wallet ledger)
 

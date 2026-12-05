@@ -8,6 +8,7 @@ using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Base;
 using OrganicOption.Shared.Models;
 using OrganicOption.Shared.Security;
+using OrganicOption.Application.ApplicationLogic.ComplaintLogic;
 
 namespace OrganicOption.WebApi.Controllers.Farmer;
 
@@ -166,4 +167,23 @@ public class FarmerWalletController : BaseController
     [HttpPost("{withdrawalId:guid}")]
     public async Task<ActionResult<bool>> CancelWithdrawal(Guid withdrawalId, CancellationToken ct) =>
         Ok(await Mediator.Send(new CancelMyWithdrawalCommand { WithdrawalId = withdrawalId }, ct));
+}
+
+/// <summary>BR-44: complaints and returns about the shop's orders.</summary>
+[AuthorizeFarmer]
+public class FarmerComplaintController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<ComplaintListItemModel>>> GetAll(GetShopComplaintsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<ComplaintDetailModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetShopComplaintQuery { Id = id }, ct));
+
+    /// <summary>Accept the complaint or dispute it with a note; an admin decides.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> Answer(AnswerComplaintCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>The returned goods arrived: the customer's refund is paid.</summary>
+    [HttpPost("{id:guid}")]
+    public async Task<ActionResult<bool>> ConfirmReturn(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new ConfirmReturnReceivedCommand { ComplaintId = id }, ct));
 }

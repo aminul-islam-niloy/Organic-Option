@@ -9,6 +9,7 @@ using OrganicOption.Application.ApplicationLogic.ShopLogic;
 using OrganicOption.Shared.Base;
 using OrganicOption.Shared.Models;
 using OrganicOption.Shared.Security;
+using OrganicOption.Application.ApplicationLogic.ComplaintLogic;
 
 namespace OrganicOption.WebApi.Controllers.Customer;
 
@@ -104,4 +105,25 @@ public class CustomerFavoriteController : BaseController
 
     [HttpGet]
     public async Task<ActionResult<FavoriteIdsModel>> Ids(CancellationToken ct) => Ok(await Mediator.Send(new GetMyFavoriteIdsQuery(), ct));
+}
+
+/// <summary>BR-44: report a problem with a delivered order (complaint, or return for returnable goods).</summary>
+[AuthorizeCustomer]
+public class CustomerComplaintController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<Guid>> Create(CreateComplaintCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost("{complaintId:guid}"), RequestSizeLimit(11 * 1024 * 1024)]
+    public async Task<ActionResult<string>> AddPhoto(Guid complaintId, IFormFile file, CancellationToken ct)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new AddComplaintPhotoCommand { ComplaintId = complaintId, Content = stream, FileName = file.FileName, ContentType = file.ContentType }, ct));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<ComplaintListItemModel>>> GetAll(GetMyComplaintsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<ComplaintDetailModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetMyComplaintQuery { Id = id }, ct));
 }

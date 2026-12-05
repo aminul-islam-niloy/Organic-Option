@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
+using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Entities;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Exceptions;
@@ -11,8 +12,9 @@ using OrganicOption.Shared.Mediator;
 namespace OrganicOption.Application.ApplicationLogic.OrderLogic;
 
 /// <summary>
-/// BR-02a: after a shop accepted (and before anything is handed to the rider) the customer can only ask to cancel.
-/// The shops of the order and the admins are told; one open request per order.
+/// BR-02a: after a shop accepted, and until a rider accepts, the customer can only ask to cancel. The shops of the
+/// order and the admins are told; one open request per order. While it is open no rider is searched.
+/// Once a rider accepted, the customer cannot cancel any more (only the rider can, BR-45).
 /// </summary>
 public class RequestCancelMyOrderCommand : IRequest<bool>
 {
@@ -23,11 +25,13 @@ public class RequestCancelMyOrderCommand : IRequest<bool>
     {
         private readonly ICoreService _service;
         private readonly INotificationService _notifications;
+        private readonly IOrderWorkflow _workflow;
 
-        public Handler(ICoreService service, INotificationService notifications)
+        public Handler(ICoreService service, INotificationService notifications, IOrderWorkflow workflow)
         {
             _service = service;
             _notifications = notifications;
+            _workflow = workflow;
         }
 
         public async Task<bool> Handle(RequestCancelMyOrderCommand request, CancellationToken cancellationToken)
@@ -62,6 +66,8 @@ public class RequestCancelMyOrderCommand : IRequest<bool>
                 // The partial unique index allows one pending request per order.
                 throw new ConflictException("A cancel request for this order is already waiting for an answer.");
             }
+            // No rider is searched while the request is open: take back an offer a rider has on screen.
+            await _workflow.WithdrawPendingOffersAsync(order.Id, cancellationToken);
             await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
         }
@@ -130,10 +136,8 @@ public class AnswerCancelRequestCommand : IRequest<bool>
             cancelRequest.AnswerNote = string.IsNullOrEmpty(note) ? null : note;
             if (request.Approve)
             {
-                if (order.Status is not (OrderStatus.Placed or OrderStatus.RiderAssigned))
-                    throw new BadRequestException("The order is already on its way and can no longer be cancelled.");
-                if (await _service.Context.ShopOrders.AnyAsync(s => s.OrderId == orderId && s.Status == ShopOrderStatus.Released, cancellationToken))
-                    throw new BadRequestException("Items were already handed to the rider: the order can no longer be cancelled.");
+                if (order.Status != OrderStatus.Placed)
+                    throw new BadRequestException("A rider already took this order: it can no longer be cancelled.");
                 cancelRequest.Status = CancelRequestStatus.Approved;
                 await _workflow.CancelAsync(order, $"Cancel request approved: {cancelRequest.Reason}", _service.CurrentUser.UserId, cancellationToken);
                 await OrderNotifications.QueueCancelledAsync(_service.Context, _notifications, order, cancellationToken);
@@ -166,5 +170,53 @@ public class AnswerCancelRequestCommandValidator : AbstractValidator<AnswerCance
         RuleFor(x => x).Must(x => x.ShopOrderId.HasValue || x.OrderId.HasValue).WithMessage("The order is missing.");
         RuleFor(x => x.Note).NotEmpty().When(x => !x.Approve).WithMessage("Tell the customer why the order goes ahead.");
         RuleFor(x => x.Note).MaximumLength(500);
+    }
+}
+
+/// <summary>
+/// Worker job: a cancel request nobody answered within <c>Shop.AcceptTimeoutMinutes</c> is declined, the customer is
+/// told and the rider search goes on (BR-02a). Returns the number expired.
+/// </summary>
+public class ExpireCancelRequestsCommand : IRequest<int>
+{
+    public class Handler : IRequestHandler<ExpireCancelRequestsCommand, int>
+    {
+        private readonly ICoreService _service;
+        private readonly IPlatformSettings _settings;
+        private readonly INotificationService _notifications;
+
+        public Handler(ICoreService service, IPlatformSettings settings, INotificationService notifications)
+        {
+            _service = service;
+            _settings = settings;
+            _notifications = notifications;
+        }
+
+        public async Task<int> Handle(ExpireCancelRequestsCommand request, CancellationToken cancellationToken)
+        {
+            var timeout = (await _settings.GetAsync(cancellationToken)).ShopAcceptTimeoutMinutes;
+            var now = DateTimeOffset.UtcNow;
+            var before = now.AddMinutes(-timeout);
+            var late = await _service.Context.OrderCancelRequests.Include(r => r.Order)
+                .Where(r => r.Status == CancelRequestStatus.Pending && r.RequestedAt < before)
+                .OrderBy(r => r.RequestedAt).ThenBy(r => r.Id)
+                .Take(100)
+                .ToListAsync(cancellationToken);
+            foreach (var r in late)
+            {
+                r.Status = CancelRequestStatus.Declined;
+                r.AnsweredBy = "system";
+                r.AnsweredAt = now;
+                r.AnswerNote = "No answer in time";
+                await _notifications.QueueAsync(new NotificationRequest(r.Order!.CustomerId, NotificationType.CancelRequestExpired,
+                    new object?[] { r.Order.OrderNo }, $"/orders/{r.OrderId}", nameof(Order), r.OrderId), cancellationToken);
+            }
+            if (late.Count > 0)
+            {
+                await _service.Context.SaveChangesAsync(cancellationToken);
+                await _notifications.DispatchPendingAsync(cancellationToken);
+            }
+            return late.Count;
+        }
     }
 }

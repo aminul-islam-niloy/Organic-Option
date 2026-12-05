@@ -1,6 +1,6 @@
 <#
   Starts the whole local Organic Option stack with one command:
-    PostgreSQL check -> Docker Desktop -> Keycloak + SeaweedFS (docker compose) -> Web API + worker -> 4 Angular apps.
+    PostgreSQL check -> Docker Desktop -> Keycloak + SeaweedFS + Mailpit (docker compose) -> Web API + worker -> 4 Angular apps.
 
   powershell -ExecutionPolicy Bypass -File "D:\Web Application\Organic-Option\scripts\start-all.ps1"
      -SkipFrontend   only infrastructure + API + worker
@@ -19,6 +19,7 @@ $backend   = Join-Path $root 'backend'
 $frontend  = Join-Path $webRoot 'organic-option-web-apps'
 $keycloak  = Join-Path $webRoot 'keycloak'
 $storage   = Join-Path $root 'infra\object-storage'
+$mail      = Join-Path $root 'infra\mail'
 $logs      = Join-Path $root 'logs'
 New-Item -ItemType Directory -Force $logs | Out-Null
 
@@ -63,13 +64,18 @@ if (-not $SkipBackend) {
   } else { Write-Host "   running: $($pg.Name)" }
 
   Write-Step 'Docker Desktop'
-  docker info *> $null
-  if ($LASTEXITCODE -ne 0) {
+  # PowerShell 5.1 turns a native command's redirected stderr into a terminating error under 'Stop',
+  # so the probe runs with 'SilentlyContinue' and only the exit code counts.
+  function Test-Docker {
+    $previous = $ErrorActionPreference; $ErrorActionPreference = 'SilentlyContinue'
+    try { docker info *> $null; return ($LASTEXITCODE -eq 0) } catch { return $false } finally { $ErrorActionPreference = $previous }
+  }
+  if (-not (Test-Docker)) {
     $dockerExe = @("$env:LOCALAPPDATA\Programs\DockerDesktop\Docker Desktop.exe", "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe") |
       Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $dockerExe) { throw 'Docker Desktop is not running and was not found.' }
     Start-Process $dockerExe | Out-Null
-    $null = Wait-Until { docker info *> $null; $LASTEXITCODE -eq 0 } 'Docker engine' 240
+    $null = Wait-Until { Test-Docker } 'Docker engine' 240
   } else { Write-Host '   running' }
 
   Write-Step 'Keycloak (http://localhost:8180)'
@@ -77,10 +83,17 @@ if (-not $SkipBackend) {
     Push-Location $keycloak; python realm/render_realm.py organic-option .env; Pop-Location
   }
   Push-Location $keycloak; docker compose up -d; Pop-Location
-  $null = Wait-Until { try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 'http://localhost:8180/realms/organic-option').StatusCode -eq 200 } catch { $false } } 'Keycloak realm organic-option' 240
+  $keycloakUp = Wait-Until { try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 'http://localhost:8180/realms/organic-option').StatusCode -eq 200 } catch { $false } } 'Keycloak realm organic-option' 240
+  if (-not $keycloakUp -and -not (docker port organic-keycloak)) {
+    Write-Warning ("Docker published no port for organic-keycloak. A host port is probably inside a range Windows reserved at boot " +
+      "(netsh interface ipv4 show excludedportrange protocol=tcp). Change the port in the compose file, or run 'net stop winnat; net start winnat' as administrator.")
+  }
 
   Write-Step 'Object storage SeaweedFS (http://localhost:8333)'
   Push-Location $storage; docker compose up -d; Pop-Location
+
+  Write-Step 'E-mail catcher Mailpit (SMTP localhost:1025, inbox http://localhost:8025)'
+  Push-Location $mail; docker compose up -d; Pop-Location
 
   Write-Step 'Web API (https://localhost:5002/api) + worker'
   $apiUp = Test-Port 5002
@@ -116,5 +129,6 @@ Write-Host @"
    Rider     http://localhost:4203      Admin   http://localhost:4204
    API       https://localhost:5002/api (Swagger)
    Keycloak  http://localhost:8180/admin    S3  http://localhost:8333
+   Mail inbox (Mailpit)  http://localhost:8025
    Logins    $webRoot\LOCAL_LOGINS.md
 "@

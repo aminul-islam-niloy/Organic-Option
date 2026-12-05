@@ -16,7 +16,8 @@ services:
       -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     ports:
       - "8333:8333"   # S3 API
-      - "9333:9333"   # master UI (cluster status)
+      # The master UI (9333) is not published: Windows reserves random port ranges at boot, and one reserved host
+      # port makes Docker drop every port of the container (8333 included). Add "9333:9333" back only to debug.
     volumes:
       - organic-seaweedfs-data:/data
       - ./s3.json:/etc/seaweedfs/s3.json:ro

@@ -40,6 +40,8 @@ dotnet run --project src/Api/OrganicOption.WebApi      # Swagger UI: https://loc
 dotnet run --project src/Worker/OrganicOption.Worker
 # Keycloak (separate repo): cd "D:/Web Application/keycloak" && python realm/render_realm.py organic-option .env && docker compose up -d
 # Object storage (S3-compatible, SeaweedFS): cd infra/object-storage && docker compose up -d   # :8333
+# Mail catcher (Mailpit, all local e-mails): cd infra/mail && docker compose up -d   # SMTP :1025, inbox http://localhost:8025
+# Stripe test keys: dotnet user-secrets (WebApi); card payments complete via CustomerPayment/Confirm without the Stripe CLI
 # Local login accounts (customer@/farmer@/rider@organicoption.local, list in D:/Web Application/LOCAL_LOGINS.md): python tests/e2e/seed_dev_users.py "D:/Web Application/keycloak/.env"
 # Demo shops around Dhaka (0.3–41 km, for /shops, distance filter, map): python tests/e2e/seed_demo_shops.py "D:/Web Application/keycloak/.env"
 # E2E (API + worker running): python tests/e2e/e2e_flow.py "D:/Web Application/keycloak/.env"; same for tests/e2e/e2e_scenarios.py

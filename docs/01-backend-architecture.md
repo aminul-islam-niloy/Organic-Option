@@ -147,7 +147,7 @@ public class FarmerProductController : BaseController   // route: api/FarmerProd
 | Audit | `CoreDbContext.SaveChangesAsync` fills `CreatedBy/CreatedDateTime/LastModifiedBy/LastModifiedDateTime` |
 | Logging | Serilog (console + rolling file; Seq optional) with request logging |
 | API docs | NSwag OpenAPI at `/swagger/v1/swagger.json`, UI at `/api`; `nswag.json` generates the Angular client into the sibling frontend repository `organic-option-web-apps/projects/api-services/organic-api-service.ts` |
-| Real-time | SignalR hub `/hubs/notify` (token from `access_token` query string); user groups by `sub` |
+| Real-time | SignalR hub `/hubs/notify` (token from `access_token` query string); user groups by `sub`. The worker publishes through PostgreSQL `NOTIFY organic_realtime`; every API instance listens and forwards to its clients (ADR-17). `Realtime:Relay` = `Postgres` (default) / `None` |
 | Rate limiting | Global 300/min per user/IP; `PolicyAuth` 30/min/IP on login/register; `PolicyAuthCode` 10/10 min on email-sending endpoints |
 | Health | `/health/live`, `/health/ready` (database check) |
 | CORS | Allowed origins from config: the four app origins plus Capacitor (`capacitor://localhost`, `https://localhost`) |
@@ -171,7 +171,7 @@ public class FarmerProductController : BaseController   // route: api/FarmerProd
 | `CartLogic` | customer | server-side cart |
 | `CheckoutLogic` | customer | delivery-charge quote, place order (stock reservation), cancel |
 | `OrderLogic` | customer, farmer, admin | order queries, farmer shop-order preparation and release, admin order ops |
-| `PaymentLogic` | customer, admin | payment session (Stripe), webhook confirmation, COD record, refunds (later) |
+| `PaymentLogic` | customer, admin | payment session (Stripe), webhook confirmation, `CustomerPayment/Confirm` (server-to-server session lookup when the customer returns — same idempotent `PaymentCompletion` as the webhook, so BR-21 holds), COD record, refunds (later) |
 | `DispatchLogic` | worker, rider | rider matching, offers, accept/decline, expiry |
 | `RiderLogic` | rider, admin | rider onboarding, shifts, live location, admin verification |
 | `DeliveryLogic` | rider, customer | active delivery, pickup, confirm delivery (OTP), history, tracking |
@@ -282,4 +282,5 @@ dotnet run --project src/Worker/OrganicOption.Worker
 | ADR-13 | GUID primary keys (`gen_random_uuid()`), `UserProfile.Id` = Keycloak `sub` | Same as reference (`SystemUser.Id` = Keycloak user id) |
 | ADR-14 | **Modular monolith now; microservices + gRPC only as a v2 option** | See §7 |
 | ADR-15 | Worker = separate project with the CodePack `ScheduledJob` pattern (`PeriodicTimer` + `pg_try_advisory_lock` + scope per run); job logic lives in Application commands | Safe with several replicas; API pods stay stateless |
-| ADR-16 | Integrations: S3 with the reference `AwsSettings` shape (key prefix per project/environment so a bucket can be shared), Mailtrap sandbox SMTP in dev, Stripe **test mode** (cards), **SSLCommerz sandbox** (bKash/Nagad/Rocket), FCM HTTP v1 push (CodePack sender), Keycloak (official image, no theme) with the realm generated in the separate Keycloak repo (`D:Web Applicationkeycloak`); BDT only | Same infrastructure as the sister projects; nothing paid or real in development |
+| ADR-16 | Integrations: S3 with the reference `AwsSettings` shape (key prefix per project/environment so a bucket can be shared), Mailpit local SMTP catcher in dev (MailKit; SendGrid later), Stripe **test mode** (cards), **SSLCommerz sandbox** (bKash/Nagad/Rocket), FCM HTTP v1 push (CodePack sender), Keycloak (official image, no theme) with the realm generated in the separate Keycloak repo (`D:Web Applicationkeycloak`); BDT only | Same infrastructure as the sister projects; nothing paid or real in development |
+| ADR-17 | **Realtime relay over PostgreSQL `LISTEN/NOTIFY`** (BE-100) instead of a Redis SignalR backplane: the worker's `PostgresRealtimePublisher` runs `pg_notify('organic_realtime', {userIds, event, payload})`; `PostgresRealtimeRelay` (hosted service in each API instance) listens on one dedicated connection (keep-alive, reconnect with back-off) and sends to the hub groups. `OrderStatusChanged` is published centrally after save by `OrderStatusRealtimeInterceptor` | No new server: PostgreSQL is already required and already holds the advisory locks. Works for several API instances too (each one forwards to its own clients). Limits accepted: payload ≤ 8000 bytes (events carry ids, clients refetch), events during a relay reconnect are lost (clients refetch on reconnect + polling fallback). Redis stays the option for many API instances with heavy realtime traffic (BE-103) |

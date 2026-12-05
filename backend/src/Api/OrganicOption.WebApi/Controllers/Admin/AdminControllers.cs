@@ -10,6 +10,7 @@ using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Base;
 using OrganicOption.Shared.Models;
 using OrganicOption.Shared.Security;
+using OrganicOption.Application.ApplicationLogic.ComplaintLogic;
 
 namespace OrganicOption.WebApi.Controllers.Admin;
 
@@ -212,4 +213,23 @@ public class AdminSettingsController : BaseController
 
     [HttpPost]
     public async Task<ActionResult<Guid>> UpsertDeliveryChargeRule(UpsertDeliveryChargeRuleCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+/// <summary>BR-44: decide complaints and returns (refund, fault, action on the shop).</summary>
+[AuthorizeAdmin]
+public class AdminComplaintController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<ComplaintListItemModel>>> GetAll(GetComplaintsForAdminQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<ComplaintDetailModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetComplaintForAdminQuery { Id = id }, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> Decide(DecideComplaintCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>The returned goods reached the shop (when the farmer cannot confirm it): the refund is paid.</summary>
+    [HttpPost("{id:guid}")]
+    public async Task<ActionResult<bool>> ConfirmReturn(Guid id, CancellationToken ct) =>
+        Ok(await Mediator.Send(new ConfirmReturnReceivedCommand { ComplaintId = id, AsAdmin = true }, ct));
 }

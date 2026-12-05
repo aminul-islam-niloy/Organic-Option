@@ -20,6 +20,7 @@ public class OrderListItemModel
 
 public class OrderItemModel
 {
+    public Guid Id { get; set; }
     public Guid ProductId { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public string? ProductImageUrl { get; set; }
@@ -29,6 +30,8 @@ public class OrderItemModel
     public decimal Quantity { get; set; }
     public decimal LineTotal { get; set; }
     public bool RequiresPreservation { get; set; }
+    /// <summary>BR-44: the category allows sending the goods back (perishables do not).</summary>
+    public bool IsReturnable { get; set; }
 }
 
 public class ShopOrderModel
@@ -98,6 +101,10 @@ public class OrderDetailModel
     /// <summary>The latest cancel request, if any.</summary>
     public CancelRequestModel? CancelRequest { get; set; }
     public bool CanReview { get; set; }
+    /// <summary>BR-44: a problem can be reported until then (delivered orders only).</summary>
+    public DateTimeOffset? ComplaintUntil { get; set; }
+    public bool CanComplain { get; set; }
+    public IReadOnlyList<ComplaintLogic.OrderComplaintSummaryModel> Complaints { get; set; } = Array.Empty<ComplaintLogic.OrderComplaintSummaryModel>();
     public IReadOnlyList<ShopOrderModel> ShopOrders { get; set; } = Array.Empty<ShopOrderModel>();
     public OrderRiderModel? Rider { get; set; }
     public IReadOnlyList<OrderStatusHistoryModel> History { get; set; } = Array.Empty<OrderStatusHistoryModel>();

@@ -34,6 +34,9 @@ public class CoreDbContext : DbContext, ICoreDbContext
     public DbSet<FavoriteShop> FavoriteShops => Set<FavoriteShop>();
     public DbSet<FavoriteProduct> FavoriteProducts => Set<FavoriteProduct>();
     public DbSet<OrderCancelRequest> OrderCancelRequests => Set<OrderCancelRequest>();
+    public DbSet<OrderComplaint> OrderComplaints => Set<OrderComplaint>();
+    public DbSet<OrderComplaintItem> OrderComplaintItems => Set<OrderComplaintItem>();
+    public DbSet<OrderComplaintPhoto> OrderComplaintPhotos => Set<OrderComplaintPhoto>();
 
     // catalog
     public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();

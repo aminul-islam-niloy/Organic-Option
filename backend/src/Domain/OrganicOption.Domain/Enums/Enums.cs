@@ -124,6 +124,69 @@ public enum OrderStatus
     [EnumLabel("Delivery failed", "ডেলিভারি ব্যর্থ")] DeliveryFailed = 7
 }
 
+/// <summary>BR-44: perishables can only be complained about (refund, no goods back); returnable goods can come back.</summary>
+[OptionSet]
+public enum ComplaintKind
+{
+    [EnumLabel("Complaint", "অভিযোগ")] Complaint = 1,
+    [EnumLabel("Return", "ফেরত")] Return = 2
+}
+
+[OptionSet]
+public enum ComplaintReason
+{
+    [EnumLabel("Damaged", "ক্ষতিগ্রস্ত")] Damaged = 1,
+    [EnumLabel("Rotten / not fresh", "পচা / তাজা নয়")] NotFresh = 2,
+    [EnumLabel("Wrong item", "ভুল পণ্য")] WrongItem = 3,
+    [EnumLabel("Missing item", "পণ্য পাওয়া যায়নি")] MissingItem = 4,
+    [EnumLabel("Short weight", "ওজনে কম")] ShortWeight = 5,
+    [EnumLabel("Other", "অন্যান্য")] Other = 6
+}
+
+[OptionSet]
+public enum ComplaintStatus
+{
+    [EnumLabel("Waiting for the shop", "দোকানের উত্তরের অপেক্ষায়")] Open = 1,
+    [EnumLabel("Shop answered", "দোকান উত্তর দিয়েছে")] ShopAnswered = 2,
+    [EnumLabel("Waiting for the goods", "পণ্য ফেরতের অপেক্ষায়")] AwaitingReturn = 3,
+    [EnumLabel("Resolved", "সমাধান হয়েছে")] Resolved = 4,
+    [EnumLabel("Rejected", "প্রত্যাখ্যাত")] Rejected = 5
+}
+
+[OptionSet]
+public enum ShopComplaintAnswer
+{
+    [EnumLabel("Accepted", "মেনে নিয়েছে")] Accepted = 1,
+    [EnumLabel("Disputed", "আপত্তি জানিয়েছে")] Disputed = 2
+}
+
+/// <summary>Who caused the problem — pays the refund (and the return charge).</summary>
+[OptionSet]
+public enum FaultParty
+{
+    [EnumLabel("Nobody / platform", "কেউ নয় / প্ল্যাটফর্ম")] Platform = 1,
+    [EnumLabel("Shop", "দোকান")] Shop = 2,
+    [EnumLabel("Rider", "রাইডার")] Rider = 3,
+    [EnumLabel("Customer", "গ্রাহক")] Customer = 4
+}
+
+[OptionSet]
+public enum ShopAction
+{
+    [EnumLabel("None", "কিছু না")] None = 1,
+    [EnumLabel("Warning", "সতর্কতা")] Warning = 2,
+    [EnumLabel("Fine", "জরিমানা")] Fine = 3
+}
+
+/// <summary>Why a rider gives up an accepted delivery (BR-45).</summary>
+[OptionSet]
+public enum RiderCancelReason
+{
+    [EnumLabel("Accident / cannot ride", "দুর্ঘটনা / চালানো সম্ভব নয়")] Accident = 1,
+    [EnumLabel("Wrong or bad product from the shop", "দোকান থেকে ভুল বা খারাপ পণ্য")] WrongProduct = 2,
+    [EnumLabel("Items lost on the way", "পথে পণ্য হারিয়েছে")] ItemsLost = 3
+}
+
 [OptionSet]
 public enum CancelRequestStatus
 {
@@ -224,7 +287,8 @@ public enum WalletOwnerType
 {
     [EnumLabel("Farmer", "কৃষক")] Farmer = 1,
     [EnumLabel("Rider", "রাইডার")] Rider = 2,
-    [EnumLabel("Platform", "প্ল্যাটফর্ম")] Platform = 3
+    [EnumLabel("Platform", "প্ল্যাটফর্ম")] Platform = 3,
+    [EnumLabel("Customer", "গ্রাহক")] Customer = 4
 }
 
 [OptionSet]
@@ -238,7 +302,9 @@ public enum WalletTransactionType
     [EnumLabel("Cash collected", "নগদ সংগ্রহ")] CashCollected = 6,
     [EnumLabel("Cash deposited", "নগদ জমা")] CashDeposited = 7,
     [EnumLabel("Refund", "ফেরত")] Refund = 8,
-    [EnumLabel("Adjustment", "সমন্বয়")] Adjustment = 9
+    [EnumLabel("Adjustment", "সমন্বয়")] Adjustment = 9,
+    [EnumLabel("Fine", "জরিমানা")] Fine = 10,
+    [EnumLabel("Return delivery charge", "ফেরত ডেলিভারি চার্জ")] ReturnCharge = 11
 }
 
 [OptionSet]
@@ -331,6 +397,15 @@ public enum NotificationType
     OrderNotAccepted = 21,
     CancelRequested = 22,
     CancelRequestDeclined = 23,
+    CancelRequestExpired = 24,
+    OrderRiderChanged = 25,
+    ComplaintCreated = 26,
+    ComplaintAnswered = 27,
+    ComplaintResolved = 28,
+    ComplaintRejected = 29,
+    ReturnApproved = 32,
+    ShopFined = 33,
+    ShopSuspended = 34,
     OfferCreated = 30,
     OfferWithdrawn = 31,
     ProductExpiring = 40,

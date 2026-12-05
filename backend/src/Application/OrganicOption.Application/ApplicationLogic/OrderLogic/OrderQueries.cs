@@ -47,9 +47,10 @@ internal static class OrderReader
                     ReleasedAt = s.ReleasedAt,
                     Items = s.Items.Select(i => new OrderItemModel
                     {
-                        ProductId = i.ProductId, ProductName = i.ProductName, ProductImageUrl = i.ProductImageUrl, Unit = i.Unit,
+                        Id = i.Id, ProductId = i.ProductId, ProductName = i.ProductName, ProductImageUrl = i.ProductImageUrl, Unit = i.Unit,
                         UnitPrice = i.UnitPrice, DiscountPercent = i.DiscountPercent, Quantity = i.Quantity, LineTotal = i.LineTotal,
-                        RequiresPreservation = i.RequiresPreservation
+                        RequiresPreservation = i.RequiresPreservation,
+                        IsReturnable = context.Products.IgnoreQueryFilters().Where(p => p.Id == i.ProductId).Select(p => p.Category!.IsReturnable).FirstOrDefault()
                     }).ToList()
                 }).ToList(),
                 History = o.StatusHistory.OrderBy(h => h.ChangedAt).Select(h => new OrderStatusHistoryModel
@@ -73,6 +74,14 @@ internal static class OrderReader
                 Id = r.Id, Reason = r.Reason, Status = r.Status, RequestedAt = r.RequestedAt, AnsweredAt = r.AnsweredAt, AnswerNote = r.AnswerNote
             })
             .FirstOrDefaultAsync(cancellationToken);
+        order.Complaints = await context.OrderComplaints.AsNoTracking()
+            .Where(c => c.OrderId == order.Id)
+            .OrderByDescending(c => c.CreatedDateTime)
+            .Select(c => new ComplaintLogic.OrderComplaintSummaryModel
+            {
+                Id = c.Id, ShopOrderId = c.ShopOrderId, Kind = c.Kind, Status = c.Status, RefundAmount = c.RefundAmount
+            })
+            .ToListAsync(cancellationToken);
         order.CanCancel = OrderRules.CanCustomerCancel(order.Status, anyAccepted);
         order.CanRequestCancel = !order.CanCancel && order.CancelRequest?.Status != CancelRequestStatus.Pending
                                  && OrderRules.CanRequestCancel(order.Status, anyAccepted, anyReleased);
@@ -104,9 +113,9 @@ public static class OrderRules
     public static bool CanCustomerCancel(OrderStatus status, bool anyAccepted) =>
         status == OrderStatus.PendingPayment || (status == OrderStatus.Placed && !anyAccepted);
 
-    /// <summary>BR-02a: once a shop accepted — and until anything is handed to the rider — only as a request.</summary>
+    /// <summary>BR-02a: once a shop accepted — and only until a rider accepts — as a request the shop / admin answers.</summary>
     public static bool CanRequestCancel(OrderStatus status, bool anyAccepted, bool anyReleased) =>
-        !anyReleased && ((status == OrderStatus.Placed && anyAccepted) || status == OrderStatus.RiderAssigned);
+        !anyReleased && status == OrderStatus.Placed && anyAccepted;
 
     /// <summary>A shop order counts as accepted once it left "waiting for the shop" (and was not cancelled).</summary>
     public static bool IsAccepted(ShopOrderStatus status) => status is not (ShopOrderStatus.Pending or ShopOrderStatus.Cancelled);
@@ -147,7 +156,13 @@ public class GetMyOrderQuery : IRequest<OrderDetailModel>
     public class Handler : IRequestHandler<GetMyOrderQuery, OrderDetailModel>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IPlatformSettings _settings;
+
+        public Handler(ICoreService service, IPlatformSettings settings)
+        {
+            _service = service;
+            _settings = settings;
+        }
 
         public async Task<OrderDetailModel> Handle(GetMyOrderQuery request, CancellationToken cancellationToken)
         {
@@ -161,6 +176,14 @@ public class GetMyOrderQuery : IRequest<OrderDetailModel>
                 var reviewed = await _service.Context.ShopReviews.AsNoTracking()
                     .Where(r => r.OrderId == order.Id && r.CustomerId == userId).Select(r => r.ShopId).ToListAsync(cancellationToken);
                 order.CanReview = order.ShopOrders.Any(s => !reviewed.Contains(s.ShopId));
+                if (order.DeliveredAt is { } delivered)
+                {
+                    // BR-44: report a problem within the window, while some shop part has no open complaint.
+                    order.ComplaintUntil = delivered.AddHours((await _settings.GetAsync(cancellationToken)).ComplaintWindowHours);
+                    var open = order.Complaints.Where(c => c.Status is ComplaintStatus.Open or ComplaintStatus.ShopAnswered or ComplaintStatus.AwaitingReturn)
+                        .Select(c => c.ShopOrderId).ToHashSet();
+                    order.CanComplain = order.ComplaintUntil > DateTimeOffset.UtcNow && order.ShopOrders.Any(s => !open.Contains(s.Id));
+                }
             }
             return order;
         }

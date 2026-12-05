@@ -35,6 +35,7 @@ public static class DependencyInjection
         services.AddScoped<IPlatformSettings, PlatformSettingsService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IWalletLedger, WalletLedger>();
+        services.AddScoped<ApplicationLogic.ComplaintLogic.IComplaintSettlement, ApplicationLogic.ComplaintLogic.ComplaintSettlement>();
         services.AddScoped<IOrderWorkflow, OrderWorkflow>();
         services.AddScoped<IDeliveryChargeService, DeliveryChargeService>();
         services.AddScoped<IDispatchService, DispatchService>();

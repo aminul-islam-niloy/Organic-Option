@@ -457,6 +457,43 @@
         ]
       }
     },
+    "/api/RiderDelivery/Cancel": {
+      "post": {
+        "tags": [
+          "RiderDelivery"
+        ],
+        "operationId": "RiderDelivery_Cancel",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelMyDeliveryCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/RiderDelivery/History": {
       "post": {
         "tags": [
@@ -2346,6 +2383,154 @@
         ]
       }
     },
+    "/api/FarmerComplaint/GetAll": {
+      "post": {
+        "tags": [
+          "FarmerComplaint"
+        ],
+        "operationId": "FarmerComplaint_GetAll",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetShopComplaintsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfComplaintListItemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerComplaint/Get/{id}": {
+      "get": {
+        "tags": [
+          "FarmerComplaint"
+        ],
+        "operationId": "FarmerComplaint_Get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplaintDetailModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerComplaint/Answer": {
+      "post": {
+        "tags": [
+          "FarmerComplaint"
+        ],
+        "operationId": "FarmerComplaint_Answer",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerComplaintCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerComplaint/ConfirmReturn/{id}": {
+      "post": {
+        "tags": [
+          "FarmerComplaint"
+        ],
+        "operationId": "FarmerComplaint_ConfirmReturn",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/CustomerCart/Get": {
       "get": {
         "tags": [
@@ -3041,6 +3226,171 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FavoriteIdsModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerComplaint/Create": {
+      "post": {
+        "tags": [
+          "CustomerComplaint"
+        ],
+        "operationId": "CustomerComplaint_Create",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateComplaintCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerComplaint/AddPhoto/{complaintId}": {
+      "post": {
+        "tags": [
+          "CustomerComplaint"
+        ],
+        "operationId": "CustomerComplaint_AddPhoto",
+        "parameters": [
+          {
+            "name": "complaintId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerComplaint/GetAll": {
+      "post": {
+        "tags": [
+          "CustomerComplaint"
+        ],
+        "operationId": "CustomerComplaint_GetAll",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetMyComplaintsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfComplaintListItemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerComplaint/Get/{id}": {
+      "get": {
+        "tags": [
+          "CustomerComplaint"
+        ],
+        "operationId": "CustomerComplaint_Get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplaintDetailModel"
                 }
               }
             }
@@ -5783,6 +6133,154 @@
           }
         ]
       }
+    },
+    "/api/AdminComplaint/GetAll": {
+      "post": {
+        "tags": [
+          "AdminComplaint"
+        ],
+        "operationId": "AdminComplaint_GetAll",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetComplaintsForAdminQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfComplaintListItemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminComplaint/Get/{id}": {
+      "get": {
+        "tags": [
+          "AdminComplaint"
+        ],
+        "operationId": "AdminComplaint_Get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplaintDetailModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminComplaint/Decide": {
+      "post": {
+        "tags": [
+          "AdminComplaint"
+        ],
+        "operationId": "AdminComplaint_Decide",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideComplaintCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminComplaint/ConfirmReturn/{id}": {
+      "post": {
+        "tags": [
+          "AdminComplaint"
+        ],
+        "operationId": "AdminComplaint_ConfirmReturn",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -6348,6 +6846,37 @@
           }
         }
       },
+      "CancelMyDeliveryCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "deliveryId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RiderCancelReason"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "RiderCancelReason": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Accident",
+          "WrongProduct",
+          "ItemsLost"
+        ],
+        "enum": [
+          "accident",
+          "wrong_product",
+          "items_lost"
+        ]
+      },
       "PagedResultOfDeliveryHistoryItemModel": {
         "type": "object",
         "additionalProperties": false,
@@ -6511,12 +7040,14 @@
         "x-enumNames": [
           "Farmer",
           "Rider",
-          "Platform"
+          "Platform",
+          "Customer"
         ],
         "enum": [
           "farmer",
           "rider",
-          "platform"
+          "platform",
+          "customer"
         ]
       },
       "PagedResultOfWalletTransactionModel": {
@@ -6607,7 +7138,9 @@
           "CashCollected",
           "CashDeposited",
           "Refund",
-          "Adjustment"
+          "Adjustment",
+          "Fine",
+          "ReturnCharge"
         ],
         "enum": [
           "order_revenue",
@@ -6618,7 +7151,9 @@
           "cash_collected",
           "cash_deposited",
           "refund",
-          "adjustment"
+          "adjustment",
+          "fine",
+          "return_charge"
         ]
       },
       "GetMyWalletTransactionsQuery": {
@@ -8578,6 +9113,10 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
           "productId": {
             "type": "string",
             "format": "guid"
@@ -8609,6 +9148,9 @@
             "format": "decimal"
           },
           "requiresPreservation": {
+            "type": "boolean"
+          },
+          "isReturnable": {
             "type": "boolean"
           }
         }
@@ -8673,6 +9215,353 @@
           },
           "approve": {
             "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfComplaintListItemModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComplaintListItemModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ComplaintListItemModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "shopOrderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "shopName": {
+            "type": "string"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ComplaintKind"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ComplaintReason"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ComplaintStatus"
+          },
+          "claimAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "refundAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "itemCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "firstPhotoUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ComplaintKind": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Complaint",
+          "Return"
+        ],
+        "enum": [
+          "complaint",
+          "return"
+        ]
+      },
+      "ComplaintReason": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Damaged",
+          "NotFresh",
+          "WrongItem",
+          "MissingItem",
+          "ShortWeight",
+          "Other"
+        ],
+        "enum": [
+          "damaged",
+          "not_fresh",
+          "wrong_item",
+          "missing_item",
+          "short_weight",
+          "other"
+        ]
+      },
+      "ComplaintStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Open",
+          "ShopAnswered",
+          "AwaitingReturn",
+          "Resolved",
+          "Rejected"
+        ],
+        "enum": [
+          "open",
+          "shop_answered",
+          "awaiting_return",
+          "resolved",
+          "rejected"
+        ]
+      },
+      "GetShopComplaintsQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ComplaintListQuery"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ComplaintListQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ComplaintStatus"
+                  }
+                ]
+              },
+              "kind": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ComplaintKind"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ComplaintDetailModel": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ComplaintListItemModel"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "note": {
+                "type": "string",
+                "nullable": true
+              },
+              "shopAnswer": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ShopComplaintAnswer"
+                  }
+                ]
+              },
+              "shopNote": {
+                "type": "string",
+                "nullable": true
+              },
+              "shopAnsweredAt": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
+              "fault": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FaultParty"
+                  }
+                ]
+              },
+              "shopAction": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ShopAction"
+                  }
+                ]
+              },
+              "fineAmount": {
+                "type": "number",
+                "format": "decimal"
+              },
+              "returnCharge": {
+                "type": "number",
+                "format": "decimal"
+              },
+              "decisionNote": {
+                "type": "string",
+                "nullable": true
+              },
+              "decidedAt": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
+              "resolvedAt": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ComplaintItemModel"
+                }
+              },
+              "photos": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ShopComplaintAnswer": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Accepted",
+          "Disputed"
+        ],
+        "enum": [
+          "accepted",
+          "disputed"
+        ]
+      },
+      "FaultParty": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Platform",
+          "Shop",
+          "Rider",
+          "Customer"
+        ],
+        "enum": [
+          "platform",
+          "shop",
+          "rider",
+          "customer"
+        ]
+      },
+      "ShopAction": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "None",
+          "Warning",
+          "Fine"
+        ],
+        "enum": [
+          "none",
+          "warning",
+          "fine"
+        ]
+      },
+      "ComplaintItemModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderItemId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productImageUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "unit": {
+            "$ref": "#/components/schemas/ProductUnit"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "orderedQuantity": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "AnswerComplaintCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "complaintId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "answer": {
+            "$ref": "#/components/schemas/ShopComplaintAnswer"
           },
           "note": {
             "type": "string",
@@ -9160,6 +10049,20 @@
           "canReview": {
             "type": "boolean"
           },
+          "complaintUntil": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "canComplain": {
+            "type": "boolean"
+          },
+          "complaints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderComplaintSummaryModel"
+            }
+          },
           "shopOrders": {
             "type": "array",
             "items": {
@@ -9224,6 +10127,30 @@
           "approved",
           "declined"
         ]
+      },
+      "OrderComplaintSummaryModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "shopOrderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ComplaintKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ComplaintStatus"
+          },
+          "refundAmount": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
       },
       "ShopOrderModel": {
         "type": "object",
@@ -9524,6 +10451,61 @@
             }
           }
         }
+      },
+      "CreateComplaintCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "shopOrderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ComplaintReason"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "wantReturn": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComplaintItemInput"
+            }
+          }
+        }
+      },
+      "ComplaintItemInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderItemId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "GetMyComplaintsQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ComplaintListQuery"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false
+          }
+        ]
       },
       "IdentityResponseModel": {
         "type": "object",
@@ -10197,8 +11179,17 @@
           "OrderNotAccepted",
           "CancelRequested",
           "CancelRequestDeclined",
+          "CancelRequestExpired",
+          "OrderRiderChanged",
+          "ComplaintCreated",
+          "ComplaintAnswered",
+          "ComplaintResolved",
+          "ComplaintRejected",
           "OfferCreated",
           "OfferWithdrawn",
+          "ReturnApproved",
+          "ShopFined",
+          "ShopSuspended",
           "ProductExpiring",
           "WithdrawalRequested",
           "WithdrawalApproved",
@@ -10228,8 +11219,17 @@
           "order_not_accepted",
           "cancel_requested",
           "cancel_request_declined",
+          "cancel_request_expired",
+          "order_rider_changed",
+          "complaint_created",
+          "complaint_answered",
+          "complaint_resolved",
+          "complaint_rejected",
           "offer_created",
           "offer_withdrawn",
+          "return_approved",
+          "shop_fined",
+          "shop_suspended",
           "product_expiring",
           "withdrawal_requested",
           "withdrawal_approved",
@@ -10982,6 +11982,9 @@
             "format": "int32"
           },
           "isActive": {
+            "type": "boolean"
+          },
+          "isReturnable": {
             "type": "boolean"
           }
         }
@@ -12009,6 +13012,52 @@
             "additionalProperties": false
           }
         ]
+      },
+      "GetComplaintsForAdminQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ComplaintListQuery"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false
+          }
+        ]
+      },
+      "DecideComplaintCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "complaintId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "approve": {
+            "type": "boolean"
+          },
+          "fault": {
+            "$ref": "#/components/schemas/FaultParty"
+          },
+          "refundAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "shopAction": {
+            "$ref": "#/components/schemas/ShopAction"
+          },
+          "fineAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "returnCharge": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
       }
     },
     "securitySchemes": {

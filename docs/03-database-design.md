@@ -65,8 +65,10 @@ Enum lists below show the members in order; the stored value is the snake_case n
 |---|---|
 | **CartItems** | Id, CustomerId, ProductId, Quantity, audit; unique (CustomerId, ProductId) |
 | **Orders** | Id, OrderNo (unique, from sequence `sales.OrderNoSeq`, format `OO-yyMMdd-NNNNNN`), CustomerId, Status, PaymentMethod (CashOnDelivery=1, Card=2, MobileBanking=3), PaymentStatus (Unpaid=1, Paid=2, Refunded=3, Failed=4, RefundPending=5), RecipientName, RecipientPhone, RecipientEmail, delivery address snapshot (Division, District, Upazila, Area, AddressLine, PostCode), DeliveryLocation (geography), Subtotal, DiscountTotal, DeliveryCharge, Total, CustomerNote, DeliveryOtp, PlacedAt, CancelledAt, CancelReason, DeliveredAt, DispatchAttempts, LastDispatchAt, xmin, audit, soft delete |
-| **ShopOrders** | Id, OrderId, ShopId, Status (Pending=1, Preparing=2, ReadyForPickup=3, Released=4, Delivered=5, Cancelled=6), Subtotal, DiscountTotal, DeliveryCharge, DistanceKm, CommissionAmount, FarmerEarning, ReleasedAt, audit |
+| **ShopOrders** | Id, OrderId, ShopId, Status (Pending=1, Preparing=2, ReadyForPickup=3, Released=4, Delivered=5, Cancelled=6), Subtotal, DiscountTotal, DeliveryCharge, DistanceKm, CommissionAmount, FarmerEarning, AcceptedAt (BR-37), ReleasedAt, audit |
 | **OrderItems** | Id, OrderId, ShopOrderId, ProductId, ProductName, Unit, UnitPrice, DiscountPercent, Quantity, LineTotal, RequiresPreservation |
+| **OrderCancelRequests** | Id, OrderId, Reason, Status (pending / approved / declined), RequestedAt, AnsweredBy, AnsweredAt, AnswerNote; one pending request per order (partial unique index `UX_OrderCancelRequests_OrderId_Pending`) — BR-02a, migration 010 |
+| **OrderComplaints** | Id, OrderId, ShopOrderId, ShopId, CustomerId, Kind (complaint / return), Reason, Note, Status (open / shop_answered / awaiting_return / resolved / rejected), ClaimAmount, ShopAnswer, ShopNote, ShopAnsweredAt, Fault, RefundAmount, ShopAction, FineAmount, ReturnCharge, DecisionNote, DecidedBy, DecidedAt, ResolvedAt, audit; one open complaint per shop order — BR-44, migration 012 (+ `OrderComplaintItems` OrderItemId/Quantity, `OrderComplaintPhotos` Url/SortOrder; `ProductCategories.IsReturnable`) |
 | **OrderStatusHistories** | Id, OrderId, FromStatus, ToStatus, ChangedBy, Note, ChangedAt |
 | **Payments** | Id, OrderId, Method, Provider (Cash=1, Stripe=2, SslCommerz=3), Amount, Status (Pending=1, Succeeded=2, Failed=3, Cancelled=4, Refunded=5), ProviderSessionId, ProviderPaymentId, CheckoutUrl, PaidAt, FailureReason, RawResponse jsonb, audit |
 
@@ -79,7 +81,7 @@ Enum lists below show the members in order; the stored value is the snake_case n
 | **RiderProfiles** | Id, UserId (unique), NationalId, DrivingLicenseNo, DateOfBirth, PhoneNumber, address (Division, District, Upazila, Area, AddressLine), VerificationStatus, ReviewedBy, ReviewedAt, RejectionReason, IsOnShift, VehicleType (Bicycle=1, Motorcycle=2, Van=3, Truck=4, Car=5, Boat=6, Other=99), BagType (Medium=1, Large=2, Container=3), CurrentLocation (geography, partial GIST on shift), LastLocationAt, AverageRating, CompletedDeliveries, audit, soft delete |
 | **RiderShifts** | Id, RiderId, StartedAt, EndedAt, VehicleType, BagType, StartLocation |
 | **DeliveryOffers** | Id, OrderId, RiderId, Status (Pending=1, Accepted=2, Declined=3, Expired=4, Cancelled=5), OfferedAt, ExpiresAt, RespondedAt, DistanceToShopKm, EstimatedEarning, EstimatedMinutes, xmin |
-| **Deliveries** | Id, OrderId (unique), RiderId, Status (Assigned=1, PickedUp=2, Delivered=3, Failed=4, Cancelled=5), AssignedAt, PickedUpAt, DeliveredAt, DistanceKm, DeliveryFee, RiderEarning, CashToCollect, CashCollected, FailureReason, audit |
+| **Deliveries** | Id, OrderId (unique), RiderId, Status (Assigned=1, PickedUp=2, Delivered=3, Failed=4, Cancelled=5), AssignedAt, PickedUpAt, DeliveredAt, DistanceKm, DeliveryFee, RiderEarning, CashToCollect, CashCollected, FailureReason, audit, CancelReason (accident / wrong_product / items_lost, BR-45, migration 011) |
 
 ### finance
 
@@ -97,7 +99,7 @@ Enum lists below show the members in order; the stored value is the snake_case n
 | **BlogPosts** | Id, Title, Slug (unique), Summary, Content, CoverImageUrl, Category (FarmingTips=1, FarmerAid=2, RiderGuide=3, News=4, Health=5), Audience (flags Customer=1, Farmer=2, Rider=4), Status (Draft=1, Published=2, Archived=3), AuthorId, PublishedAt, ViewCount, audit, soft delete |
 | **MarketPrices** | Id, CategoryId?, ProductName, ProductNameBn, Unit, MinPrice, MaxPrice, Market, EffectiveDate (date), Note, audit (legacy "ProductPrice") |
 | **Feedbacks** | Id, UserId?, Name, Email, Subject, Message, Type (General=1, Complaint=2, Suggestion=3, Bug=4), Status (New=1, InReview=2, Resolved=3), OrderId?, AdminResponse, RespondedBy, RespondedAt, audit |
-| **Notifications** | Id, UserId, Type, Title, Message (rendered in the recipient's locale), Route (app deep link), ReferenceType, ReferenceId, Data jsonb, IsRead, ReadAt, PushedAt, CreatedDateTime |
+| **Notifications** | Id, UserId, Type, Title, Message (rendered in the recipient's locale), Args (JSON string array of the text arguments, so lists render in the reader's current language), Route (app deep link), ReferenceType, ReferenceId, Data jsonb, IsRead, ReadAt, PushedAt, CreatedDateTime |
 
 ### config
 
@@ -120,6 +122,11 @@ Seeded `PlatformSettings`:
 | `Withdrawal.MinAmount` | 100 | Minimum withdrawal |
 | `Shop.NearbyRadiusKm` | 7 | Default "nearby shops" radius (legacy: 7) |
 | `Delivery.RequireOtp` | false | Rider must enter the customer's delivery OTP |
+| `Shop.AcceptTimeoutMinutes` | 10 | A new order not accepted by every shop within this is cancelled (BR-37, migration 007) |
+| `Dispatch.BagMediumMaxKg` | 8 | Largest load (kg) for a medium bag (BR-38) |
+| `Dispatch.BagLargeMaxKg` | 20 | Largest load (kg) for a large bag; above → container (BR-38) |
+| `Dispatch.LoadKgPerPiece` | 0.5 | Estimated kg per piece (BR-38) |
+| `Dispatch.LoadKgPerDozen` | 0.75 | Estimated kg per dozen (BR-38) |
 
 Seeded `DeliveryChargeRules` reproduce the legacy tiers (doc 00 §3.1).
 

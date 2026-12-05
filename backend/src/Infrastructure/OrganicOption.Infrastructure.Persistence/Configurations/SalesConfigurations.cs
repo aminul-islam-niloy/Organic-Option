@@ -101,6 +101,53 @@ public class OrderCancelRequestConfiguration : IEntityTypeConfiguration<OrderCan
     }
 }
 
+public class OrderComplaintConfiguration : IEntityTypeConfiguration<OrderComplaint>
+{
+    public void Configure(EntityTypeBuilder<OrderComplaint> entity)
+    {
+        entity.ToTable("OrderComplaints", Schemas.Sales);
+        entity.HasGuidKey();
+        entity.Property(e => e.Note).HasMaxLength(1000);
+        entity.Property(e => e.ShopNote).HasMaxLength(1000);
+        entity.Property(e => e.DecisionNote).HasMaxLength(1000);
+        entity.Property(e => e.DecidedBy).HasMaxLength(100);
+        entity.HasOne(e => e.Order).WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasOne(e => e.ShopOrder).WithMany().HasForeignKey(e => e.ShopOrderId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasMany(e => e.Items).WithOne().HasForeignKey(i => i.ComplaintId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasMany(e => e.Photos).WithOne().HasForeignKey(p => p.ComplaintId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasIndex(e => e.OrderId);
+        entity.HasIndex(e => new { e.CustomerId, e.CreatedDateTime });
+        entity.HasIndex(e => new { e.ShopId, e.Status });
+        entity.HasIndex(e => new { e.Status, e.CreatedDateTime });
+        // One open complaint per shop order (resolved / rejected ones stay as history).
+        entity.HasIndex(e => e.ShopOrderId, "UX_OrderComplaints_ShopOrderId_Open").IsUnique()
+            .HasFilter("\"Status\" IN ('open', 'shop_answered', 'awaiting_return')");
+    }
+}
+
+public class OrderComplaintItemConfiguration : IEntityTypeConfiguration<OrderComplaintItem>
+{
+    public void Configure(EntityTypeBuilder<OrderComplaintItem> entity)
+    {
+        entity.ToTable("OrderComplaintItems", Schemas.Sales, t => t.HasCheckConstraint("CK_OrderComplaintItems_Quantity", "\"Quantity\" > 0"));
+        entity.HasGuidKey();
+        entity.Property(e => e.Quantity).HasPrecision(12, 3);
+        entity.HasOne(e => e.OrderItem).WithMany().HasForeignKey(e => e.OrderItemId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasIndex(e => e.ComplaintId);
+    }
+}
+
+public class OrderComplaintPhotoConfiguration : IEntityTypeConfiguration<OrderComplaintPhoto>
+{
+    public void Configure(EntityTypeBuilder<OrderComplaintPhoto> entity)
+    {
+        entity.ToTable("OrderComplaintPhotos", Schemas.Sales);
+        entity.HasGuidKey();
+        entity.Property(e => e.Url).HasMaxLength(1000);
+        entity.HasIndex(e => e.ComplaintId);
+    }
+}
+
 public class OrderStatusHistoryConfiguration : IEntityTypeConfiguration<OrderStatusHistory>
 {
     public void Configure(EntityTypeBuilder<OrderStatusHistory> entity)

@@ -11,3 +11,5 @@
 | 06 | [Migration plan](06-migration-plan.md) | Phases, legacy feature map, data migration |
 | 07 | [API conventions](07-api-conventions.md) | Routes, responses, errors, realtime events |
 | — | [Task tracker](TASK_TRACKER.md) | Tasks, priorities, status |
+| — | [Business guide (বাংলা)](business/organic-option-business-guide-bn.md) | How to run the business in a local area: profitability, funding, 90-day plan, student riders, shop partners, drones (also as .docx) |
+| — | [Session prompts](prompts/) | Ready-to-paste prompts for the next work sessions (02: real product, all apps) |

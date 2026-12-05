@@ -42,6 +42,18 @@ internal sealed class ShopAcceptExpiryJob : ScheduledJob
         services.GetRequiredService<IMediator>().Send(new ExpireUnacceptedOrdersCommand(), cancellationToken);
 }
 
+/// <summary>Declines cancel requests nobody answered in time so the rider search goes on (BR-02a).</summary>
+internal sealed class CancelRequestExpiryJob : ScheduledJob
+{
+    public CancelRequestExpiryJob(IServiceScopeFactory scopeFactory, ILogger<CancelRequestExpiryJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "sales.cancel_request_expiry";
+    protected override TimeSpan Interval => TimeSpan.FromSeconds(30);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new ExpireCancelRequestsCommand(), cancellationToken);
+}
+
 /// <summary>Marks expired products and warns farmers 24 h before expiry (BR-62).</summary>
 internal sealed class ProductExpiryJob : ScheduledJob
 {

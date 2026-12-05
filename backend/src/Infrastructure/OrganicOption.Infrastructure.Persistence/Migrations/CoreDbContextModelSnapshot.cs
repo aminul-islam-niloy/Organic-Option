@@ -240,6 +240,10 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("AssignedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<decimal>("CashCollected")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -303,6 +307,8 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Deliveries", "delivery", t =>
                         {
+                            t.HasCheckConstraint("CK_Deliveries_CancelReason", "\"CancelReason\" IN ('accident', 'wrong_product', 'items_lost')");
+
                             t.HasCheckConstraint("CK_Deliveries_Status", "\"Status\" IN ('assigned', 'picked_up', 'delivered', 'failed', 'cancelled')");
                         });
                 });
@@ -1023,7 +1029,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Notifications", "content", t =>
                         {
-                            t.HasCheckConstraint("CK_Notifications_Type", "\"Type\" IN ('general', 'order_placed', 'order_new_for_shop', 'order_rider_assigned', 'order_released', 'order_on_delivery', 'order_delivered', 'order_cancelled', 'order_delivery_failed', 'order_no_rider_found', 'payment_succeeded', 'order_accepted_by_shop', 'order_not_accepted', 'cancel_requested', 'cancel_request_declined', 'offer_created', 'offer_withdrawn', 'product_expiring', 'withdrawal_requested', 'withdrawal_approved', 'withdrawal_paid', 'withdrawal_rejected', 'cash_deposit_submitted', 'cash_deposit_confirmed', 'cash_deposit_rejected', 'wallet_credited', 'verification_approved', 'verification_rejected', 'account_suspended')");
+                            t.HasCheckConstraint("CK_Notifications_Type", "\"Type\" IN ('general', 'order_placed', 'order_new_for_shop', 'order_rider_assigned', 'order_released', 'order_on_delivery', 'order_delivered', 'order_cancelled', 'order_delivery_failed', 'order_no_rider_found', 'payment_succeeded', 'order_accepted_by_shop', 'order_not_accepted', 'cancel_requested', 'cancel_request_declined', 'cancel_request_expired', 'order_rider_changed', 'complaint_created', 'complaint_answered', 'complaint_resolved', 'complaint_rejected', 'return_approved', 'shop_fined', 'shop_suspended', 'offer_created', 'offer_withdrawn', 'product_expiring', 'withdrawal_requested', 'withdrawal_approved', 'withdrawal_paid', 'withdrawal_rejected', 'cash_deposit_submitted', 'cash_deposit_confirmed', 'cash_deposit_rejected', 'wallet_credited', 'verification_approved', 'verification_rejected', 'account_suspended')");
                         });
                 });
 
@@ -1269,6 +1275,189 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_OrderCancelRequests_Status", "\"Status\" IN ('pending', 'approved', 'declined')");
                         });
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.OrderComplaint", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<decimal>("ClaimAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("CreatedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Fault")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<decimal>("FineAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("LastModifiedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<decimal>("RefundAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("ReturnCharge")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("ShopAction")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("ShopAnswer")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset?>("ShopAnsweredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ShopNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("ShopOrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("CustomerId", "CreatedDateTime");
+
+                    b.HasIndex("ShopId", "Status");
+
+                    b.HasIndex("Status", "CreatedDateTime");
+
+                    b.HasIndex(new[] { "ShopOrderId" }, "UX_OrderComplaints_ShopOrderId_Open")
+                        .IsUnique()
+                        .HasFilter("\"Status\" IN ('open', 'shop_answered', 'awaiting_return')");
+
+                    b.ToTable("OrderComplaints", "sales", t =>
+                        {
+                            t.HasCheckConstraint("CK_OrderComplaints_Fault", "\"Fault\" IN ('platform', 'shop', 'rider', 'customer')");
+
+                            t.HasCheckConstraint("CK_OrderComplaints_Kind", "\"Kind\" IN ('complaint', 'return')");
+
+                            t.HasCheckConstraint("CK_OrderComplaints_Reason", "\"Reason\" IN ('damaged', 'not_fresh', 'wrong_item', 'missing_item', 'short_weight', 'other')");
+
+                            t.HasCheckConstraint("CK_OrderComplaints_ShopAction", "\"ShopAction\" IN ('none', 'warning', 'fine')");
+
+                            t.HasCheckConstraint("CK_OrderComplaints_ShopAnswer", "\"ShopAnswer\" IN ('accepted', 'disputed')");
+
+                            t.HasCheckConstraint("CK_OrderComplaints_Status", "\"Status\" IN ('open', 'shop_answered', 'awaiting_return', 'resolved', 'rejected')");
+                        });
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.OrderComplaintItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("ComplaintId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrderItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ComplaintId");
+
+                    b.HasIndex("OrderItemId");
+
+                    b.ToTable("OrderComplaintItems", "sales", t =>
+                        {
+                            t.HasCheckConstraint("CK_OrderComplaintItems_Quantity", "\"Quantity\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.OrderComplaintPhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("ComplaintId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ComplaintId");
+
+                    b.ToTable("OrderComplaintPhotos", "sales");
                 });
 
             modelBuilder.Entity("OrganicOption.Domain.Entities.OrderItem", b =>
@@ -1657,6 +1846,33 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Value = "0.75",
                             ValueType = "decimal"
+                        },
+                        new
+                        {
+                            Key = "Complaint.WindowHours",
+                            Description = "Hours after delivery a complaint or return can be filed",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "24",
+                            ValueType = "integer"
+                        },
+                        new
+                        {
+                            Key = "Complaint.FinesBeforeSuspension",
+                            Description = "Fines within the fine window that suspend a shop (0 = never)",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "3",
+                            ValueType = "integer"
+                        },
+                        new
+                        {
+                            Key = "Complaint.FineWindowDays",
+                            Description = "Days counted for the fines that suspend a shop",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "90",
+                            ValueType = "integer"
                         });
                 });
 
@@ -1831,6 +2047,9 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsReturnable")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("LastModifiedBy")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -1875,6 +2094,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "standard",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Vegetables",
                             NameBn = "সবজি",
                             Slug = "vegetables",
@@ -1888,6 +2108,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "fruits",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Fruits",
                             NameBn = "ফল",
                             Slug = "fruits",
@@ -1901,6 +2122,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "standard",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Crops & Grains",
                             NameBn = "শস্য ও দানা",
                             Slug = "crops-grains",
@@ -1914,6 +2136,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "standard",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Fish",
                             NameBn = "মাছ",
                             Slug = "fish",
@@ -1927,6 +2150,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "standard",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Meat",
                             NameBn = "মাংস",
                             Slug = "meat",
@@ -1940,6 +2164,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "liquid",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Dairy",
                             NameBn = "দুগ্ধজাত",
                             Slug = "dairy",
@@ -1953,6 +2178,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "standard",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Eggs & Poultry",
                             NameBn = "ডিম ও হাঁস-মুরগি",
                             Slug = "eggs-poultry",
@@ -1966,6 +2192,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "livestock",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Cattle",
                             NameBn = "গবাদি পশু",
                             Slug = "cattle",
@@ -1979,6 +2206,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "liquid",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Honey & Oil",
                             NameBn = "মধু ও তেল",
                             Slug = "honey-oil",
@@ -1992,6 +2220,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "standard",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Spices",
                             NameBn = "মসলা",
                             Slug = "spices",
@@ -2005,6 +2234,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "standard",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Dates & Desserts",
                             NameBn = "খেজুর ও মিষ্টি",
                             Slug = "dates-desserts",
@@ -2018,6 +2248,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "standard",
                             IsActive = true,
                             IsDeleted = false,
+                            IsReturnable = false,
                             Name = "Cakes",
                             NameBn = "কেক",
                             Slug = "cakes",
@@ -3092,7 +3323,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Wallets_CashInHand", "\"CashInHand\" >= 0");
 
-                            t.HasCheckConstraint("CK_Wallets_OwnerType", "\"OwnerType\" IN ('farmer', 'rider', 'platform')");
+                            t.HasCheckConstraint("CK_Wallets_OwnerType", "\"OwnerType\" IN ('farmer', 'rider', 'platform', 'customer')");
                         });
 
                     b.HasData(
@@ -3165,7 +3396,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.ToTable("WalletTransactions", "finance", t =>
                         {
-                            t.HasCheckConstraint("CK_WalletTransactions_Type", "\"Type\" IN ('order_revenue', 'delivery_earning', 'commission', 'withdrawal', 'withdrawal_reversal', 'cash_collected', 'cash_deposited', 'refund', 'adjustment')");
+                            t.HasCheckConstraint("CK_WalletTransactions_Type", "\"Type\" IN ('order_revenue', 'delivery_earning', 'commission', 'withdrawal', 'withdrawal_reversal', 'cash_collected', 'cash_deposited', 'refund', 'adjustment', 'fine', 'return_charge')");
                         });
                 });
 
@@ -3430,6 +3661,51 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Order");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.OrderComplaint", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OrganicOption.Domain.Entities.ShopOrder", "ShopOrder")
+                        .WithMany()
+                        .HasForeignKey("ShopOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+
+                    b.Navigation("ShopOrder");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.OrderComplaintItem", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.OrderComplaint", null)
+                        .WithMany("Items")
+                        .HasForeignKey("ComplaintId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OrganicOption.Domain.Entities.OrderItem", "OrderItem")
+                        .WithMany()
+                        .HasForeignKey("OrderItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OrderItem");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.OrderComplaintPhoto", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.OrderComplaint", null)
+                        .WithMany("Photos")
+                        .HasForeignKey("ComplaintId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("OrganicOption.Domain.Entities.OrderItem", b =>
@@ -3697,6 +3973,13 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Navigation("ShopOrders");
 
                     b.Navigation("StatusHistory");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.OrderComplaint", b =>
+                {
+                    b.Navigation("Items");
+
+                    b.Navigation("Photos");
                 });
 
             modelBuilder.Entity("OrganicOption.Domain.Entities.Product", b =>

@@ -8,6 +8,7 @@ using OrganicOption.Common.Contracts;
 using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Entities;
 using OrganicOption.Domain.Enums;
+using OrganicOption.Shared.Enums;
 using OrganicOption.Shared.Exceptions;
 using OrganicOption.Shared.Mediator;
 using OrganicOption.Shared.Models;
@@ -153,6 +154,8 @@ public class AcceptOfferCommand : IRequest<Guid>
                 throw new ConflictException(ErrorMessages.OfferNotAvailable);
             if (await _service.Context.Deliveries.AnyAsync(d => d.RiderId == rider.Id && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp), cancellationToken))
                 throw new BadRequestException("Finish your active delivery first.");
+            if (await _service.Context.OrderCancelRequests.AnyAsync(r => r.OrderId == order.Id && r.Status == CancelRequestStatus.Pending, cancellationToken))
+                throw new ConflictException(ErrorMessages.OfferNotAvailable); // BR-02a: the customer asked to cancel
 
             var settings = await _settings.GetAsync(cancellationToken);
             var totalKm = await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id).SumAsync(s => s.DistanceKm, cancellationToken);
@@ -420,6 +423,126 @@ public class ReportDeliveryFailureCommandValidator : AbstractValidator<ReportDel
     {
         RuleFor(x => x.DeliveryId).NotEmpty();
         RuleFor(x => x.Reason).NotEmpty().MaximumLength(500);
+    }
+}
+
+/// <summary>
+/// BR-45: once a rider accepted, only the rider can give the delivery up, for one of three reasons.
+/// <list type="bullet">
+/// <item>Accident before anything was handed over → the rider goes offline, the order goes back to "placed" and the
+/// next rider is searched at once (customer and shops are told).</item>
+/// <item>Accident with goods on board, wrong / bad product from the shop (before pickup), items lost (after pickup)
+/// → the delivery fails (BR-42) and an admin decides; the reason says who is at fault (shop or rider) for BR-44.</item>
+/// </list>
+/// </summary>
+public class CancelMyDeliveryCommand : IRequest<bool>
+{
+    public Guid DeliveryId { get; set; }
+    public RiderCancelReason Reason { get; set; }
+    public string? Note { get; set; }
+
+    public class Handler : IRequestHandler<CancelMyDeliveryCommand, bool>
+    {
+        private readonly ICoreService _service;
+        private readonly IOrderWorkflow _workflow;
+        private readonly INotificationService _notifications;
+        private readonly IDispatchService _dispatch;
+
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IDispatchService dispatch)
+        {
+            _service = service;
+            _workflow = workflow;
+            _notifications = notifications;
+            _dispatch = dispatch;
+        }
+
+        public async Task<bool> Handle(CancelMyDeliveryCommand request, CancellationToken cancellationToken)
+        {
+            var rider = await _service.GetMyRiderAsync(cancellationToken, requireApproved: false);
+            var delivery = await _service.Context.Deliveries.Include(d => d.Order)
+                               .FirstOrDefaultAsync(d => d.Id == request.DeliveryId && d.RiderId == rider.Id, cancellationToken)
+                           ?? throw new NotFoundException(ErrorMessages.DeliveryNotFound);
+            if (delivery.Status is not (DeliveryStatus.Assigned or DeliveryStatus.PickedUp))
+                throw new BadRequestException("This delivery is already closed.");
+
+            var order = delivery.Order!;
+            var anyReleased = await _service.Context.ShopOrders.AnyAsync(s => s.OrderId == order.Id && s.Status == ShopOrderStatus.Released, cancellationToken);
+            var goodsOnBoard = delivery.Status == DeliveryStatus.PickedUp || anyReleased;
+            switch (request.Reason)
+            {
+                case RiderCancelReason.WrongProduct when delivery.Status != DeliveryStatus.Assigned:
+                    throw new BadRequestException("A wrong product can only be reported at the shop, before the pickup is complete.");
+                case RiderCancelReason.ItemsLost when !goodsOnBoard:
+                    throw new BadRequestException("Nothing was handed to you yet.");
+            }
+
+            var label = EnumCatalogue.Label(request.Reason, "en");
+            var note = request.Note?.Trim();
+            var text = string.IsNullOrEmpty(note) ? label : $"{label}: {note}";
+            var actor = rider.UserId.ToString();
+            var shopOwners = await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id).Select(s => s.Shop!.OwnerUserId).Distinct().ToListAsync(cancellationToken);
+
+            if (request.Reason == RiderCancelReason.Accident)
+                await GoOfflineAsync(rider, cancellationToken);
+
+            var redispatch = request.Reason == RiderCancelReason.Accident && !goodsOnBoard;
+            if (redispatch)
+            {
+                // Nothing left the shops: find the next rider (the delivery row is removed like an admin re-dispatch).
+                _service.Context.Deliveries.Remove(delivery);
+                order.DispatchAttempts = 0;
+                _workflow.ChangeStatus(order, OrderStatus.Placed, actor, $"Rider cancelled — {text}");
+                var args = new object?[] { order.OrderNo };
+                await _notifications.QueueAsync(shopOwners.Append(order.CustomerId).Select(u => new NotificationRequest(u, NotificationType.OrderRiderChanged,
+                    args, $"/orders/{order.Id}", nameof(Order), order.Id)), cancellationToken);
+                await _notifications.QueueForAdminsAsync(NotificationType.OrderRiderChanged, args, $"/orders/{order.Id}", nameof(Order), order.Id, cancellationToken);
+            }
+            else
+            {
+                delivery.Status = DeliveryStatus.Failed;
+                delivery.CancelReason = request.Reason;
+                delivery.FailureReason = text.Length > 500 ? text[..500] : text;
+                _workflow.ChangeStatus(order, OrderStatus.DeliveryFailed, actor, $"Rider cancelled — {text}");
+                var args = new object?[] { order.OrderNo, text };
+                await _notifications.QueueAsync(shopOwners.Append(order.CustomerId).Select(u => new NotificationRequest(u, NotificationType.OrderDeliveryFailed,
+                    args, $"/orders/{order.Id}", nameof(Order), order.Id)), cancellationToken);
+                await _notifications.QueueForAdminsAsync(NotificationType.OrderDeliveryFailed, args, $"/orders/{order.Id}", nameof(Order), order.Id, cancellationToken);
+            }
+
+            try
+            {
+                await _service.Context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw new ConflictException("The order changed meanwhile. Please refresh.");
+            }
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            if (redispatch)
+                await _dispatch.TryDispatchAsync(order.Id, cancellationToken);
+            return true;
+        }
+
+        /// <summary>After an accident the rider gets no new offers: the shift ends (same as going offline).</summary>
+        private async Task GoOfflineAsync(RiderProfile rider, CancellationToken cancellationToken)
+        {
+            var now = DateTimeOffset.UtcNow;
+            await _service.Context.RiderShifts.Where(s => s.RiderId == rider.Id && s.EndedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, now), cancellationToken);
+            await _service.Context.DeliveryOffers.Where(o => o.RiderId == rider.Id && o.Status == DeliveryOfferStatus.Pending)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, DeliveryOfferStatus.Declined).SetProperty(o => o.RespondedAt, now), cancellationToken);
+            rider.IsOnShift = false;
+        }
+    }
+}
+
+public class CancelMyDeliveryCommandValidator : AbstractValidator<CancelMyDeliveryCommand>
+{
+    public CancelMyDeliveryCommandValidator()
+    {
+        RuleFor(x => x.DeliveryId).NotEmpty();
+        RuleFor(x => x.Reason).IsInEnum();
+        RuleFor(x => x.Note).MaximumLength(500);
     }
 }
 

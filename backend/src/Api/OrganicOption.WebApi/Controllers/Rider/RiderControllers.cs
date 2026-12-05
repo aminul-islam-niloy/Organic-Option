@@ -69,6 +69,10 @@ public class RiderDeliveryController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> ReportFailure(ReportDeliveryFailureCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
+    /// <summary>BR-45: give up an accepted delivery — accident, wrong product from the shop, or items lost.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> Cancel(CancelMyDeliveryCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
     [HttpPost]
     public async Task<ActionResult<PagedResult<DeliveryHistoryItemModel>>> History(GetMyDeliveryHistoryQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
 }

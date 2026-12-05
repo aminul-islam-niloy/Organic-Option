@@ -130,3 +130,55 @@ public class Payment : AuditOnlyEntity
     public string? FailureReason { get; set; }
     public string? RawResponse { get; set; }
 }
+
+/// <summary>
+/// BR-44: a customer's complaint or return about one shop's part of a delivered order. The shop answers, an admin
+/// decides (refund, who is at fault, action on the shop). A return waits for the goods before the money moves.
+/// </summary>
+public class OrderComplaint : AuditOnlyEntity
+{
+    public Guid OrderId { get; set; }
+    public Order? Order { get; set; }
+    public Guid ShopOrderId { get; set; }
+    public ShopOrder? ShopOrder { get; set; }
+    public Guid ShopId { get; set; }
+    public Guid CustomerId { get; set; }
+    public ComplaintKind Kind { get; set; }
+    public ComplaintReason Reason { get; set; }
+    public string? Note { get; set; }
+    public ComplaintStatus Status { get; set; } = ComplaintStatus.Open;
+    /// <summary>Value of the complained items (what a full refund would be).</summary>
+    public decimal ClaimAmount { get; set; }
+
+    public ShopComplaintAnswer? ShopAnswer { get; set; }
+    public string? ShopNote { get; set; }
+    public DateTimeOffset? ShopAnsweredAt { get; set; }
+
+    public FaultParty? Fault { get; set; }
+    public decimal RefundAmount { get; set; }
+    public ShopAction? ShopAction { get; set; }
+    public decimal FineAmount { get; set; }
+    public decimal ReturnCharge { get; set; }
+    public string? DecisionNote { get; set; }
+    public string? DecidedBy { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+
+    public ICollection<OrderComplaintItem> Items { get; set; } = new List<OrderComplaintItem>();
+    public ICollection<OrderComplaintPhoto> Photos { get; set; } = new List<OrderComplaintPhoto>();
+}
+
+public class OrderComplaintItem : BaseEntity
+{
+    public Guid ComplaintId { get; set; }
+    public Guid OrderItemId { get; set; }
+    public OrderItem? OrderItem { get; set; }
+    public decimal Quantity { get; set; }
+}
+
+public class OrderComplaintPhoto : BaseEntity
+{
+    public Guid ComplaintId { get; set; }
+    public string Url { get; set; } = string.Empty;
+    public int SortOrder { get; set; }
+}

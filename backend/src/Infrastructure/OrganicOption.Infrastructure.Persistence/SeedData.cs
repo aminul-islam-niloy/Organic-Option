@@ -88,7 +88,10 @@ internal static class SeedData
             S(PlatformSettingKeys.BagMediumMaxKg, "8", SettingValueType.Decimal, "Heaviest order (kg) a medium bag carries"),
             S(PlatformSettingKeys.BagLargeMaxKg, "20", SettingValueType.Decimal, "Heaviest order (kg) a large bag carries; heavier needs a container"),
             S(PlatformSettingKeys.LoadKgPerPiece, "0.5", SettingValueType.Decimal, "Weight assumed per piece when estimating an order's load (kg)"),
-            S(PlatformSettingKeys.LoadKgPerDozen, "0.75", SettingValueType.Decimal, "Weight assumed per dozen when estimating an order's load (kg)")
+            S(PlatformSettingKeys.LoadKgPerDozen, "0.75", SettingValueType.Decimal, "Weight assumed per dozen when estimating an order's load (kg)"),
+            S(PlatformSettingKeys.ComplaintWindowHours, "24", SettingValueType.Integer, "Hours after delivery a complaint or return can be filed"),
+            S(PlatformSettingKeys.ComplaintFinesBeforeSuspension, "3", SettingValueType.Integer, "Fines within the fine window that suspend a shop (0 = never)"),
+            S(PlatformSettingKeys.ComplaintFineWindowDays, "90", SettingValueType.Integer, "Days counted for the fines that suspend a shop")
         };
     }
 }

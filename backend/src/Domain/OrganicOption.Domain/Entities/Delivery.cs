@@ -70,4 +70,6 @@ public class Delivery : AuditOnlyEntity
     public decimal CashToCollect { get; set; }
     public decimal CashCollected { get; set; }
     public string? FailureReason { get; set; }
+    /// <summary>Set when the rider cancelled the delivery (BR-45): who is at fault follows from it.</summary>
+    public RiderCancelReason? CancelReason { get; set; }
 }

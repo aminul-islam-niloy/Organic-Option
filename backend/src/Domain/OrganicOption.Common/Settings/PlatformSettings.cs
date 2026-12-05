@@ -25,6 +25,9 @@ public static class PlatformSettingKeys
     public const string BagLargeMaxKg = "Dispatch.BagLargeMaxKg";
     public const string LoadKgPerPiece = "Dispatch.LoadKgPerPiece";
     public const string LoadKgPerDozen = "Dispatch.LoadKgPerDozen";
+    public const string ComplaintWindowHours = "Complaint.WindowHours";
+    public const string ComplaintFinesBeforeSuspension = "Complaint.FinesBeforeSuspension";
+    public const string ComplaintFineWindowDays = "Complaint.FineWindowDays";
 }
 
 /// <summary>Typed snapshot of <c>config.PlatformSettings</c>. Defaults keep legacy behaviour.</summary>
@@ -51,6 +54,11 @@ public sealed class PlatformSettingsSnapshot
     /// <summary>Weight assumed for a piece / a dozen when estimating an order's load.</summary>
     public decimal LoadKgPerPiece { get; init; } = 0.5m;
     public decimal LoadKgPerDozen { get; init; } = 0.75m;
+    /// <summary>BR-44: hours after delivery a complaint / return can be filed.</summary>
+    public int ComplaintWindowHours { get; init; } = 24;
+    /// <summary>BR-44: this many fines within <see cref="ComplaintFineWindowDays"/> suspend the shop (0 = never).</summary>
+    public int ComplaintFinesBeforeSuspension { get; init; } = 3;
+    public int ComplaintFineWindowDays { get; init; } = 90;
 }
 
 public interface IPlatformSettings
@@ -99,7 +107,10 @@ public sealed class PlatformSettingsService : IPlatformSettings
             BagMediumMaxKg = Dec(values, PlatformSettingKeys.BagMediumMaxKg, d.BagMediumMaxKg),
             BagLargeMaxKg = Dec(values, PlatformSettingKeys.BagLargeMaxKg, d.BagLargeMaxKg),
             LoadKgPerPiece = Dec(values, PlatformSettingKeys.LoadKgPerPiece, d.LoadKgPerPiece),
-            LoadKgPerDozen = Dec(values, PlatformSettingKeys.LoadKgPerDozen, d.LoadKgPerDozen)
+            LoadKgPerDozen = Dec(values, PlatformSettingKeys.LoadKgPerDozen, d.LoadKgPerDozen),
+            ComplaintWindowHours = Int(values, PlatformSettingKeys.ComplaintWindowHours, d.ComplaintWindowHours),
+            ComplaintFinesBeforeSuspension = Int(values, PlatformSettingKeys.ComplaintFinesBeforeSuspension, d.ComplaintFinesBeforeSuspension),
+            ComplaintFineWindowDays = Int(values, PlatformSettingKeys.ComplaintFineWindowDays, d.ComplaintFineWindowDays)
         };
 
         _cache.Set(CacheKey, snapshot, TimeSpan.FromMinutes(5));
