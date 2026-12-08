@@ -74,7 +74,12 @@ internal static class WalletAccess
     public static async Task<Wallet> MyWalletAsync(ICoreService service, IWalletLedger ledger, WalletOwnerType ownerType, CancellationToken cancellationToken)
     {
         if (ownerType == WalletOwnerType.Platform) throw new ForbiddenException("Not allowed.");
-        var role = ownerType == WalletOwnerType.Farmer ? AppRoles.Farmer : AppRoles.Rider;
+        var role = ownerType switch
+        {
+            WalletOwnerType.Farmer => AppRoles.Farmer,
+            WalletOwnerType.Customer => AppRoles.Customer,
+            _ => AppRoles.Rider
+        };
         if (!service.CurrentUser.IsInRole(role)) throw new ForbiddenException("Not allowed.");
         var wallet = await ledger.GetOrCreateAsync(service.CurrentUserId, ownerType, cancellationToken);
         return wallet;

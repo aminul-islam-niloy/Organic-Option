@@ -669,6 +669,10 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("\"Status\" = 'pending'");
 
+                    b.HasIndex(new[] { "RiderId" }, "UX_DeliveryOffers_RiderId_Pending")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'pending'");
+
                     b.ToTable("DeliveryOffers", "delivery", t =>
                         {
                             t.HasCheckConstraint("CK_DeliveryOffers_Status", "\"Status\" IN ('pending', 'accepted', 'declined', 'expired', 'cancelled')");
@@ -1029,7 +1033,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Notifications", "content", t =>
                         {
-                            t.HasCheckConstraint("CK_Notifications_Type", "\"Type\" IN ('general', 'order_placed', 'order_new_for_shop', 'order_rider_assigned', 'order_released', 'order_on_delivery', 'order_delivered', 'order_cancelled', 'order_delivery_failed', 'order_no_rider_found', 'payment_succeeded', 'order_accepted_by_shop', 'order_not_accepted', 'cancel_requested', 'cancel_request_declined', 'cancel_request_expired', 'order_rider_changed', 'complaint_created', 'complaint_answered', 'complaint_resolved', 'complaint_rejected', 'return_approved', 'shop_fined', 'shop_suspended', 'offer_created', 'offer_withdrawn', 'product_expiring', 'withdrawal_requested', 'withdrawal_approved', 'withdrawal_paid', 'withdrawal_rejected', 'cash_deposit_submitted', 'cash_deposit_confirmed', 'cash_deposit_rejected', 'wallet_credited', 'verification_approved', 'verification_rejected', 'account_suspended')");
+                            t.HasCheckConstraint("CK_Notifications_Type", "\"Type\" IN ('general', 'order_placed', 'order_new_for_shop', 'order_rider_assigned', 'order_released', 'order_on_delivery', 'order_delivered', 'order_cancelled', 'order_delivery_failed', 'order_no_rider_found', 'payment_succeeded', 'order_accepted_by_shop', 'order_not_accepted', 'cancel_requested', 'cancel_request_declined', 'cancel_request_expired', 'order_rider_changed', 'complaint_created', 'complaint_answered', 'complaint_resolved', 'complaint_rejected', 'return_approved', 'shop_fined', 'shop_suspended', 'hand_over_due', 'offer_created', 'offer_withdrawn', 'product_expiring', 'withdrawal_requested', 'withdrawal_approved', 'withdrawal_paid', 'withdrawal_rejected', 'cash_deposit_submitted', 'cash_deposit_confirmed', 'cash_deposit_rejected', 'wallet_credited', 'verification_approved', 'verification_rejected', 'account_suspended')");
                         });
                 });
 
@@ -1100,6 +1104,13 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("LastModifiedDateTime")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<decimal?>("LoadKg")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("NeedsColdBox")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("OrderNo")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -1131,6 +1142,10 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<string>("RequiredBag")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
 
                     b.Property<uint>("RowVersion")
                         .IsConcurrencyToken()
@@ -1224,6 +1239,8 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_Orders_PaymentMethod", "\"PaymentMethod\" IN ('cash_on_delivery', 'card', 'mobile_banking')");
 
                             t.HasCheckConstraint("CK_Orders_PaymentStatus", "\"PaymentStatus\" IN ('unpaid', 'paid', 'refunded', 'failed', 'refund_pending')");
+
+                            t.HasCheckConstraint("CK_Orders_RequiredBag", "\"RequiredBag\" IN ('medium', 'large', 'container')");
 
                             t.HasCheckConstraint("CK_Orders_Status", "\"Status\" IN ('pending_payment', 'placed', 'rider_assigned', 'on_delivery', 'delivered', 'cancelled', 'delivery_failed')");
                         });
@@ -1873,6 +1890,33 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Value = "90",
                             ValueType = "integer"
+                        },
+                        new
+                        {
+                            Key = "Dispatch.ColdBoxMinDistanceKm",
+                            Description = "Cold goods travelling further than this (km, shop to customer) need a rider with a cold box",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "5",
+                            ValueType = "decimal"
+                        },
+                        new
+                        {
+                            Key = "Dispatch.ColdBoxSparePenaltyKm",
+                            Description = "Cold-box riders count this many km further away for orders without cold goods (keeps them free)",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "1.5",
+                            ValueType = "decimal"
+                        },
+                        new
+                        {
+                            Key = "Shop.FreshHandOverMinutes",
+                            Description = "Minutes after accepting an order with fresh / cold goods by which the shop hands it over",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "45",
+                            ValueType = "integer"
                         });
                 });
 
@@ -2122,7 +2166,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "standard",
                             IsActive = true,
                             IsDeleted = false,
-                            IsReturnable = false,
+                            IsReturnable = true,
                             Name = "Crops & Grains",
                             NameBn = "শস্য ও দানা",
                             Slug = "crops-grains",
@@ -2206,7 +2250,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "liquid",
                             IsActive = true,
                             IsDeleted = false,
-                            IsReturnable = false,
+                            IsReturnable = true,
                             Name = "Honey & Oil",
                             NameBn = "মধু ও তেল",
                             Slug = "honey-oil",
@@ -2220,7 +2264,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             DeliveryClass = "standard",
                             IsActive = true,
                             IsDeleted = false,
-                            IsReturnable = false,
+                            IsReturnable = true,
                             Name = "Spices",
                             NameBn = "মসলা",
                             Slug = "spices",
@@ -2279,6 +2323,56 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.HasIndex("ProductId", "SortOrder");
 
                     b.ToTable("ProductImages", "catalog");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.ProductPriceHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("DiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<decimal>("EffectivePrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShopId");
+
+                    b.HasIndex("ProductId", "ChangedAt");
+
+                    b.HasIndex("CategoryId", "Unit", "ChangedAt");
+
+                    b.ToTable("ProductPriceHistories", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProductPriceHistories_Unit", "\"Unit\" IN ('item', 'kg', 'gram', 'liter', 'dozen')");
+                        });
                 });
 
             modelBuilder.Entity("OrganicOption.Domain.Entities.ProductTag", b =>
@@ -2421,6 +2515,9 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<bool>("HasColdBox")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
@@ -2541,6 +2638,9 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset?>("EndedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("HasColdBox")
+                        .HasColumnType("boolean");
 
                     b.Property<Guid>("RiderId")
                         .HasColumnType("uuid");
@@ -2748,6 +2848,12 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<DateTimeOffset?>("HandOverBy")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("HandOverReminderAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("LastModifiedBy")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -2778,6 +2884,9 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrderId");
 
                     b.HasIndex("ShopId", "Status", "CreatedDateTime");
+
+                    b.HasIndex(new[] { "HandOverBy" }, "IX_ShopOrders_HandOverBy_Open")
+                        .HasFilter("\"HandOverBy\" IS NOT NULL AND \"HandOverReminderAt\" IS NULL AND \"ReleasedAt\" IS NULL");
 
                     b.ToTable("ShopOrders", "sales", t =>
                         {
@@ -3319,8 +3428,6 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Wallets", "finance", t =>
                         {
-                            t.HasCheckConstraint("CK_Wallets_Balance", "\"Balance\" >= 0");
-
                             t.HasCheckConstraint("CK_Wallets_CashInHand", "\"CashInHand\" >= 0");
 
                             t.HasCheckConstraint("CK_Wallets_OwnerType", "\"OwnerType\" IN ('farmer', 'rider', 'platform', 'customer')");
@@ -3783,6 +3890,29 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .WithMany("Images")
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.ProductPriceHistory", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.ProductCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OrganicOption.Domain.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OrganicOption.Domain.Entities.Shop", null)
+                        .WithMany()
+                        .HasForeignKey("ShopId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Product");

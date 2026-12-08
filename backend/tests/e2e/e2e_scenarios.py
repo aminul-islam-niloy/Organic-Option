@@ -115,6 +115,12 @@ def place(payment="cash_on_delivery", qty=2, expect=200):
                                                        "expectedTotal": quote["total"]}, token=C, expect=expect)
 
 
+def accept(order):
+    """BR-37: the shop accepts its part, then the rider search starts."""
+    so = next(i for i in call("POST", "FarmerOrder/GetAll", {"pageSize": 50}, token=F)["items"] if i["orderId"] == order["orderId"])
+    call("POST", f'FarmerOrder/Accept/{so["shopOrderId"]}', token=F)
+
+
 def stock():
     return call("GET", f"FarmerProduct/Get/{product}", token=F)["stockQuantity"]
 
@@ -169,18 +175,15 @@ def status_event(hub, order_id, status, seconds=10):
 
 try:
     # ------------------------------------------------------------------------------------------------ 1. customer cancel
-    print("== 1. customer cancels a placed order")
+    print("== 1. customer cancels before the shop accepted (BR-02a)")
     before = stock()
     o1 = place(qty=3)
     check("stock reserved", stock() == before - 3, f"{before} -> {stock()}")
-    offer = wait_for(lambda: current_offer(R1), 5)
-    check("nearest rider got the offer", offer is not None and offer["orderId"] == o1["orderId"])
+    time.sleep(2)
+    check("no rider offer while the shop has not accepted (BR-37)", current_offer(R1) is None and current_offer(R2) is None)
     call("POST", "CustomerOrder/Cancel", {"orderId": o1["orderId"], "reason": "Changed my mind"}, token=C)
     check("order cancelled", order_status(o1["orderId"]) == "cancelled")
     check("stock restored", stock() == before, stock())
-    check("pending offer withdrawn from rider", current_offer(R1) is None)
-    check("realtime: rider got OfferCreated", hubs["near"].find("OfferCreated", lambda p: p["orderId"] == o1["orderId"]) is not None)
-    check("realtime: rider got OfferWithdrawn", hubs["near"].wait("OfferWithdrawn", lambda p: p["offerId"] == offer["offerId"]) is not None)
     check("realtime: customer got OrderStatusChanged cancelled", status_event("customer", o1["orderId"], "cancelled") is not None)
     check("realtime: farmer got OrderStatusChanged cancelled", status_event("farmer", o1["orderId"], "cancelled") is not None)
     call("POST", "CustomerOrder/Cancel", {"orderId": o1["orderId"], "reason": "again"}, token=C, expect=400)
@@ -188,9 +191,57 @@ try:
     check("cancelled orders do not count as usual picks", call("GET", "CustomerOrder/FrequentCategories", token=C) == [])
     call("GET", "CustomerOrder/FrequentCategories", expect=401)
 
+    # ------------------------------------------------------------------------------------------------ 1b. cancel request + rider cancel
+    print("== 1b. cancel request pauses dispatch; after a rider accepted only the rider can cancel (BR-02a, BR-45)")
+    o1b = place(qty=1)
+    accept(o1b)
+    offer = wait_for(lambda: current_offer(R1), 12)
+    check("after accept the nearest rider got the offer", offer is not None and offer["orderId"] == o1b["orderId"])
+    call("POST", "CustomerOrder/Cancel", {"orderId": o1b["orderId"], "reason": "Too late"}, token=C, expect=400)
+    step("direct cancel after the shop accepted refused (400)")
+    call("POST", "CustomerOrder/RequestCancel", {"orderId": o1b["orderId"], "reason": "Ordered twice"}, token=C)
+    check("cancel request withdraws the pending offer", wait_for(lambda: current_offer(R1) is None, 5))
+    check("realtime: rider got OfferWithdrawn", hubs["near"].wait("OfferWithdrawn", lambda p: p["offerId"] == offer["offerId"]) is not None)
+    time.sleep(11)  # one worker dispatch round: no rider may be searched while the request is open
+    check("no rider searched while the request is open", current_offer(R1) is None and current_offer(R2) is None)
+    so1b = next(i for i in call("POST", "FarmerOrder/GetAll", {"pageSize": 50}, token=F)["items"] if i["orderId"] == o1b["orderId"])
+    check("farmer board shows the reason", so1b.get("cancelRequestReason") == "Ordered twice", so1b.get("cancelRequestReason"))
+    call("POST", "FarmerOrder/AnswerCancel", {"shopOrderId": so1b["shopOrderId"], "approve": False}, token=F, expect=422)
+    call("POST", "FarmerOrder/AnswerCancel", {"shopOrderId": so1b["shopOrderId"], "approve": False, "note": "Already packed"}, token=F)
+    again = wait_for(lambda: current_offer(R1) or current_offer(R2), 15)
+    check("after decline a rider is searched again", again is not None and again["orderId"] == o1b["orderId"])
+    rider_tok = R1 if current_offer(R1) else R2
+    call("POST", f'RiderOffer/Accept/{again["offerId"]}', token=rider_tok)
+    detail = call("GET", f'CustomerOrder/Get/{o1b["orderId"]}', token=C)
+    check("rider accepted -> customer can no longer cancel or request", detail["status"] == "rider_assigned"
+          and not detail.get("canCancel") and not detail.get("canRequestCancel"))
+    call("POST", "CustomerOrder/RequestCancel", {"orderId": o1b["orderId"], "reason": "Please cancel"}, token=C, expect=400)
+    step("cancel request after rider accepted refused (400)")
+    act = call("GET", "RiderDelivery/Active", token=rider_tok)
+    call("POST", "RiderDelivery/Cancel", {"deliveryId": act["deliveryId"], "reason": "items_lost"}, token=rider_tok, expect=400)
+    step("items_lost before pickup refused (400)")
+    call("POST", "RiderDelivery/Cancel", {"deliveryId": act["deliveryId"], "reason": "accident", "note": "Flat tyre"}, token=rider_tok)
+    check("accident before pickup -> order back to placed", order_status(o1b["orderId"]) in ("placed", "rider_assigned"), order_status(o1b["orderId"]))
+    shift = call("GET", "RiderShift/Current", token=rider_tok, expect=(200, 204))
+    check("accident -> that rider is offline", not shift or not shift.get("canReceiveOffers"), shift and shift.get("canReceiveOffers"))
+    other_tok = R2 if rider_tok is R1 else R1
+    nxt = wait_for(lambda: current_offer(other_tok), 15)
+    check("re-dispatched to the other rider", nxt is not None and nxt["orderId"] == o1b["orderId"])
+    call("POST", f'RiderOffer/Accept/{nxt["offerId"]}', token=other_tok)
+    act2 = call("GET", "RiderDelivery/Active", token=other_tok)
+    call("POST", "RiderDelivery/Cancel", {"deliveryId": act2["deliveryId"], "reason": "wrong_product", "note": "Rotten"}, token=other_tok)
+    check("wrong_product before pickup -> delivery_failed", order_status(o1b["orderId"]) == "delivery_failed")
+    check("cancel reason recorded", sql(f"select \"CancelReason\" from delivery.\"Deliveries\" where \"OrderId\" = '{o1b['orderId']}' and \"Status\" = 'failed'") == "wrong_product")
+    call("POST", "AdminOrder/Cancel", {"orderId": o1b["orderId"], "reason": "Test cleanup"}, token=A)
+    # bring the offline rider back for the next scenarios
+    at = NEAR if rider_tok is R1 else FAR
+    call("POST", "RiderShift/Start", {"vehicleType": "motorcycle", "bagType": "large", "latitude": at[0], "longitude": at[1]}, token=rider_tok)
+    step("offline rider back on shift")
+
     # ------------------------------------------------------------------------------------------------ 2. decline -> next rider
     print("== 2. rider declines -> next rider; delivery fails -> admin re-dispatch -> delivered")
     o2 = place()
+    accept(o2)
     offer1 = wait_for(lambda: current_offer(R1), 5)
     check("offer to nearest rider", offer1 is not None and offer1["orderId"] == o2["orderId"])
     call("POST", f'RiderOffer/Decline/{offer1["offerId"]}', token=R1)
@@ -225,6 +276,7 @@ try:
     # ------------------------------------------------------------------------------------------------ 3. offer expiry
     print("== 3. offer expires -> worker offers the next rider")
     o3 = place()
+    accept(o3)
     first = wait_for(lambda: current_offer(R1) or current_offer(R2), 5)
     check("offer created", first is not None and first["orderId"] == o3["orderId"])
     first_rider, other = (R1, R2) if current_offer(R1) else (R2, R1)
@@ -275,7 +327,7 @@ try:
     check("login logs", call("POST", "AdminUser/LoginLogs", paged, token=A)["totalCount"] > 0)
     check("shops search", call("POST", "AdminShop/GetAll", {**paged, "searchValue": f"Edge Farm {stamp}"}, token=A)["totalCount"] == 1)
     check("products by shop", call("POST", "AdminCatalog/Products", {**paged, "shopId": shop_id}, token=A)["totalCount"] == 1)
-    expected_orders = 3 + sum(1 for r in results if "pending_payment, not dispatched" in r)
+    expected_orders = 4 + sum(1 for r in results if "pending_payment, not dispatched" in r)
     check("orders by shop", call("POST", "AdminOrder/GetAll", {**paged, "shopId": shop_id}, token=A)["totalCount"] == expected_orders, expected_orders)
     check("orders search by order no", call("POST", "AdminOrder/GetAll", {**paged, "searchValue": o2["orderNo"]}, token=A)["totalCount"] == 1)
     call("POST", "AdminDispatch/Waiting", paged, token=A); step("waiting orders")

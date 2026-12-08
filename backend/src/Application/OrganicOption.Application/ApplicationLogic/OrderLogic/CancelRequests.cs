@@ -102,12 +102,14 @@ public class AnswerCancelRequestCommand : IRequest<bool>
         private readonly ICoreService _service;
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
+        private readonly IDispatchService _dispatch;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IDispatchService dispatch)
         {
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
+            _dispatch = dispatch;
         }
 
         public async Task<bool> Handle(AnswerCancelRequestCommand request, CancellationToken cancellationToken)
@@ -158,6 +160,9 @@ public class AnswerCancelRequestCommand : IRequest<bool>
                 throw new ConflictException("The order changed meanwhile. Please refresh.");
             }
             await _notifications.DispatchPendingAsync(cancellationToken);
+            // Declined: the order goes on, so the paused rider search resumes at once (not at the next worker retry).
+            if (!request.Approve)
+                await _dispatch.TryDispatchAsync(order.Id, cancellationToken);
             return true;
         }
     }

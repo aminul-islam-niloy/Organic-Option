@@ -27,6 +27,9 @@ public interface IDispatchService
 
     /// <summary>Re-dispatches placed orders that have no pending offer (no rider was free last time).</summary>
     Task<int> RetryWaitingOrdersAsync(CancellationToken cancellationToken);
+
+    /// <summary>A rider came online: tries the waiting orders around them at once (nearest pickup first).</summary>
+    Task<int> DispatchNearbyAsync(Guid riderId, double latitude, double longitude, CancellationToken cancellationToken, int take = 10);
 }
 
 public sealed class DispatchService : IDispatchService
@@ -47,6 +50,9 @@ public sealed class DispatchService : IDispatchService
         _logger = logger;
     }
 
+    /// <summary>Minutes after an offer expired before that rider may get the same order again.</summary>
+    private const int ExpiredOfferPauseMinutes = 3;
+
     public async Task<DispatchResult> TryDispatchAsync(Guid orderId, CancellationToken cancellationToken)
     {
         var settings = await _settings.GetAsync(cancellationToken);
@@ -66,28 +72,21 @@ public sealed class DispatchService : IDispatchService
         if (await _context.DeliveryOffers.AnyAsync(o => o.OrderId == orderId && o.Status == DeliveryOfferStatus.Pending, cancellationToken))
             return DispatchResult.AlreadyPending;
 
-        // BR-38: the order's load decides the bag a rider needs.
-        var lines = await _context.OrderItems.AsNoTracking()
-            .Where(i => i.OrderId == orderId && i.ShopOrder!.Status != ShopOrderStatus.Cancelled)
-            .Select(i => new
-            {
-                i.Unit,
-                i.Quantity,
-                Livestock = _context.Products.IgnoreQueryFilters()
-                    .Where(p => p.Id == i.ProductId)
-                    .Select(p => p.Category!.DeliveryClass == DeliveryClass.Livestock)
-                    .FirstOrDefault()
-            })
-            .ToListAsync(cancellationToken);
-        var loadKg = OrderLoad.EstimateKg(lines.Select(l => (l.Unit, l.Quantity)), settings);
-        var bagsThatFit = OrderLoad.BagsThatFit(OrderLoad.RequiredBag(loadKg, lines.Any(l => l.Livestock), settings)).ToList();
-
         // Pickup anchor: the shop with the largest share of the order (BR-30).
         var anchor = await _context.ShopOrders.AsNoTracking()
             .Where(s => s.OrderId == orderId)
             .OrderByDescending(s => s.Subtotal).ThenBy(s => s.Id)
             .Select(s => new { s.ShopId, ShopName = s.Shop!.Name, s.Shop.Location })
             .FirstAsync(cancellationToken);
+
+        // Dispatch profile (BR-38 bag fit, BR-47 cold box) is worked out once and kept on the order, so the worker's
+        // retries for thousands of waiting orders cost one rider query each instead of re-reading every item.
+        if (order.RequiredBag is null)
+            await BuildDispatchProfileAsync(order, settings, cancellationToken);
+        var bagsThatFit = OrderLoad.BagsThatFit(order.RequiredBag!.Value).ToList();
+        var needsCold = order.NeedsColdBox;
+        // Cold-box riders are kept for cold orders: for any other order they count as a little further away.
+        var sparePenaltyMeters = needsCold ? 0 : settings.ColdBoxSparePenaltyKm * 1000;
 
         var radiusMeters = settings.DispatchSearchRadiusKm * 1000;
         var freshSince = now.AddMinutes(-settings.DispatchLocationFreshMinutes);
@@ -100,11 +99,19 @@ public sealed class DispatchService : IDispatchService
         var roundStart = await _context.OrderStatusHistories.AsNoTracking()
             .Where(h => h.OrderId == orderId && h.ToStatus == OrderStatus.Placed)
             .MaxAsync(h => (DateTimeOffset?)h.ChangedAt, cancellationToken) ?? DateTimeOffset.MinValue;
-        var alreadyOffered = _context.DeliveryOffers.Where(o => o.OrderId == orderId && o.OfferedAt >= roundStart).Select(o => o.RiderId);
+        // An offer the system withdrew (cancel request, BR-02a) says nothing about the rider: they may be asked again.
+        // A rider who let an offer run out is asked again after a short pause (a single nearby rider must not block the
+        // order for good); a rider who declined is not asked again this round.
+        var expiredPause = now.AddMinutes(-ExpiredOfferPauseMinutes);
+        var alreadyOffered = _context.DeliveryOffers
+            .Where(o => o.OrderId == orderId && o.OfferedAt >= roundStart && o.Status != DeliveryOfferStatus.Cancelled
+                        && (o.Status != DeliveryOfferStatus.Expired || o.ExpiresAt > expiredPause))
+            .Select(o => o.RiderId);
 
         var candidate = await _context.RiderProfiles.AsNoTracking()
             .Where(r => r.IsOnShift
                         && bagsThatFit.Contains(r.BagType)
+                        && (!needsCold || r.HasColdBox)
                         && r.VerificationStatus == VerificationStatus.Approved
                         && r.CurrentLocation != null
                         && r.LastLocationAt >= freshSince
@@ -114,7 +121,7 @@ public sealed class DispatchService : IDispatchService
                         && !_context.DeliveryOffers.Any(o => o.RiderId == r.Id && o.Status == DeliveryOfferStatus.Pending)
                         && _context.UserProfiles.Any(u => u.Id == r.UserId && u.Status == UserStatus.Active)
                         && !_context.Wallets.Any(w => w.OwnerUserId == r.UserId && w.OwnerType == WalletOwnerType.Rider && w.CashInHand > cashLimit))
-            .OrderBy(r => r.CurrentLocation!.Distance(shopLocation)).ThenBy(r => r.Id)
+            .OrderBy(r => r.CurrentLocation!.Distance(shopLocation) + (r.HasColdBox ? sparePenaltyMeters : 0)).ThenBy(r => r.Id)
             .Select(r => new { r.Id, r.UserId, DistanceMeters = r.CurrentLocation!.Distance(shopLocation) })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -190,6 +197,30 @@ public sealed class DispatchService : IDispatchService
         return DispatchResult.OfferCreated;
     }
 
+    /// <summary>
+    /// Load (kg), the smallest bag that fits and whether a cold box is needed: cold goods (<c>RequiresPreservation</c>)
+    /// travelling further than <c>Dispatch.ColdBoxMinDistanceKm</c> from any of the order's shops (BR-47). Short trips
+    /// go in any bag — the goods are out of the cold for only a few minutes.
+    /// </summary>
+    private async Task BuildDispatchProfileAsync(Order order, PlatformSettingsSnapshot settings, CancellationToken cancellationToken)
+    {
+        var lines = await _context.OrderItems.AsNoTracking()
+            .Where(i => i.OrderId == order.Id && i.ShopOrder!.Status != ShopOrderStatus.Cancelled)
+            .Select(i => new
+            {
+                i.Unit,
+                i.Quantity,
+                i.ShopOrder!.DistanceKm,
+                Product = _context.Products.IgnoreQueryFilters().Where(p => p.Id == i.ProductId)
+                    .Select(p => new { Livestock = p.Category!.DeliveryClass == DeliveryClass.Livestock, Cold = p.RequiresPreservation })
+                    .FirstOrDefault()
+            })
+            .ToListAsync(cancellationToken);
+        order.LoadKg = OrderLoad.EstimateKg(lines.Select(l => (l.Unit, l.Quantity)), settings);
+        order.RequiredBag = OrderLoad.RequiredBag(order.LoadKg.Value, lines.Any(l => l.Product != null && l.Product.Livestock), settings);
+        order.NeedsColdBox = lines.Any(l => l.Product != null && l.Product.Cold && l.DistanceKm > settings.ColdBoxMinDistanceKm);
+    }
+
     public async Task<int> ExpireOffersAsync(CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
@@ -211,6 +242,37 @@ public sealed class DispatchService : IDispatchService
         }
 
         return expired.Count;
+    }
+
+    /// <summary>
+    /// A rider just came online: offer the waiting orders around them now instead of at the worker's next retry.
+    /// Nearest pickup first, at most <paramref name="take"/> orders; stops once this rider has an offer.
+    /// </summary>
+    public async Task<int> DispatchNearbyAsync(Guid riderId, double latitude, double longitude, CancellationToken cancellationToken, int take = 10)
+    {
+        var settings = await _settings.GetAsync(cancellationToken);
+        var point = GeoPoints.Create(latitude, longitude);
+        var radiusMeters = settings.DispatchSearchRadiusKm * 1000;
+        var orderIds = await _context.ShopOrders.AsNoTracking()
+            .Where(s => s.Order!.Status == OrderStatus.Placed
+                        && s.Shop!.Location.IsWithinDistance(point, radiusMeters)
+                        && !_context.ShopOrders.Any(x => x.OrderId == s.OrderId && x.Status == ShopOrderStatus.Pending)
+                        && !_context.OrderCancelRequests.Any(r => r.OrderId == s.OrderId && r.Status == CancelRequestStatus.Pending)
+                        && !_context.DeliveryOffers.Any(d => d.OrderId == s.OrderId && d.Status == DeliveryOfferStatus.Pending))
+            .OrderBy(s => s.Shop!.Location.Distance(point)).ThenBy(s => s.OrderId)
+            .Select(s => s.OrderId)
+            .Take(take * 2)
+            .ToListAsync(cancellationToken);
+
+        var tried = 0;
+        foreach (var id in orderIds.Distinct().Take(take))
+        {
+            tried++;
+            await TryDispatchAsync(id, cancellationToken);
+            if (await _context.DeliveryOffers.AnyAsync(o => o.RiderId == riderId && o.Status == DeliveryOfferStatus.Pending, cancellationToken))
+                break;
+        }
+        return tried;
     }
 
     public async Task<int> RetryWaitingOrdersAsync(CancellationToken cancellationToken)

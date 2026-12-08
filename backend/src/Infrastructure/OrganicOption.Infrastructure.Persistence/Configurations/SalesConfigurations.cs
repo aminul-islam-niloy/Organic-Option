@@ -67,6 +67,9 @@ public class ShopOrderConfiguration : IEntityTypeConfiguration<ShopOrder>
         entity.HasMany(e => e.Items).WithOne(i => i.ShopOrder).HasForeignKey(i => i.ShopOrderId).OnDelete(DeleteBehavior.Cascade);
         entity.HasIndex(e => new { e.ShopId, e.Status, e.CreatedDateTime });
         entity.HasIndex(e => e.OrderId);
+        // BR-48 reminder scan: only shop orders with a running freshness timer.
+        entity.HasIndex(e => e.HandOverBy, "IX_ShopOrders_HandOverBy_Open")
+            .HasFilter("\"HandOverBy\" IS NOT NULL AND \"HandOverReminderAt\" IS NULL AND \"ReleasedAt\" IS NULL");
     }
 }
 

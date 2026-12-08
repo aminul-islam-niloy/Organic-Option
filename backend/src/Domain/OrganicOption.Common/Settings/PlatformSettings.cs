@@ -28,6 +28,9 @@ public static class PlatformSettingKeys
     public const string ComplaintWindowHours = "Complaint.WindowHours";
     public const string ComplaintFinesBeforeSuspension = "Complaint.FinesBeforeSuspension";
     public const string ComplaintFineWindowDays = "Complaint.FineWindowDays";
+    public const string ColdBoxMinDistanceKm = "Dispatch.ColdBoxMinDistanceKm";
+    public const string ColdBoxSparePenaltyKm = "Dispatch.ColdBoxSparePenaltyKm";
+    public const string FreshHandOverMinutes = "Shop.FreshHandOverMinutes";
 }
 
 /// <summary>Typed snapshot of <c>config.PlatformSettings</c>. Defaults keep legacy behaviour.</summary>
@@ -59,6 +62,12 @@ public sealed class PlatformSettingsSnapshot
     /// <summary>BR-44: this many fines within <see cref="ComplaintFineWindowDays"/> suspend the shop (0 = never).</summary>
     public int ComplaintFinesBeforeSuspension { get; init; } = 3;
     public int ComplaintFineWindowDays { get; init; } = 90;
+    /// <summary>BR-47: cold goods travelling further than this (shop → customer, km) need a rider with a cold box.</summary>
+    public double ColdBoxMinDistanceKm { get; init; } = 5;
+    /// <summary>BR-47: a cold-box rider counts this many km further away for orders that do not need the box (keeps them free).</summary>
+    public double ColdBoxSparePenaltyKm { get; init; } = 1.5;
+    /// <summary>BR-48: minutes after accepting an order with fresh / cold goods by which the shop hands it over.</summary>
+    public int FreshHandOverMinutes { get; init; } = 45;
 }
 
 public interface IPlatformSettings
@@ -110,7 +119,10 @@ public sealed class PlatformSettingsService : IPlatformSettings
             LoadKgPerDozen = Dec(values, PlatformSettingKeys.LoadKgPerDozen, d.LoadKgPerDozen),
             ComplaintWindowHours = Int(values, PlatformSettingKeys.ComplaintWindowHours, d.ComplaintWindowHours),
             ComplaintFinesBeforeSuspension = Int(values, PlatformSettingKeys.ComplaintFinesBeforeSuspension, d.ComplaintFinesBeforeSuspension),
-            ComplaintFineWindowDays = Int(values, PlatformSettingKeys.ComplaintFineWindowDays, d.ComplaintFineWindowDays)
+            ComplaintFineWindowDays = Int(values, PlatformSettingKeys.ComplaintFineWindowDays, d.ComplaintFineWindowDays),
+            ColdBoxMinDistanceKm = (double)Dec(values, PlatformSettingKeys.ColdBoxMinDistanceKm, (decimal)d.ColdBoxMinDistanceKm),
+            ColdBoxSparePenaltyKm = (double)Dec(values, PlatformSettingKeys.ColdBoxSparePenaltyKm, (decimal)d.ColdBoxSparePenaltyKm),
+            FreshHandOverMinutes = Int(values, PlatformSettingKeys.FreshHandOverMinutes, d.FreshHandOverMinutes)
         };
 
         _cache.Set(CacheKey, snapshot, TimeSpan.FromMinutes(5));

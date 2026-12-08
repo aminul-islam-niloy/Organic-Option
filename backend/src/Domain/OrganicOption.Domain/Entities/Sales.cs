@@ -40,6 +40,13 @@ public class Order : AuditableEntity
     public DateTimeOffset? DeliveredAt { get; set; }
     public int DispatchAttempts { get; set; }
     public DateTimeOffset? LastDispatchAt { get; set; }
+    /// <summary>
+    /// Dispatch profile, worked out once at the first rider search (BR-38 / BR-47) so worker retries do not read the
+    /// items again: estimated load, the smallest bag that fits, and whether a cold box is required.
+    /// </summary>
+    public decimal? LoadKg { get; set; }
+    public BagType? RequiredBag { get; set; }
+    public bool NeedsColdBox { get; set; }
 
     public uint RowVersion { get; set; }
 
@@ -66,6 +73,10 @@ public class ShopOrder : AuditOnlyEntity
     public decimal FarmerEarning { get; set; }
     /// <summary>When the shop accepted the order (BR-37); null while it waits for the shop.</summary>
     public DateTimeOffset? AcceptedAt { get; set; }
+    /// <summary>BR-48 freshness timer: fresh / cold goods must be handed to the rider by then (null = no timer).</summary>
+    public DateTimeOffset? HandOverBy { get; set; }
+    /// <summary>When the "hand over now" reminder went out (sent once).</summary>
+    public DateTimeOffset? HandOverReminderAt { get; set; }
     public DateTimeOffset? ReleasedAt { get; set; }
 
     public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();

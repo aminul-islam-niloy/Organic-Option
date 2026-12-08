@@ -44,7 +44,7 @@ public sealed class WalletLedger : IWalletLedger
     {
         var newBalance = wallet.Balance + balanceChange;
         var newCash = wallet.CashInHand + cashInHandChange;
-        if (newBalance < 0)
+        if (newBalance < 0 && balanceChange < 0 && !MayGoNegative(wallet, type))
             throw new BadRequestException("Insufficient balance.");
         if (newCash < 0)
             throw new BadRequestException("The amount is larger than the cash in hand.");
@@ -70,4 +70,12 @@ public sealed class WalletLedger : IWalletLedger
         _context.WalletTransactions.Add(transaction);
         return transaction;
     }
+
+    /// <summary>
+    /// The platform pays refunds even before it has earned anything; a farmer / rider fined or charged more than their
+    /// balance owes the rest (later earnings pay it off). Money a person takes out (withdrawal) never may go below zero.
+    /// </summary>
+    private static bool MayGoNegative(Wallet wallet, WalletTransactionType type) =>
+        wallet.OwnerType == WalletOwnerType.Platform
+        || type is WalletTransactionType.Fine or WalletTransactionType.Refund or WalletTransactionType.ReturnCharge or WalletTransactionType.Adjustment;
 }

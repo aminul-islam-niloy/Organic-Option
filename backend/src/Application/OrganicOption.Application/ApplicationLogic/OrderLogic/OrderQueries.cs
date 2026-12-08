@@ -268,7 +268,7 @@ public class GetMyShopOrdersQuery : PagedRequest, IRequest<PagedResult<FarmerSho
             PaymentMethod = s.Order.PaymentMethod,
             CustomerArea = (s.Order.DeliveryAddress.Area ?? "") + ", " + (s.Order.DeliveryAddress.District ?? ""),
             Subtotal = s.Subtotal, DiscountTotal = s.DiscountTotal, FarmerEarning = s.FarmerEarning, PlacedAt = s.Order.PlacedAt, ReleasedAt = s.ReleasedAt,
-            AcceptedAt = s.AcceptedAt,
+            AcceptedAt = s.AcceptedAt, HandOverBy = s.ReleasedAt == null ? s.HandOverBy : null,
             CancelRequestReason = s.Order.CancelRequests.Where(r => r.Status == CancelRequestStatus.Pending).Select(r => r.Reason).FirstOrDefault(),
             WaitingSince = s.Status == ShopOrderStatus.Pending
                 ? s.Order.StatusHistory.Where(h => h.ToStatus == OrderStatus.Placed).Max(h => (DateTimeOffset?)h.ChangedAt)

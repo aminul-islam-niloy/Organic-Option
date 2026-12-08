@@ -48,6 +48,9 @@ public class DeliveryOfferConfiguration : IEntityTypeConfiguration<DeliveryOffer
         entity.HasIndex(e => e.OrderId);
         // Only one pending offer per order at a time.
         entity.HasIndex(e => e.OrderId, "UX_DeliveryOffers_OrderId_Pending").IsUnique().HasFilter("\"Status\" = 'pending'");
+        // ... and one pending offer per rider: two dispatchers (API + worker, or several API instances) can never put
+        // two offers on the same rider's screen at once under load; the loser retries on the next round.
+        entity.HasIndex(e => e.RiderId, "UX_DeliveryOffers_RiderId_Pending").IsUnique().HasFilter("\"Status\" = 'pending'");
     }
 }
 

@@ -54,6 +54,18 @@ internal sealed class CancelRequestExpiryJob : ScheduledJob
         services.GetRequiredService<IMediator>().Send(new ExpireCancelRequestsCommand(), cancellationToken);
 }
 
+/// <summary>Reminds shops (and admins) once when fresh / cold goods were not handed over in time (BR-48).</summary>
+internal sealed class FreshHandOverReminderJob : ScheduledJob
+{
+    public FreshHandOverReminderJob(IServiceScopeFactory scopeFactory, ILogger<FreshHandOverReminderJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "sales.fresh_handover_reminder";
+    protected override TimeSpan Interval => TimeSpan.FromSeconds(60);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new RemindOverdueHandOversCommand(), cancellationToken);
+}
+
 /// <summary>Marks expired products and warns farmers 24 h before expiry (BR-62).</summary>
 internal sealed class ProductExpiryJob : ScheduledJob
 {

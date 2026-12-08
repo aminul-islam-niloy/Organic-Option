@@ -26,6 +26,7 @@ Role: `customer`. Guest browsing is allowed; login is required for cart, checkou
 | C16 | Profile | Name, phone, avatar, language (en/bn), addresses, change password, logout, delete account request | `Profile/*`, `CustomerAddress/*`, `Authentication/ChangePassword` | |
 | C17 | Help & feedback | Send feedback/complaint (optionally about an order) | `Feedback/Create` | |
 | C18 | Become a seller / rider | Shortcut that opens the farmer/rider app store link or calls onboarding | `Onboarding/Apply` | auth §4.4 |
+| C20 | Request order (planned, RQ-09) | Own list without picking products: rows of name (category suggestion), quantity, unit, expected price; address; "any shop nearby" or a chosen shop; live estimate (subtotal, delivery ৳min–max, total); my requests with the shops' quotes side by side → accept → payment → normal order page. Entry: top bar, home card, empty search ("Can't find it? Request it"), shop page | `CustomerOrderRequest/Estimate`, `Create`, `GetAll`, `Get`, `Cancel`, `AcceptQuote` | BR-46, BR-14 |
 | C19 | Auth | Login, register, verify email notice, forgot password | `Authentication/*` with `appType = Customer` | auth §4 |
 
 ## Key flows

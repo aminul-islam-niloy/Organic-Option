@@ -149,6 +149,8 @@ public class FarmerShopOrderModel
     public DateTimeOffset? AcceptBy { get; set; }
     /// <summary>Start of the acceptance clock (the order's latest move to <c>placed</c>); only used to compute <see cref="AcceptBy"/>.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public DateTimeOffset? WaitingSince { get; set; }
+    /// <summary>BR-48 freshness timer: hand fresh / cold goods to the rider by then (null = no timer).</summary>
+    public DateTimeOffset? HandOverBy { get; set; }
     /// <summary>The customer's open cancel request (BR-02a) — the shop approves or declines it.</summary>
     public string? CancelRequestReason { get; set; }
     public OrderRiderModel? Rider { get; set; }

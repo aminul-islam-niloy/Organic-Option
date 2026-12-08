@@ -82,6 +82,22 @@ public class ProductImageConfiguration : IEntityTypeConfiguration<ProductImage>
     }
 }
 
+public class ProductPriceHistoryConfiguration : IEntityTypeConfiguration<ProductPriceHistory>
+{
+    public void Configure(EntityTypeBuilder<ProductPriceHistory> entity)
+    {
+        entity.ToTable("ProductPriceHistories", Schemas.Catalog);
+        entity.HasGuidKey();
+        entity.Property(e => e.DiscountPercent).HasPrecision(5, 2);
+        entity.HasOne(e => e.Product).WithMany().HasForeignKey(e => e.ProductId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne<Shop>().WithMany().HasForeignKey(e => e.ShopId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasOne<ProductCategory>().WithMany().HasForeignKey(e => e.CategoryId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasIndex(e => new { e.ProductId, e.ChangedAt });
+        // Price guide trend: category + unit over the last 30 days.
+        entity.HasIndex(e => new { e.CategoryId, e.Unit, e.ChangedAt });
+    }
+}
+
 public class StockMovementConfiguration : IEntityTypeConfiguration<StockMovement>
 {
     public void Configure(EntityTypeBuilder<StockMovement> entity)

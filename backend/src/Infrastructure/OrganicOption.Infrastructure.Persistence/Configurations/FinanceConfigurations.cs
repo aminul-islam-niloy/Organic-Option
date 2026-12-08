@@ -8,11 +8,9 @@ public class WalletConfiguration : IEntityTypeConfiguration<Wallet>
 {
     public void Configure(EntityTypeBuilder<Wallet> entity)
     {
-        entity.ToTable("Wallets", Schemas.Finance, t =>
-        {
-            t.HasCheckConstraint("CK_Wallets_Balance", "\"Balance\" >= 0");
-            t.HasCheckConstraint("CK_Wallets_CashInHand", "\"CashInHand\" >= 0");
-        });
+        // Balance may go below zero: a fine / refund / return charge larger than the balance is a debt that later
+        // earnings pay off (BR-44); withdrawals still need a positive balance (WalletLedger, RequestWithdrawal).
+        entity.ToTable("Wallets", Schemas.Finance, t => t.HasCheckConstraint("CK_Wallets_CashInHand", "\"CashInHand\" >= 0"));
         entity.HasGuidKey();
         entity.ConfigureAudit();
         entity.Property(e => e.RowVersion).IsRowVersion();

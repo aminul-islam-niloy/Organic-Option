@@ -1,0 +1,130 @@
+"""Shared helpers for the newer live scripts (e2e_cold_chain.py, …). Same conventions as e2e_flow.py."""
+import json, os, subprocess, sys, time, uuid, urllib.request, urllib.error, urllib.parse
+
+sys.stdout.reconfigure(encoding="utf-8")
+API = "http://localhost:5001/api"
+KC = "http://localhost:8180"
+REALM = "organic-option"
+PSQL = r"C:\Program Files\PostgreSQL\18\bin\psql.exe"
+env = dict(l.split("=", 1) for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if "=" in l and not l.startswith("#"))
+stamp = str(int(time.time()))
+results = []
+
+
+def call(method, path, body=None, token=None, expect=200, locale=None, raw=None, content_type="application/json"):
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    req = urllib.request.Request(f"{API}/{path}", data=data, method=method)
+    req.add_header("Content-Type", content_type)
+    if token: req.add_header("Authorization", f"Bearer {token}")
+    if locale: req.add_header("X-Locale", locale)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            status, text = r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        status, text = e.code, e.read().decode()
+    payload = json.loads(text) if text and text[0] in "[{\"" else text
+    ok = status in expect if isinstance(expect, tuple) else status == expect
+    if not ok:
+        raise SystemExit(f"FAIL {method} {path}: {status} {text[:400]}")
+    return payload
+
+
+def step(name, value=None):
+    results.append(name)
+    print(f"  ok  {name}" + (f"  ->  {value}" if value is not None else ""))
+
+
+def check(name, condition, value=None):
+    if not condition:
+        raise SystemExit(f"FAIL {name}: {value}")
+    step(name, value)
+
+
+def sql(query):
+    return subprocess.run([PSQL, "-h", "localhost", "-U", "postgres", "-d", "OrganicOption_Dev", "-At", "-c", query],
+                          env={**os.environ, "PGPASSWORD": "999999999"}, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def wait_for(fn, seconds, every=1.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        value = fn()
+        if value: return value
+        time.sleep(every)
+    return None
+
+
+def kc_admin_token():
+    data = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": "backend-admin",
+                                   "client_secret": env["ORGANIC_BACKEND_ADMIN_SECRET"]}).encode()
+    with urllib.request.urlopen(f"{KC}/realms/{REALM}/protocol/openid-connect/token", data) as r:
+        return json.loads(r.read())["access_token"]
+
+
+def admin_login():
+    return call("POST", "Authentication/Login", {"userName": "superadmin@organicoption.local", "password": env["ORGANIC_SUPERADMIN_PASSWORD"],
+                                                  "appType": "admin"})["accessToken"]
+
+
+def register(first, app, locale="en"):
+    email = f"{first.lower()}.{stamp}@test.organicoption.local"
+    r = call("POST", "Authentication/Register", {"firstName": first, "lastName": "Test", "email": email, "phoneNumber": "01711000000",
+                                                  "password": "Test1234pass", "appType": app, "locale": locale})
+    req = urllib.request.Request(f"{KC}/admin/realms/{REALM}/users/{r['userId']}", data=json.dumps({"emailVerified": True}).encode(), method="PUT")
+    req.add_header("Content-Type", "application/json"); req.add_header("Authorization", f"Bearer {kc_admin_token()}")
+    urllib.request.urlopen(req).read()
+    return email, call("POST", "Authentication/Login", {"userName": email, "password": "Test1234pass", "appType": app})["accessToken"]
+
+
+def approved_farmer(A, name, lat, lon, nid="5555555555555"):
+    email, F = register(name, "farmer")
+    call("POST", "FarmerProfile/Upsert", {"nationalId": nid, "farmName": name, "farmingExperienceYears": 2}, token=F)
+    shop_id = call("POST", "FarmerShop/Save", {"name": f"{name} {stamp}", "description": "Live test shop", "contactPhone": "01700000011",
+                                              "address": {"district": "Dhaka", "area": "Test area", "addressLine": "Road 1"},
+                                              "latitude": lat, "longitude": lon}, token=F)
+    q = call("POST", "AdminVerification/Queue", {"kind": "farmer", "status": "pending", "pageSize": 100}, token=A)
+    call("POST", "AdminVerification/Review", {"kind": "farmer", "profileId": next(i for i in q["items"] if i["email"] == email)["profileId"],
+                                              "decision": "approved"}, token=A)
+    return F, shop_id
+
+
+def approved_rider(A, name, lat, lon, cold_box=False, bag="large", nid="6666666666666"):
+    email, R = register(name, "rider")
+    call("POST", "RiderProfile/Upsert", {"nationalId": nid, "dateOfBirth": "1997-07-07", "phoneNumber": "01800000011",
+                                         "address": {"district": "Dhaka", "area": "Test area", "addressLine": "Road 2"},
+                                         "vehicleType": "motorcycle", "bagType": bag, "hasColdBox": cold_box, "drivingLicenseNo": "DK" + nid[:6]}, token=R)
+    q = call("POST", "AdminVerification/Queue", {"kind": "rider", "status": "pending", "pageSize": 100}, token=A)
+    call("POST", "AdminVerification/Review", {"kind": "rider", "profileId": next(i for i in q["items"] if i["email"] == email)["profileId"],
+                                              "decision": "approved"}, token=A)
+    call("POST", "RiderShift/Start", {"vehicleType": "motorcycle", "bagType": bag, "hasColdBox": cold_box, "latitude": lat, "longitude": lon}, token=R)
+    return R
+
+
+def product(F, category_id, name, price=100, unit="kg", stock=50, cold=False):
+    expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5 * 86400))
+    return call("POST", "FarmerProduct/Upsert", {"name": f"{name} {stamp}", "categoryId": category_id, "unit": unit, "unitPrice": price,
+                                                "stockQuantity": stock, "minOrderQuantity": 1, "expiresAt": expires,
+                                                "requiresPreservation": cold}, token=F)
+
+
+def address(C, lat, lon, label="home"):
+    return call("POST", "Profile/UpsertAddress", {"label": label, "recipientName": "Live Customer", "phoneNumber": "01711000000",
+                                                 "address": {"district": "Dhaka", "area": "Test area", "addressLine": "House 3"},
+                                                 "latitude": lat, "longitude": lon, "isDefault": True}, token=C)
+
+
+def place(C, product_id, address_id, qty=2):
+    call("POST", "CustomerCart/Clear", token=C)
+    call("POST", "CustomerCart/SetItem", {"productId": product_id, "quantity": qty, "increment": False}, token=C)
+    quote = call("POST", "CustomerCheckout/Quote", {"target": {"addressId": address_id}}, token=C)
+    return call("POST", "CustomerCheckout/PlaceOrder", {"target": {"addressId": address_id}, "paymentMethod": "cash_on_delivery",
+                                                       "expectedTotal": quote["total"]}, token=C)
+
+
+def shop_order(F, order_id):
+    return next(i for i in call("POST", "FarmerOrder/GetAll", {"pageSize": 50}, token=F)["items"] if i["orderId"] == order_id)
+
+
+def offer_of(token):
+    o = call("GET", "RiderOffer/Current", token=token, expect=(200, 204))
+    return o if o else None

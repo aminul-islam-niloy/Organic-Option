@@ -25,12 +25,14 @@ public class AcceptShopOrderCommand : IRequest<bool>
         private readonly ICoreService _service;
         private readonly INotificationService _notifications;
         private readonly IDispatchService _dispatch;
+        private readonly IPlatformSettings _settings;
 
-        public Handler(ICoreService service, INotificationService notifications, IDispatchService dispatch)
+        public Handler(ICoreService service, INotificationService notifications, IDispatchService dispatch, IPlatformSettings settings)
         {
             _service = service;
             _notifications = notifications;
             _dispatch = dispatch;
+            _settings = settings;
         }
 
         public async Task<bool> Handle(AcceptShopOrderCommand request, CancellationToken cancellationToken)
@@ -45,6 +47,12 @@ public class AcceptShopOrderCommand : IRequest<bool>
 
             shopOrder.Status = ShopOrderStatus.Preparing;
             shopOrder.AcceptedAt = DateTimeOffset.UtcNow;
+            // BR-48 freshness timer: perishable ("kacha mal") or cold goods must leave the shop quickly.
+            var fresh = await _service.Context.OrderItems.AnyAsync(i => i.ShopOrderId == shopOrder.Id
+                && _service.Context.Products.IgnoreQueryFilters().Any(p => p.Id == i.ProductId && (p.RequiresPreservation || !p.Category!.IsReturnable)),
+                cancellationToken);
+            if (fresh)
+                shopOrder.HandOverBy = shopOrder.AcceptedAt.Value.AddMinutes((await _settings.GetAsync(cancellationToken)).FreshHandOverMinutes);
             await _notifications.QueueAsync(new NotificationRequest(order.CustomerId, NotificationType.OrderAcceptedByShop,
                 new object?[] { order.OrderNo, shop.Name }, $"/orders/{order.Id}", nameof(Order), order.Id), cancellationToken);
             try
@@ -178,5 +186,50 @@ internal static class ShopAcceptance
         var shopOwners = await context.ShopOrders.Where(s => s.OrderId == order.Id).Select(s => s.Shop!.OwnerUserId).Distinct().ToListAsync(cancellationToken);
         await notifications.QueueAsync(shopOwners.Select(u => new NotificationRequest(u, NotificationType.OrderCancelled,
             new object?[] { order.OrderNo }, $"/orders/{order.Id}", nameof(Order), order.Id)), cancellationToken);
+    }
+}
+
+/// <summary>
+/// BR-48 freshness timer: shop orders with fresh / cold goods still not handed over after <c>HandOverBy</c> get one
+/// reminder to the farmer (and the admins). Batch-limited and idempotent (<c>HandOverReminderAt</c> is set once).
+/// </summary>
+public class RemindOverdueHandOversCommand : IRequest<int>
+{
+    public class Handler : IRequestHandler<RemindOverdueHandOversCommand, int>
+    {
+        private readonly ICoreService _service;
+        private readonly INotificationService _notifications;
+
+        public Handler(ICoreService service, INotificationService notifications)
+        {
+            _service = service;
+            _notifications = notifications;
+        }
+
+        public async Task<int> Handle(RemindOverdueHandOversCommand request, CancellationToken cancellationToken)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var due = await _service.Context.ShopOrders
+                .Where(s => s.HandOverBy != null && s.HandOverBy < now && s.HandOverReminderAt == null && s.ReleasedAt == null
+                            && (s.Status == ShopOrderStatus.Preparing || s.Status == ShopOrderStatus.ReadyForPickup)
+                            && s.Order!.Status != OrderStatus.Cancelled)
+                .OrderBy(s => s.HandOverBy).ThenBy(s => s.Id)
+                .Select(s => new { ShopOrder = s, s.Order!.OrderNo, s.Shop!.OwnerUserId })
+                .Take(200)
+                .ToListAsync(cancellationToken);
+            if (due.Count == 0) return 0;
+
+            foreach (var d in due)
+            {
+                d.ShopOrder.HandOverReminderAt = now;
+                var args = new object?[] { d.OrderNo };
+                await _notifications.QueueAsync(new NotificationRequest(d.OwnerUserId, NotificationType.HandOverDue, args, "/orders",
+                    nameof(ShopOrder), d.ShopOrder.Id), cancellationToken);
+                await _notifications.QueueForAdminsAsync(NotificationType.HandOverDue, args, $"/orders/{d.ShopOrder.OrderId}", nameof(ShopOrder), d.ShopOrder.Id, cancellationToken);
+            }
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            return due.Count;
+        }
     }
 }

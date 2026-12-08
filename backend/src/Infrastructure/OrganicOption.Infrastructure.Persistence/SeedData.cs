@@ -39,6 +39,8 @@ internal static class SeedData
             DeliveryClass = c.Class,
             SortOrder = i + 1,
             IsActive = true,
+            // BR-44: only shelf-stable goods can be sent back; fresh goods ("kacha mal") are complaint-only.
+            IsReturnable = c.Slug is "crops-grains" or "honey-oil" or "spices",
             CreatedBy = "SYSTEM",
             CreatedDateTime = SeedTime
         });
@@ -91,7 +93,10 @@ internal static class SeedData
             S(PlatformSettingKeys.LoadKgPerDozen, "0.75", SettingValueType.Decimal, "Weight assumed per dozen when estimating an order's load (kg)"),
             S(PlatformSettingKeys.ComplaintWindowHours, "24", SettingValueType.Integer, "Hours after delivery a complaint or return can be filed"),
             S(PlatformSettingKeys.ComplaintFinesBeforeSuspension, "3", SettingValueType.Integer, "Fines within the fine window that suspend a shop (0 = never)"),
-            S(PlatformSettingKeys.ComplaintFineWindowDays, "90", SettingValueType.Integer, "Days counted for the fines that suspend a shop")
+            S(PlatformSettingKeys.ComplaintFineWindowDays, "90", SettingValueType.Integer, "Days counted for the fines that suspend a shop"),
+            S(PlatformSettingKeys.ColdBoxMinDistanceKm, "5", SettingValueType.Decimal, "Cold goods travelling further than this (km, shop to customer) need a rider with a cold box"),
+            S(PlatformSettingKeys.ColdBoxSparePenaltyKm, "1.5", SettingValueType.Decimal, "Cold-box riders count this many km further away for orders without cold goods (keeps them free)"),
+            S(PlatformSettingKeys.FreshHandOverMinutes, "45", SettingValueType.Integer, "Minutes after accepting an order with fresh / cold goods by which the shop hands it over")
         };
     }
 }

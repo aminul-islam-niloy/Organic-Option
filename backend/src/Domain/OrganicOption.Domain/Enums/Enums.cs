@@ -406,6 +406,7 @@ public enum NotificationType
     ReturnApproved = 32,
     ShopFined = 33,
     ShopSuspended = 34,
+    HandOverDue = 35,
     OfferCreated = 30,
     OfferWithdrawn = 31,
     ProductExpiring = 40,

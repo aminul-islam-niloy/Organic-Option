@@ -1,3 +1,4 @@
+using OrganicOption.Application.Services;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
@@ -26,6 +27,7 @@ public class RiderProfileModel
     public bool IsOnShift { get; set; }
     public VehicleType VehicleType { get; set; }
     public BagType BagType { get; set; }
+    public bool HasColdBox { get; set; }
     public decimal AverageRating { get; set; }
     public int CompletedDeliveries { get; set; }
 }
@@ -37,6 +39,7 @@ public class RiderShiftModel
     public DateTimeOffset? StartedAt { get; set; }
     public VehicleType VehicleType { get; set; }
     public BagType BagType { get; set; }
+    public bool HasColdBox { get; set; }
     public decimal CashInHand { get; set; }
     public decimal CashInHandLimit { get; set; }
     public bool CanReceiveOffers { get; set; }
@@ -76,7 +79,7 @@ public class GetMyRiderProfileQuery : IRequest<RiderProfileModel>
                         Area = r.Address.Area, AddressLine = r.Address.AddressLine, PostCode = r.Address.PostCode
                     },
                     VerificationStatus = r.VerificationStatus, RejectionReason = r.RejectionReason, IsOnShift = r.IsOnShift,
-                    VehicleType = r.VehicleType, BagType = r.BagType, AverageRating = r.AverageRating, CompletedDeliveries = r.CompletedDeliveries
+                    VehicleType = r.VehicleType, BagType = r.BagType, HasColdBox = r.HasColdBox, AverageRating = r.AverageRating, CompletedDeliveries = r.CompletedDeliveries
                 })
                 .FirstOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException(ErrorMessages.RiderProfileRequired);
@@ -92,6 +95,8 @@ public class UpsertMyRiderProfileCommand : IRequest<Guid>
     public AddressModel Address { get; set; } = new();
     public VehicleType VehicleType { get; set; } = VehicleType.Bicycle;
     public BagType BagType { get; set; } = BagType.Medium;
+    /// <summary>BR-47: owns an insulated / frozen box for cold goods.</summary>
+    public bool HasColdBox { get; set; }
 
     public class Handler : IRequestHandler<UpsertMyRiderProfileCommand, Guid>
     {
@@ -117,6 +122,7 @@ public class UpsertMyRiderProfileCommand : IRequest<Guid>
             rider.Address = request.Address.ToEntity();
             rider.VehicleType = request.VehicleType;
             rider.BagType = request.BagType;
+            rider.HasColdBox = request.HasColdBox;
             if (rider.VerificationStatus == VerificationStatus.Rejected)
             {
                 rider.VerificationStatus = VerificationStatus.Pending;
@@ -172,7 +178,7 @@ public class GetMyShiftQuery : IRequest<RiderShiftModel>
 
             return new RiderShiftModel
             {
-                IsOnShift = rider.IsOnShift, ShiftId = shift?.Id, StartedAt = shift?.StartedAt, VehicleType = rider.VehicleType, BagType = rider.BagType,
+                IsOnShift = rider.IsOnShift, ShiftId = shift?.Id, StartedAt = shift?.StartedAt, VehicleType = rider.VehicleType, BagType = rider.BagType, HasColdBox = rider.HasColdBox,
                 CashInHand = cash, CashInHandLimit = settings.RiderCashInHandLimit, CanReceiveOffers = blocked is null, BlockedReason = blocked
             };
         }
@@ -183,13 +189,21 @@ public class StartShiftCommand : IRequest<Guid>
 {
     public VehicleType VehicleType { get; set; }
     public BagType BagType { get; set; }
+    /// <summary>BR-47: carrying a cold box this shift (cold goods on long trips are offered only to these riders).</summary>
+    public bool HasColdBox { get; set; }
     public double Latitude { get; set; }
     public double Longitude { get; set; }
 
     public class Handler : IRequestHandler<StartShiftCommand, Guid>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IDispatchService _dispatch;
+
+        public Handler(ICoreService service, IDispatchService dispatch)
+        {
+            _service = service;
+            _dispatch = dispatch;
+        }
 
         public async Task<Guid> Handle(StartShiftCommand request, CancellationToken cancellationToken)
         {
@@ -201,15 +215,18 @@ public class StartShiftCommand : IRequest<Guid>
             var location = GeoPoints.Create(request.Latitude, request.Longitude);
             var shift = new RiderShift
             {
-                Id = Guid.NewGuid(), RiderId = rider.Id, StartedAt = now, VehicleType = request.VehicleType, BagType = request.BagType, StartLocation = location
+                Id = Guid.NewGuid(), RiderId = rider.Id, StartedAt = now, VehicleType = request.VehicleType, BagType = request.BagType, HasColdBox = request.HasColdBox, StartLocation = location
             };
             _service.Context.RiderShifts.Add(shift);
             rider.IsOnShift = true;
             rider.VehicleType = request.VehicleType;
             rider.BagType = request.BagType;
+            rider.HasColdBox = request.HasColdBox;
             rider.CurrentLocation = location;
             rider.LastLocationAt = now;
             await _service.Context.SaveChangesAsync(cancellationToken);
+            // Orders already waiting nearby are offered now, not at the worker's next retry.
+            await _dispatch.DispatchNearbyAsync(rider.Id, request.Latitude, request.Longitude, cancellationToken);
             return shift.Id;
         }
     }

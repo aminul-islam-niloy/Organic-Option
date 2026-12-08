@@ -31,6 +31,7 @@ public interface ICoreDbContext
     DbSet<Product> Products { get; }
     DbSet<ProductImage> ProductImages { get; }
     DbSet<StockMovement> StockMovements { get; }
+    DbSet<ProductPriceHistory> ProductPriceHistories { get; }
 
     // sales
     DbSet<CartItem> CartItems { get; }

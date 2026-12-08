@@ -10,6 +10,8 @@ using OrganicOption.Shared.Base;
 using OrganicOption.Shared.Models;
 using OrganicOption.Shared.Security;
 using OrganicOption.Application.ApplicationLogic.ComplaintLogic;
+using OrganicOption.Application.ApplicationLogic.WalletLogic;
+using OrganicOption.Domain.Enums;
 
 namespace OrganicOption.WebApi.Controllers.Customer;
 
@@ -126,4 +128,19 @@ public class CustomerComplaintController : BaseController
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ComplaintDetailModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetMyComplaintQuery { Id = id }, ct));
+}
+
+/// <summary>The customer's wallet: refunds from complaints / returns (BR-44) and cancelled paid orders.</summary>
+[AuthorizeCustomer]
+public class CustomerWalletController : BaseController
+{
+    [HttpGet]
+    public async Task<ActionResult<WalletModel>> Get(CancellationToken ct) => Ok(await Mediator.Send(new GetMyWalletQuery { OwnerType = WalletOwnerType.Customer }, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<WalletTransactionModel>>> Transactions(GetMyWalletTransactionsQuery query, CancellationToken ct)
+    {
+        query.OwnerType = WalletOwnerType.Customer;
+        return Ok(await Mediator.Send(query, ct));
+    }
 }

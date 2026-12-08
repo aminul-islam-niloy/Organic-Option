@@ -44,6 +44,7 @@ public class CoreDbContext : DbContext, ICoreDbContext
     public DbSet<Product> Products => Set<Product>();
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+    public DbSet<ProductPriceHistory> ProductPriceHistories => Set<ProductPriceHistory>();
 
     // sales
     public DbSet<CartItem> CartItems => Set<CartItem>();

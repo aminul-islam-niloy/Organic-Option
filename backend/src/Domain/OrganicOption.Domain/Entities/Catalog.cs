@@ -65,6 +65,21 @@ public class ProductImage : BaseEntity
     public int SortOrder { get; set; }
 }
 
+/// <summary>RQ-14: one row per price change (create, price or discount edit) — feeds the farmers' price guide.</summary>
+public class ProductPriceHistory : BaseEntity
+{
+    public Guid ProductId { get; set; }
+    public Product? Product { get; set; }
+    public Guid ShopId { get; set; }
+    public Guid CategoryId { get; set; }
+    public ProductUnit Unit { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal DiscountPercent { get; set; }
+    /// <summary>Price after discount at that time.</summary>
+    public decimal EffectivePrice { get; set; }
+    public DateTimeOffset ChangedAt { get; set; }
+}
+
 public class StockMovement : BaseEntity
 {
     public Guid ProductId { get; set; }

@@ -13,9 +13,10 @@ session runs low on room, stop at an item boundary, update the tracker and write
 Read first:
 1. `CLAUDE.md` (both repositories), skills `.claude/skills/organic-option-backend` and
    `.claude/skills/organic-option-frontend` (Skill tool).
-2. `docs/TASK_TRACKER.md` — newest rows: BE-114…BE-119, FE-032…FE-039 (+ FE-038a), RQ-01…RQ-08.
+2. `docs/TASK_TRACKER.md` — status snapshot at the top; newest rows: BE-114…BE-120, FE-032…FE-039 (+ FE-038a),
+   RQ-01…RQ-09.
 3. `docs/04-business-logic/00-shared-rules.md` — BR-02 / BR-02a (cancel requests), BR-37 (shop acceptance),
-   BR-38 (bag fit), BR-44 (draft: returns and complaints), BR-45 (rider cancel).
+   BR-38 (bag fit), BR-44 (draft: returns and complaints), BR-45 (rider cancel), BR-46 (draft: request order).
 
 Owner rules (unchanged):
 - No subagents. Never git commit or push; never a Co-Authored-By / Claude line. List the changed files at the end.
@@ -80,6 +81,12 @@ Next, in this order:
 3. Part E — reviews C12 check (delivered items + shop; product reviews if missing).
 4. Part F — account: OTP login (e-mail), password reset by link or OTP, profile C16 (name, phone, photo, language,
    addresses with map pin, change password), notification settings, delete-account request.
+4a. RQ-09 — request order (owner 2026-12-08; rule draft BR-46, screen C20, tracker rows RQ-09a…j, open decisions
+   OD-7…OD-10 — use the defaults listed there unless the owner answered). Customer writes name / quantity / unit /
+   expected price without picking products or using the cart; API estimates the delivery charge with the existing
+   `DeliveryChargeCalculator` (range when no shop is chosen); nearby shops quote; accepting a quote creates a normal
+   order (shop already accepted, then payment + dispatch). Order: estimate endpoint + C20 form first (usable alone),
+   then entities/migration 013, create/quote/accept, worker expiry, farmer "Requests" tab, live check script.
 5. Part G — AI help center C17 (defaults in the 02 prompt; disabled mode must work without keys).
 6. Parts H (farmer F0–F19), I (rider R0–R16), J (admin A1–A22, money and control screens first — include the
    admin answer for cancel requests and the complaint / return decisions).

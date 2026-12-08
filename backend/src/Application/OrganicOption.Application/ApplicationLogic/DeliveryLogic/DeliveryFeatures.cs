@@ -41,6 +41,11 @@ public class DeliveryOfferModel
     public decimal CashToCollect { get; set; }
     /// <summary>Area only; the exact address is shown after accepting (BR-33).</summary>
     public string DropOffArea { get; set; } = string.Empty;
+    /// <summary>BR-47: cold goods on a long trip — carry them in the cold box.</summary>
+    public bool NeedsColdBox { get; set; }
+    /// <summary>BR-38: estimated load and the bag it needs.</summary>
+    public decimal? LoadKg { get; set; }
+    public BagType? RequiredBag { get; set; }
     public IReadOnlyList<OfferPickupModel> Pickups { get; set; } = Array.Empty<OfferPickupModel>();
 }
 
@@ -71,6 +76,7 @@ public class ActiveDeliveryModel
     public decimal CashToCollect { get; set; }
     public decimal RiderEarning { get; set; }
     public bool RequiresOtp { get; set; }
+    public bool NeedsColdBox { get; set; }
     public IReadOnlyList<ActiveDeliveryStopModel> Pickups { get; set; } = Array.Empty<ActiveDeliveryStopModel>();
 }
 
@@ -109,6 +115,7 @@ public class GetMyCurrentOfferQuery : IRequest<DeliveryOfferModel?>
                     DistanceToShopKm = o.DistanceToShopKm, EstimatedMinutes = o.EstimatedMinutes, EstimatedEarning = o.EstimatedEarning,
                     CashToCollect = o.Order.PaymentMethod == PaymentMethod.CashOnDelivery ? o.Order.Total : 0,
                     DropOffArea = (o.Order.DeliveryAddress.Area ?? o.Order.DeliveryAddress.Upazila ?? "") + ", " + (o.Order.DeliveryAddress.District ?? ""),
+                    NeedsColdBox = o.Order.NeedsColdBox, LoadKg = o.Order.LoadKg, RequiredBag = o.Order.RequiredBag,
                     Pickups = o.Order.ShopOrders.Select(s => new OfferPickupModel
                     {
                         ShopId = s.ShopId, ShopName = s.Shop!.Name, Area = s.Shop.Address.Area, Latitude = GeoSql.Latitude(s.Shop.Location), Longitude = GeoSql.Longitude(s.Shop.Location),
@@ -253,7 +260,7 @@ public class GetMyActiveDeliveryQuery : IRequest<ActiveDeliveryModel?>
                         Area = d.Order.DeliveryAddress.Area, AddressLine = d.Order.DeliveryAddress.AddressLine, PostCode = d.Order.DeliveryAddress.PostCode
                     },
                     DropOffLatitude = GeoSql.Latitude(d.Order.DeliveryLocation), DropOffLongitude = GeoSql.Longitude(d.Order.DeliveryLocation), CustomerNote = d.Order.CustomerNote,
-                    CashToCollect = d.CashToCollect, RiderEarning = d.RiderEarning, RequiresOtp = requireOtp,
+                    CashToCollect = d.CashToCollect, RiderEarning = d.RiderEarning, RequiresOtp = requireOtp, NeedsColdBox = d.Order.NeedsColdBox,
                     Pickups = d.Order.ShopOrders.Where(s => s.Status != ShopOrderStatus.Cancelled).Select(s => new ActiveDeliveryStopModel
                     {
                         ShopOrderId = s.Id, ShopName = s.Shop!.Name, ShopPhone = s.Shop.ContactPhone, Status = s.Status,

@@ -20,6 +20,8 @@ public class RiderProfile : AuditableEntity
     public bool IsOnShift { get; set; }
     public VehicleType VehicleType { get; set; } = VehicleType.Bicycle;
     public BagType BagType { get; set; } = BagType.Medium;
+    /// <summary>BR-47: the rider carries an insulated / frozen box this shift (needed for cold goods on long trips).</summary>
+    public bool HasColdBox { get; set; }
     /// <summary>Live location while on shift (PostGIS geography point).</summary>
     public Point? CurrentLocation { get; set; }
     public DateTimeOffset? LastLocationAt { get; set; }
@@ -35,6 +37,7 @@ public class RiderShift : BaseEntity
     public DateTimeOffset? EndedAt { get; set; }
     public VehicleType VehicleType { get; set; }
     public BagType BagType { get; set; }
+    public bool HasColdBox { get; set; }
     public Point? StartLocation { get; set; }
 }
 

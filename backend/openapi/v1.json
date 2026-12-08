@@ -1572,6 +1572,43 @@
         ]
       }
     },
+    "/api/FarmerProduct/PriceGuide": {
+      "post": {
+        "tags": [
+          "FarmerProduct"
+        ],
+        "operationId": "FarmerProduct_PriceGuide",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetPriceGuideQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceGuideModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/FarmerProduct/AdjustStock": {
       "post": {
         "tags": [
@@ -3391,6 +3428,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ComplaintDetailModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerWallet/Get": {
+      "get": {
+        "tags": [
+          "CustomerWallet"
+        ],
+        "operationId": "CustomerWallet_Get",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerWallet/Transactions": {
+      "post": {
+        "tags": [
+          "CustomerWallet"
+        ],
+        "operationId": "CustomerWallet_Transactions",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetMyWalletTransactionsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfWalletTransactionModel"
                 }
               }
             }
@@ -6331,6 +6430,9 @@
           "bagType": {
             "$ref": "#/components/schemas/BagType"
           },
+          "hasColdBox": {
+            "type": "boolean"
+          },
           "averageRating": {
             "type": "number",
             "format": "decimal"
@@ -6449,6 +6551,9 @@
           },
           "bagType": {
             "$ref": "#/components/schemas/BagType"
+          },
+          "hasColdBox": {
+            "type": "boolean"
           }
         }
       },
@@ -6549,6 +6654,9 @@
           "bagType": {
             "$ref": "#/components/schemas/BagType"
           },
+          "hasColdBox": {
+            "type": "boolean"
+          },
           "cashInHand": {
             "type": "number",
             "format": "decimal"
@@ -6575,6 +6683,9 @@
           },
           "bagType": {
             "$ref": "#/components/schemas/BagType"
+          },
+          "hasColdBox": {
+            "type": "boolean"
           },
           "latitude": {
             "type": "number",
@@ -6641,6 +6752,22 @@
           },
           "dropOffArea": {
             "type": "string"
+          },
+          "needsColdBox": {
+            "type": "boolean"
+          },
+          "loadKg": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "requiredBag": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BagType"
+              }
+            ]
           },
           "pickups": {
             "type": "array",
@@ -6730,6 +6857,9 @@
             "format": "decimal"
           },
           "requiresOtp": {
+            "type": "boolean"
+          },
+          "needsColdBox": {
             "type": "boolean"
           },
           "pickups": {
@@ -8599,6 +8729,156 @@
           }
         }
       },
+      "PriceGuideModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "market": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceGuideMarketModel"
+              }
+            ]
+          },
+          "shops": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceGuideRangeModel"
+              }
+            ]
+          },
+          "trend": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PricePointModel"
+            }
+          },
+          "own": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceChangeModel"
+            }
+          }
+        }
+      },
+      "PriceGuideMarketModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productName": {
+            "type": "string"
+          },
+          "productNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "market": {
+            "type": "string",
+            "nullable": true
+          },
+          "minPrice": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "maxPrice": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "effectiveDate": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "PriceGuideRangeModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "min": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "median": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "max": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "similarName": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PricePointModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "median": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PriceChangeModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "changedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "unitPrice": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "discountPercent": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "effectivePrice": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "GetPriceGuideQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "categoryId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/ProductUnit"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          }
+        }
+      },
       "AdjustMyProductStockCommand": {
         "type": "object",
         "additionalProperties": false,
@@ -9008,6 +9288,11 @@
             "nullable": true
           },
           "acceptBy": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "handOverBy": {
             "type": "string",
             "format": "date-time",
             "nullable": true
@@ -11190,6 +11475,7 @@
           "ReturnApproved",
           "ShopFined",
           "ShopSuspended",
+          "HandOverDue",
           "ProductExpiring",
           "WithdrawalRequested",
           "WithdrawalApproved",
@@ -11230,6 +11516,7 @@
           "return_approved",
           "shop_fined",
           "shop_suspended",
+          "hand_over_due",
           "product_expiring",
           "withdrawal_requested",
           "withdrawal_approved",

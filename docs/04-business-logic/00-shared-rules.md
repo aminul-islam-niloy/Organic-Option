@@ -46,6 +46,25 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
   refunded at once; a return waits until the shop (or an admin) confirms the goods are back. Refund → customer wallet;
   it is paid by whoever is at fault (farmer / rider wallet, else the platform). Return delivery charge: paid by the
   farmer when the shop is at fault, otherwise kept from the customer's refund. Rider pickup of returns: later (part I).
+  A fine, refund or return charge may take a farmer / rider wallet below zero — a debt paid off by later earnings;
+  the platform wallet may go negative (it pays refunds nobody else owes). Withdrawals still need the balance.
+  Returnable by default: crops & grains, honey & oil, spices (admin can change per category). The customer sees
+  refunds in `CustomerWallet/Get` + `Transactions`.
+- **BR-46 (owner 2026-12-08; draft, defaults until the owner answers OD-7…OD-10 — not built yet, RQ-09)** Request
+  order. A signed-in customer sends a list without choosing products or using the cart: per line a name (optional
+  category), quantity, unit and the unit price they expect (> 0), up to `OrderRequest.MaxLines` (20) lines, a delivery
+  address (saved or pin), a note and either "any shop nearby" (within `OrderRequest.RadiusKm`, shops that sell one of
+  the requested categories) or one chosen shop; at most `OrderRequest.MaxOpenPerCustomer` (3) open requests.
+  **Estimate** (also for guests, nothing saved): subtotal = Σ quantity × expected price; delivery = BR-14 with the
+  category's delivery class (else from the unit) — for a chosen shop its distance, otherwise a range from the nearest
+  to the farthest eligible open shop; total = subtotal + delivery. Always labelled an estimate. Shops get
+  `order_request_new` and may **quote** within `OrderRequest.OpenHours` (24): per line can supply / quantity / unit
+  price (optionally linked to one of their products); the delivery charge is computed by the API from the shop's
+  location (BR-14), never typed. A quote is valid `OrderRequest.QuoteValidHours` (6). The customer accepts one quote →
+  a normal order of that shop (BR-10…BR-17 except the cart): lines without a product reserve no stock, the shop order is
+  accepted at once (BR-37 — the quote is the shop's yes), payment and dispatch as usual (BR-38 with the line weights);
+  the other quotes close. The expected price is only a guide (OD-8). Unanswered requests and quotes expire (worker
+  `sales.order_request_expiry`); the customer may cancel an open request at any time.
 - **BR-03** Cancelling restores stock (`StockMovement SaleCancelled`) and cancels pending offers and the delivery.
 
 ## 2. Checkout and pricing
@@ -121,6 +140,20 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
   `Dispatch.BagMediumMaxKg` (8) a medium bag, up to `Dispatch.BagLargeMaxKg` (20) a large bag, above that — or any
   livestock item (category delivery class) — a container. A rider is eligible only when the bag of the shift fits
   (container ⊇ large ⊇ medium); among eligible riders the nearest gets the offer (BR-32).
+  Load, bag and BR-47's cold-box need are worked out once at the first rider search and stored on the order
+  (`Orders.LoadKg`, `RequiredBag`, `NeedsColdBox`), so retries cost one indexed rider query each.
+- **BR-47 Cold chain (owner 2026-12-08)** Riders declare a cold (insulated / frozen) box per shift (`HasColdBox`, like
+  the bag). An order **needs a cold box** only when a product with `RequiresPreservation` travels further than
+  `Dispatch.ColdBoxMinDistanceKm` (5 km, shop → customer); then only cold-box riders get the offer (no fallback: the
+  order waits, admins are alerted after `Dispatch.MaxAttempts`, manual assignment stays possible). Short trips go in any
+  bag. For orders that do not need the box, cold-box riders count `Dispatch.ColdBoxSparePenaltyKm` (1.5 km) further
+  away so they stay free for cold orders. Offers and the active delivery show `needsColdBox`.
+  One pending offer per rider is enforced by a unique partial index (`UX_DeliveryOffers_RiderId_Pending`): two
+  dispatchers can never put two offers on one rider; the loser retries next round.
+- **BR-48 Freshness timer (owner 2026-12-08)** When a shop accepts an order with perishable (category not returnable)
+  or cold goods, `ShopOrders.HandOverBy` = accepted + `Shop.FreshHandOverMinutes` (45); the farmer board shows the
+  countdown until release. Past it, worker `sales.fresh_handover_reminder` (every 60 s, 200 per run, partial index)
+  sends one `hand_over_due` reminder to the farmer and the admins.
 
 ## 5. Delivery
 

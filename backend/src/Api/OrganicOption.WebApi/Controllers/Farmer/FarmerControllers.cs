@@ -61,6 +61,10 @@ public class FarmerProductController : BaseController
     [HttpPost]
     public async Task<ActionResult<Guid>> Upsert(UpsertMyProductCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
+    /// <summary>RQ-14 price guide for the product form (market price, other shops' range, 30-day trend, own history).</summary>
+    [HttpPost]
+    public async Task<ActionResult<PriceGuideModel>> PriceGuide(GetPriceGuideQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
     [HttpPost]
     public async Task<ActionResult<decimal>> AdjustStock(AdjustMyProductStockCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 

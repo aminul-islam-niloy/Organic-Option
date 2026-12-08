@@ -30,6 +30,7 @@ public static class NotificationTexts
         [NotificationType.ComplaintRejected] = ("Complaint not accepted", "Your complaint about order {0} was not accepted: {1}", "অভিযোগ গৃহীত হয়নি", "অর্ডার {0}-এর অভিযোগ গৃহীত হয়নি: {1}"),
         [NotificationType.ReturnApproved] = ("Return approved", "The return for order {0} is approved. The goods go back to {1}.", "ফেরত অনুমোদিত", "অর্ডার {0}-এর ফেরত অনুমোদিত। পণ্য {1}-এ ফেরত যাবে।"),
         [NotificationType.ShopFined] = ("Fine", "Your shop was fined ৳{1} for order {0}: {2}", "জরিমানা", "অর্ডার {0}-এর জন্য আপনার দোকানকে ৳{1} জরিমানা করা হয়েছে: {2}"),
+        [NotificationType.HandOverDue] = ("Hand over now — fresh goods", "Order {0} has fresh or cold goods: please pack it and hand it to the rider now.", "এখনই হস্তান্তর করুন — তাজা পণ্য", "অর্ডার {0}-এ তাজা বা ঠান্ডা পণ্য আছে: দয়া করে এখনই প্যাক করে রাইডারকে দিন।"),
         [NotificationType.ShopSuspended] = ("Shop suspended", "{0} is suspended after repeated complaints. Contact us.", "দোকান স্থগিত", "বারবার অভিযোগের কারণে {0} স্থগিত করা হয়েছে। আমাদের সাথে যোগাযোগ করুন।"),
         [NotificationType.OrderNoRiderFound] = ("Finding a rider", "We are still looking for a rider for order {0}.", "রাইডার খোঁজা হচ্ছে", "অর্ডার {0}-এর জন্য রাইডার খোঁজা হচ্ছে।"),
         [NotificationType.PaymentSucceeded] = ("Payment received", "Payment for order {0} was successful.", "পেমেন্ট সম্পন্ন", "অর্ডার {0}-এর পেমেন্ট সফল হয়েছে।"),

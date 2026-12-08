@@ -163,6 +163,9 @@ public class UpsertMyProductCommand : IRequest<Guid>
                     });
             }
 
+            var priceChanged = product.UnitPrice != Money.Round(request.UnitPrice) || product.DiscountPercent != request.DiscountPercent
+                               || product.Unit != request.Unit || request.Id is null;
+
             product.Name = request.Name.Trim();
             product.Description = request.Description?.Trim();
             product.CategoryId = request.CategoryId;
@@ -178,6 +181,15 @@ public class UpsertMyProductCommand : IRequest<Guid>
             product.Campaigns = request.Campaigns;
             if (product.Status == ProductStatus.Expired && product.ExpiresAt > now)
                 product.Status = ProductStatus.Active; // expiry extended
+
+            // RQ-14: every price (or discount / unit) change is kept for the price guide and the product's history.
+            if (priceChanged)
+                _service.Context.ProductPriceHistories.Add(new ProductPriceHistory
+                {
+                    Id = Guid.NewGuid(), ProductId = product.Id, ShopId = shop.Id, CategoryId = product.CategoryId, Unit = product.Unit,
+                    UnitPrice = product.UnitPrice, DiscountPercent = product.DiscountPercent,
+                    EffectivePrice = product.EffectiveUnitPrice, ChangedAt = now
+                });
 
             await _service.Context.SaveChangesAsync(cancellationToken);
             return product.Id;
@@ -368,5 +380,176 @@ public class DeleteMyProductImageCommand : IRequest<bool>
             await _storage.DeleteAsync(image.Url, cancellationToken);
             return true;
         }
+    }
+}
+
+// ---------------------------------------------------------------- RQ-14 price guide
+
+public class PriceGuideMarketModel
+{
+    public string ProductName { get; set; } = string.Empty;
+    public string? ProductNameBn { get; set; }
+    public string? Market { get; set; }
+    public decimal MinPrice { get; set; }
+    public decimal MaxPrice { get; set; }
+    public DateOnly EffectiveDate { get; set; }
+}
+
+public class PriceGuideRangeModel
+{
+    public decimal Min { get; set; }
+    public decimal Median { get; set; }
+    public decimal Max { get; set; }
+    /// <summary>Number of other shops' products the range is based on.</summary>
+    public int Count { get; set; }
+    /// <summary>True when products with a similar name were found; false = the whole category (same unit).</summary>
+    public bool SimilarName { get; set; }
+}
+
+public class PricePointModel
+{
+    public DateOnly Date { get; set; }
+    public decimal Median { get; set; }
+    public int Count { get; set; }
+}
+
+public class PriceChangeModel
+{
+    public DateTimeOffset ChangedAt { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal DiscountPercent { get; set; }
+    public decimal EffectivePrice { get; set; }
+}
+
+public class PriceGuideModel
+{
+    /// <summary>Latest admin market price (BR-15 market rates) for this category + unit with a matching name.</summary>
+    public PriceGuideMarketModel? Market { get; set; }
+    /// <summary>Other shops' current prices (after discount).</summary>
+    public PriceGuideRangeModel? Shops { get; set; }
+    /// <summary>Daily median of price changes in the last 30 days (Dhaka dates), oldest first.</summary>
+    public IReadOnlyList<PricePointModel> Trend { get; set; } = [];
+    /// <summary>This product's own last price changes, newest first (edit only).</summary>
+    public IReadOnlyList<PriceChangeModel> Own { get; set; } = [];
+}
+
+/// <summary>
+/// RQ-14: shown next to the price field while a farmer adds or edits a product — today's market price, what other
+/// shops ask now (min / median / max) and the 30-day trend for the same category and unit, plus the product's history.
+/// </summary>
+public class GetPriceGuideQuery : IRequest<PriceGuideModel>
+{
+    public Guid CategoryId { get; set; }
+    public ProductUnit Unit { get; set; } = ProductUnit.Kg;
+    public string? Name { get; set; }
+    public Guid? ProductId { get; set; }
+
+    private const int TrendDays = 30;
+    private const int MinSimilar = 3;
+    private static readonly TimeSpan Dhaka = TimeSpan.FromHours(6);
+
+    public class Handler : IRequestHandler<GetPriceGuideQuery, PriceGuideModel>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<PriceGuideModel> Handle(GetPriceGuideQuery request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            var db = _service.Context;
+            var name = request.Name?.Trim();
+            var hasName = name is { Length: >= 2 };
+            var pattern = hasName ? $"%{name}%" : null;
+            var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(Dhaka).Date);
+
+            var model = new PriceGuideModel();
+
+            // Market price: latest date, same category + unit, name either way round ("Carrot" ~ "Local carrot").
+            if (hasName)
+                model.Market = await db.MarketPrices.AsNoTracking()
+                    .Where(m => m.CategoryId == request.CategoryId && m.Unit == request.Unit && m.EffectiveDate <= today
+                                && (EF.Functions.ILike(m.ProductName, pattern!)
+                                    || (m.ProductNameBn != null && EF.Functions.ILike(m.ProductNameBn, pattern!))
+                                    || EF.Functions.ILike(name!, "%" + m.ProductName + "%")))
+                    .OrderByDescending(m => m.EffectiveDate).ThenBy(m => m.Id)
+                    .Select(m => new PriceGuideMarketModel
+                    {
+                        ProductName = m.ProductName, ProductNameBn = m.ProductNameBn, Market = m.Market,
+                        MinPrice = m.MinPrice, MaxPrice = m.MaxPrice, EffectiveDate = m.EffectiveDate
+                    })
+                    .FirstOrDefaultAsync(cancellationToken);
+
+            // Other shops' current prices (active, same category + unit). Similar names first, else the category.
+            var others = db.Products.AsNoTracking()
+                .Where(p => p.CategoryId == request.CategoryId && p.Unit == request.Unit && p.ShopId != shop.Id
+                            && p.Status == ProductStatus.Active && p.IsAvailable);
+            var similar = hasName ? await PricesAsync(others.Where(p => EF.Functions.ILike(p.Name, pattern!)), cancellationToken) : [];
+            var useSimilar = similar.Count >= MinSimilar || (similar.Count > 0 && !hasName);
+            var prices = useSimilar ? similar : await PricesAsync(others, cancellationToken);
+            if (prices.Count > 0)
+                model.Shops = new PriceGuideRangeModel
+                {
+                    Min = prices[0], Max = prices[^1], Median = Median(prices), Count = prices.Count, SimilarName = useSimilar
+                };
+
+            // 30-day trend from the price history (same filter as the range).
+            var since = DateTimeOffset.UtcNow.AddDays(-TrendDays);
+            var history = db.ProductPriceHistories.AsNoTracking()
+                .Where(h => h.CategoryId == request.CategoryId && h.Unit == request.Unit && h.ChangedAt >= since);
+            if (useSimilar && hasName)
+                history = history.Where(h => EF.Functions.ILike(h.Product!.Name, pattern!));
+            var points = await history.OrderByDescending(h => h.ChangedAt).Take(2000)
+                .Select(h => new { h.ChangedAt, h.EffectivePrice })
+                .ToListAsync(cancellationToken);
+            model.Trend = points
+                .GroupBy(p => DateOnly.FromDateTime(p.ChangedAt.ToOffset(Dhaka).Date))
+                .OrderBy(g => g.Key)
+                .Select(g =>
+                {
+                    var day = g.Select(x => x.EffectivePrice).Order().ToList();
+                    return new PricePointModel { Date = g.Key, Median = Median(day), Count = day.Count };
+                })
+                .ToList();
+
+            if (request.ProductId is { } productId)
+                model.Own = await db.ProductPriceHistories.AsNoTracking()
+                    .Where(h => h.ProductId == productId && h.ShopId == shop.Id)
+                    .OrderByDescending(h => h.ChangedAt).ThenBy(h => h.Id)
+                    .Take(10)
+                    .Select(h => new PriceChangeModel
+                    {
+                        ChangedAt = h.ChangedAt, UnitPrice = h.UnitPrice, DiscountPercent = h.DiscountPercent, EffectivePrice = h.EffectivePrice
+                    })
+                    .ToListAsync(cancellationToken);
+
+            return model;
+        }
+
+        /// <summary>Sorted effective prices, capped (the range does not need every product in a big category).</summary>
+        private static async Task<List<decimal>> PricesAsync(IQueryable<Product> products, CancellationToken cancellationToken)
+        {
+            var list = await products
+                .OrderBy(p => p.Id)
+                .Take(1000)
+                .Select(p => Math.Round(p.UnitPrice * (1 - p.DiscountPercent / 100m), 2))
+                .ToListAsync(cancellationToken);
+            list.Sort();
+            return list;
+        }
+
+        private static decimal Median(IReadOnlyList<decimal> sorted) =>
+            sorted.Count == 0 ? 0
+            : sorted.Count % 2 == 1 ? sorted[sorted.Count / 2]
+            : Math.Round((sorted[sorted.Count / 2 - 1] + sorted[sorted.Count / 2]) / 2, 2);
+    }
+}
+
+public class GetPriceGuideQueryValidator : AbstractValidator<GetPriceGuideQuery>
+{
+    public GetPriceGuideQueryValidator()
+    {
+        RuleFor(x => x.CategoryId).NotEmpty();
+        RuleFor(x => x.Unit).IsInEnum();
+        RuleFor(x => x.Name).MaximumLength(200);
     }
 }

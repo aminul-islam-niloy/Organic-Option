@@ -123,8 +123,16 @@ order = call("POST", "CustomerCheckout/PlaceOrder", {"target": {"addressId": add
 step("order placed", f'{order["orderNo"]} status {order["status"]} total {order["total"]}')
 stock = call("GET", f"FarmerProduct/Get/{p1}", token=F)["stockQuantity"]; step("stock reserved (50-3)", stock)
 
-print("== dispatch -> rider")
-offer = call("GET", "RiderOffer/Current", token=R)
+print("== shop accepts (BR-37) -> dispatch -> rider")
+board = call("POST", "FarmerOrder/GetAll", {"status": "pending"}, token=F)
+so = next(i for i in board["items"] if i["orderId"] == order["orderId"])
+call("POST", f'FarmerOrder/Accept/{so["shopOrderId"]}', token=F)
+step("shop accepted", call("GET", f'CustomerOrder/Get/{order["orderId"]}', token=C)["status"])
+offer = None
+for _ in range(15):  # accept dispatches at once; the worker retries every 10 s
+    offer = call("GET", "RiderOffer/Current", token=R)
+    if offer: break
+    time.sleep(2)
 if not offer:
     raise SystemExit("FAIL no offer for rider")
 step("rider got offer", f'earning {offer["estimatedEarning"]}, eta {offer["estimatedMinutes"]} min, {offer["secondsLeft"]}s left, COD {offer["cashToCollect"]}')
