@@ -15,7 +15,12 @@ internal static class WorkerJobs
         services.AddHostedService<Jobs.CancelRequestExpiryJob>();
         services.AddHostedService<Jobs.FreshHandOverReminderJob>();
         services.AddHostedService<Jobs.ProductExpiryJob>();
+        services.AddHostedService<Jobs.IdleShiftJob>();
         services.AddHostedService<Jobs.NotificationRetentionJob>();
+        services.AddHostedService<Jobs.SaleUpkeepJob>();
+        services.AddHostedService<Jobs.CartCleanupJob>();
+        services.AddHostedService<Jobs.SupportAutoCloseJob>();
+        services.AddHostedService<Jobs.UnsignedAgreementJob>();
         return services;
     }
 }

@@ -1,7 +1,11 @@
+using OrganicOption.Application.ApplicationLogic.AgreementLogic;
+using OrganicOption.Application.ApplicationLogic.CartLogic;
+using OrganicOption.Application.ApplicationLogic.SupportLogic;
 using OrganicOption.Application.ApplicationLogic.EngagementLogic;
 using OrganicOption.Application.ApplicationLogic.JobLogic;
 using OrganicOption.Application.ApplicationLogic.OrderLogic;
 using OrganicOption.Application.ApplicationLogic.PaymentLogic;
+using OrganicOption.Application.ApplicationLogic.SaleLogic;
 using OrganicOption.Shared.Mediator;
 
 namespace OrganicOption.Worker.Jobs;
@@ -66,6 +70,18 @@ internal sealed class FreshHandOverReminderJob : ScheduledJob
         services.GetRequiredService<IMediator>().Send(new RemindOverdueHandOversCommand(), cancellationToken);
 }
 
+/// <summary>Ends shifts of riders whose phone sent no location for <c>Rider.IdleShiftHours</c>.</summary>
+internal sealed class IdleShiftJob : ScheduledJob
+{
+    public IdleShiftJob(IServiceScopeFactory scopeFactory, ILogger<IdleShiftJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "delivery.idle_shifts";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(10);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new EndIdleShiftsCommand(), cancellationToken);
+}
+
 /// <summary>Marks expired products and warns farmers 24 h before expiry (BR-62).</summary>
 internal sealed class ProductExpiryJob : ScheduledJob
 {
@@ -76,6 +92,54 @@ internal sealed class ProductExpiryJob : ScheduledJob
 
     protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
         services.GetRequiredService<IMediator>().Send(new ProcessProductExpiryCommand(), cancellationToken);
+}
+
+/// <summary>BR-88: tells customers, farmers and shops about sales. The sales themselves need no job.</summary>
+internal sealed class SaleUpkeepJob : ScheduledJob
+{
+    public SaleUpkeepJob(IServiceScopeFactory scopeFactory, ILogger<SaleUpkeepJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "catalog.sale_upkeep";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(1);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new RunSaleUpkeepCommand(), cancellationToken);
+}
+
+/// <summary>Removes cart lines nobody touched for <c>Cart.KeepDays</c>. Holds need no job: they end by their time (BR-82).</summary>
+internal sealed class CartCleanupJob : ScheduledJob
+{
+    public CartCleanupJob(IServiceScopeFactory scopeFactory, ILogger<CartCleanupJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "sales.cart_cleanup";
+    protected override TimeSpan Interval => TimeSpan.FromHours(6);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new PurgeOldCartLinesCommand(), cancellationToken);
+}
+
+/// <summary>BR-83: quiet help requests count as solved and are closed after <c>Support.AutoCloseDays</c>.</summary>
+internal sealed class SupportAutoCloseJob : ScheduledJob
+{
+    public SupportAutoCloseJob(IServiceScopeFactory scopeFactory, ILogger<SupportAutoCloseJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "content.support_auto_close";
+    protected override TimeSpan Interval => TimeSpan.FromHours(1);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new CloseQuietSupportTicketsCommand(), cancellationToken);
+}
+
+/// <summary>BR-86: closes shops and ends shifts whose agreement ran out without a new signature.</summary>
+internal sealed class UnsignedAgreementJob : ScheduledJob
+{
+    public UnsignedAgreementJob(IServiceScopeFactory scopeFactory, ILogger<UnsignedAgreementJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "finance.unsigned_agreements";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(1);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new PauseUnsignedCommand(), cancellationToken);
 }
 
 /// <summary>Notification retention: read after 90 days, all after 180 days.</summary>

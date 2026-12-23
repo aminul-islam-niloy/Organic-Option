@@ -12,6 +12,14 @@ namespace OrganicOption.Worker.Jobs;
 internal abstract partial class ScheduledJob : BackgroundService
 {
     private static readonly ActivitySource Source = new("OrganicOption.Jobs");
+
+    /// <summary>
+    /// Jobs that may work at the same moment. A running job needs two connections (its lock and its work); without this
+    /// limit, as many jobs as the pool has connections (10) each hold their lock and wait for a second one for ever.
+    /// Keep it below half of <c>Maximum Pool Size</c>.
+    /// </summary>
+    private static readonly SemaphoreSlim Gate = new(4);
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger _logger;
 
@@ -39,7 +47,15 @@ internal abstract partial class ScheduledJob : BackgroundService
         {
             try
             {
-                await TickAsync(stoppingToken);
+                await Gate.WaitAsync(stoppingToken);
+                try
+                {
+                    await TickAsync(stoppingToken);
+                }
+                finally
+                {
+                    Gate.Release();
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
