@@ -13,12 +13,20 @@
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.13" />
     <PackageVersion Include="Duende.IdentityModel" Version="8.1.0" />
     <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.19.2" />
+    <!-- Pinned: the token library pulls 10.0.2 (GHSA-jhxf, high) -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="NSwag.AspNetCore" Version="14.6.3" />
     <PackageVersion Include="NSwag.MSBuild" Version="14.6.3" />
+    <!-- Pinned: NSwag pulls 16.3.0 (GHSA-r5w3-c3gf-w53h, high); YAML output is not used -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Stripe.net" Version="43.19.0" />
     <!-- Pinned: Stripe.net 43 pulls Newtonsoft.Json 12.0.3 (GHSA-5crp-9r3c-p9vr) -->
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
+    <!-- PDF of reports (MIT). The Linux package is for the containers. -->
+    <PackageVersion Include="SkiaSharp" Version="4.159.0" />
+    <PackageVersion Include="SkiaSharp.HarfBuzz" Version="4.159.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
     <PackageVersion Include="AWSSDK.S3" Version="4.0.20.3" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />

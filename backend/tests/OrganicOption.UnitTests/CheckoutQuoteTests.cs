@@ -1,4 +1,5 @@
 using OrganicOption.Application.ApplicationLogic.CheckoutLogic;
+using OrganicOption.Application.ApplicationLogic.SaleLogic;
 using OrganicOption.Common.Pricing;
 using OrganicOption.Domain.Common;
 using OrganicOption.Domain.Entities;
@@ -21,14 +22,17 @@ public class CheckoutQuoteTests
         Shop = new Shop { Id = shopId, Name = "Farm", Status = ShopStatus.Active, IsOpen = true, Location = GeoPoints.Create(23.7465, 90.3760) }
     };
 
+    private static CartLine Line(decimal quantity, Product product) =>
+        new(new CartItem { Quantity = quantity }, product, SaleRules.Price(product, quantity, null));
+
     [Fact]
     public void Two_products_from_one_shop_are_charged_delivery_once()
     {
         var shopId = Guid.NewGuid();
         var lines = new[]
         {
-            new CartLine(new CartItem { Quantity = 3 }, ProductOf(shopId, "Tomato", 80, 10)),
-            new CartLine(new CartItem { Quantity = 2 }, ProductOf(shopId, "Potato", 40, 0))
+            Line(3, ProductOf(shopId, "Tomato", 80, 10)),
+            Line(2, ProductOf(shopId, "Potato", 40, 0))
         };
         var target = new ResolvedTarget("Customer", "01700000000", new PostalAddress(), 23.7330, 90.4172); // ~4.5 km
 

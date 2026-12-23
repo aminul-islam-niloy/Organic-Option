@@ -1,5 +1,5 @@
 """Shared helpers for the newer live scripts (e2e_cold_chain.py, …). Same conventions as e2e_flow.py."""
-import json, os, subprocess, sys, time, uuid, urllib.request, urllib.error, urllib.parse
+import base64, json, math, os, struct, subprocess, sys, time, uuid, zlib, urllib.request, urllib.error, urllib.parse
 
 sys.stdout.reconfigure(encoding="utf-8")
 API = "http://localhost:5001/api"
@@ -41,8 +41,11 @@ def check(name, condition, value=None):
 
 
 def sql(query):
-    return subprocess.run([PSQL, "-h", "localhost", "-U", "postgres", "-d", "OrganicOption_Dev", "-At", "-c", query],
-                          env={**os.environ, "PGPASSWORD": "999999999"}, capture_output=True, text=True, check=True).stdout.strip()
+    r = subprocess.run([PSQL, "-h", "localhost", "-U", "postgres", "-d", "OrganicOption_Dev", "-At", "-c", query],
+                       env={**os.environ, "PGPASSWORD": "999999999"}, capture_output=True, text=True, encoding="utf-8")
+    if r.returncode:
+        raise SystemExit(f"FAIL sql: {r.stderr.strip()[:300]}")
+    return r.stdout.strip()
 
 
 def wait_for(fn, seconds, every=1.0):
@@ -76,7 +79,38 @@ def register(first, app, locale="en"):
     return email, call("POST", "Authentication/Login", {"userName": email, "password": "Test1234pass", "appType": app})["accessToken"]
 
 
-def approved_farmer(A, name, lat, lon, nid="5555555555555"):
+def signature_png(width=320, height=110):
+    """A small PNG with a drawn line, as the signature box of the apps makes it."""
+    dark = set()
+    for i in range(3000):
+        t = i / 3000
+        x, y = 20 + t * (width - 40), height / 2 + math.sin(t * 22) * 30 * (1 - t * 0.6)
+        dark.update((int(x) + dx, int(y) + dy) for dx in range(3) for dy in range(3))
+    rows = b"".join(b"\0" + b"".join(b"\x14\x28\x1c\xff" if (x, y) in dark else b"\0\0\0\0" for x in range(width)) for y in range(height))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def sign_agreement(token, app, name=None, locale=None):
+    """BR-86: reads and signs the agreement of the caller's shop (app "farmer") or rider profile (app "rider"). Returns its id."""
+    controller = {"farmer": "FarmerAgreement", "rider": "RiderAgreement"}[app]
+    mine = call("GET", f"{controller}/Get", token=token, locale=locale)
+    return call("POST", f"{controller}/Sign", {"version": mine["version"], "percent": mine["percentToSign"], "fullName": name or mine["signerName"],
+                                               "signature": base64.b64encode(signature_png()).decode(), "accepted": True}, token=token, locale=locale)
+
+
+def sign_account(email, password, app):
+    """Signs for an account that exists already; does nothing when its agreement is signed."""
+    token = call("POST", "Authentication/Login", {"userName": email, "password": password, "appType": app})["accessToken"]
+    if call("GET", f"{app.capitalize()}Agreement/Get", token=token, expect=(200, 204)) in (None, ""):
+        return "no shop or profile yet"
+    if call("GET", f"{app.capitalize()}Agreement/Get", token=token)["state"] == "signed":
+        return "signed already"
+    sign_agreement(token, app)
+    return "signed now"
+
+
+def approved_farmer(A, name, lat, lon, nid="5555555555555", percent=None):
     email, F = register(name, "farmer")
     call("POST", "FarmerProfile/Upsert", {"nationalId": nid, "farmName": name, "farmingExperienceYears": 2}, token=F)
     shop_id = call("POST", "FarmerShop/Save", {"name": f"{name} {stamp}", "description": "Live test shop", "contactPhone": "01700000011",
@@ -84,18 +118,20 @@ def approved_farmer(A, name, lat, lon, nid="5555555555555"):
                                               "latitude": lat, "longitude": lon}, token=F)
     q = call("POST", "AdminVerification/Queue", {"kind": "farmer", "status": "pending", "pageSize": 100}, token=A)
     call("POST", "AdminVerification/Review", {"kind": "farmer", "profileId": next(i for i in q["items"] if i["email"] == email)["profileId"],
-                                              "decision": "approved"}, token=A)
+                                              "decision": "approved", "percent": percent}, token=A)
+    sign_agreement(F, "farmer")
     return F, shop_id
 
 
-def approved_rider(A, name, lat, lon, cold_box=False, bag="large", nid="6666666666666"):
+def approved_rider(A, name, lat, lon, cold_box=False, bag="large", nid="6666666666666", percent=None):
     email, R = register(name, "rider")
     call("POST", "RiderProfile/Upsert", {"nationalId": nid, "dateOfBirth": "1997-07-07", "phoneNumber": "01800000011",
                                          "address": {"district": "Dhaka", "area": "Test area", "addressLine": "Road 2"},
                                          "vehicleType": "motorcycle", "bagType": bag, "hasColdBox": cold_box, "drivingLicenseNo": "DK" + nid[:6]}, token=R)
     q = call("POST", "AdminVerification/Queue", {"kind": "rider", "status": "pending", "pageSize": 100}, token=A)
     call("POST", "AdminVerification/Review", {"kind": "rider", "profileId": next(i for i in q["items"] if i["email"] == email)["profileId"],
-                                              "decision": "approved"}, token=A)
+                                              "decision": "approved", "percent": percent}, token=A)
+    sign_agreement(R, "rider")
     call("POST", "RiderShift/Start", {"vehicleType": "motorcycle", "bagType": bag, "hasColdBox": cold_box, "latitude": lat, "longitude": lon}, token=R)
     return R
 

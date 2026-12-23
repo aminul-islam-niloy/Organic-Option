@@ -10,6 +10,7 @@ Accounts (password DEV_PASSWORD below):
 The admin app uses superadmin@organicoption.local with ORGANIC_SUPERADMIN_PASSWORD from the Keycloak .env.
 """
 import json, sys, time, urllib.request, urllib.error, urllib.parse
+from e2e_common import sign_agreement
 sys.stdout.reconfigure(encoding="utf-8")
 
 API = "http://localhost:5001/api"
@@ -95,6 +96,7 @@ if shop_status != 200:
                                      "address": {"district": "Dhaka", "area": "Dhanmondi", "addressLine": "Road 27"},
                                      "latitude": 23.7465, "longitude": 90.3760}, token=F)
     approve(A, "farmer", f_email)
+    sign_agreement(F, "farmer")
     _, cats = call("GET", "Lookup/Categories")
     veg = next(c for c in cats if c["code"] == "vegetables")["value"]
     expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 30 * 86400))
@@ -105,14 +107,16 @@ if shop_status != 200:
     print("  shop status", call("GET", "FarmerShop/Get", token=F)[1]["status"])
 else:
     approve(A, "farmer", f_email)
+    sign_agreement(F, "farmer")
 
 print("== rider")
 r_email, R, r_login = ensure_user("Rider", "rider", "bn")
-if r_login["loginInfo"].get("riderStatus") in (None, "", "not_started", "none"):
+if not call("GET", "RiderProfile/Get", token=R, ok=(200, 404))[1].get("nationalId"):
     call("POST", "RiderProfile/Upsert", {"nationalId": "9876543210123", "dateOfBirth": "1995-05-05", "phoneNumber": "01800000002",
                                          "address": {"district": "Dhaka", "area": "Mohammadpur", "addressLine": "Block C"},
                                          "vehicleType": "bicycle", "bagType": "medium"}, token=R)
 approve(A, "rider", r_email)
+sign_agreement(R, "rider")
 
 print("== check")
 for email, app in [(c_email, "customer"), (f_email, "farmer"), (r_email, "rider")]:

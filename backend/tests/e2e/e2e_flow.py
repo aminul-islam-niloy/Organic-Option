@@ -5,6 +5,7 @@ Run:   python backend/tests/e2e/e2e_flow.py "D:/Web Application/keycloak/.env"
 Creates real users/orders with unique e-mails (…@test.organicoption.local) on every run.
 """
 import json, sys, time, urllib.request, urllib.error, urllib.parse
+from e2e_common import sign_agreement
 sys.stdout.reconfigure(encoding="utf-8")
 
 API = "http://localhost:5001/api"
@@ -86,6 +87,7 @@ step("farmer profile + shop", call("GET", "FarmerShop/Get", token=F)["status"])
 queue = call("POST", "AdminVerification/Queue", {"kind": "farmer", "status": "pending", "pageSize": 100}, token=A)
 fp = next(i for i in queue["items"] if i["email"] == f_email)
 call("POST", "AdminVerification/Review", {"kind": "farmer", "profileId": fp["profileId"], "decision": "approved"}, token=A)
+sign_agreement(F, "farmer")
 step("admin approved farmer -> shop", call("GET", "FarmerShop/Get", token=F)["status"])
 
 cats = call("GET", "Lookup/Categories", locale="bn")
@@ -104,6 +106,7 @@ call("POST", "RiderProfile/Upsert", {"nationalId": "9876543210123", "dateOfBirth
 rq = call("POST", "AdminVerification/Queue", {"kind": "rider", "status": "pending", "pageSize": 100}, token=A)
 rp = next(i for i in rq["items"] if i["email"] == r_email)
 call("POST", "AdminVerification/Review", {"kind": "rider", "profileId": rp["profileId"], "decision": "approved"}, token=A)
+sign_agreement(R, "rider")
 call("POST", "RiderShift/Start", {"vehicleType": "bicycle", "bagType": "medium", "latitude": 23.7480, "longitude": 90.3790}, token=R)
 step("rider approved + on shift", call("GET", "RiderShift/Current", token=R)["canReceiveOffers"])
 

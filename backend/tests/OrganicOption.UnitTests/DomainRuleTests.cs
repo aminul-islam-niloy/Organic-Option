@@ -59,19 +59,18 @@ public class OrderRuleTests
         Assert.Equal(expected, new Product { UnitPrice = price, DiscountPercent = discount }.EffectiveUnitPrice);
 
     [Fact]
-    public void Commission_and_rider_share_use_settings()
+    public void Commission_and_rider_share_use_the_percent()
     {
-        var settings = new OrganicOption.Common.Settings.PlatformSettingsSnapshot { CommissionFarmerPercent = 5, CommissionRiderSharePercent = 80 };
-        Assert.Equal(25m, OrderMath.Commission(500m, settings));
-        Assert.Equal(120m, OrderMath.RiderEarning(150m, settings));
+        Assert.Equal(25m, OrderMath.Commission(500m, 5));
+        Assert.Equal(120m, OrderMath.RiderEarning(150m, 80));
     }
 
     [Fact]
     public void Default_settings_keep_legacy_economics()
     {
         var settings = new OrganicOption.Common.Settings.PlatformSettingsSnapshot();
-        Assert.Equal(0m, OrderMath.Commission(500m, settings));
-        Assert.Equal(150m, OrderMath.RiderEarning(150m, settings));
+        Assert.Equal(0m, OrderMath.Commission(500m, settings.CommissionFarmerPercent));
+        Assert.Equal(150m, OrderMath.RiderEarning(150m, settings.CommissionRiderSharePercent));
     }
 }
 

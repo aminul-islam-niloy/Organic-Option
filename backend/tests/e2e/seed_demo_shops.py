@@ -9,6 +9,7 @@ products in its own categories, and a few shops are set closed so the open/close
 Distances in the comments are from Dhanmondi 27 (23.7465, 90.3860), the position the UI checks use.
 """
 import json, sys, time, urllib.request, urllib.error, urllib.parse
+from e2e_common import sign_agreement
 sys.stdout.reconfigure(encoding="utf-8")
 
 API = "http://localhost:5001/api"
@@ -127,6 +128,7 @@ for n, (name, about, district, area, line, lat, lon, is_open, products) in enume
                                      "address": {"district": district, "area": area, "addressLine": line},
                                      "latitude": lat, "longitude": lon}, token=F)
     approve(A, email)
+    sign_agreement(F, "farmer")  # BR-86: without it the shop stays closed
     if created:
         for product, code, unit, price, discount in products:
             call("POST", "FarmerProduct/Upsert", {"name": product, "categoryId": category[code], "unit": unit, "unitPrice": price,

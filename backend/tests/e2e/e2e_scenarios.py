@@ -15,6 +15,7 @@ Shop is placed in Uttara (away from the happy-path data in Dhanmondi) so riders 
 import json, os, subprocess, sys, time, urllib.request, urllib.error, urllib.parse
 sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from e2e_common import sign_agreement
 from signalr_sse import HubClient
 
 HOST = "http://localhost:5001"
@@ -149,6 +150,7 @@ shop_id = call("POST", "FarmerShop/Save", {"name": f"Edge Farm {stamp}", "descri
 queue = call("POST", "AdminVerification/Queue", {"kind": "farmer", "status": "pending", "pageSize": 100}, token=A)
 call("POST", "AdminVerification/Review", {"kind": "farmer", "profileId": next(i for i in queue["items"] if i["email"] == f_email)["profileId"],
                                           "decision": "approved"}, token=A)
+sign_agreement(F, "farmer")
 veg = next(c for c in call("GET", "Lookup/Categories") if c["code"] == "vegetables")["value"]
 expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3 * 86400))
 product = call("POST", "FarmerProduct/Upsert", {"name": f"Edge Carrot {stamp}", "categoryId": veg, "unit": "kg", "unitPrice": 60,
@@ -160,6 +162,7 @@ for token, email, nid, at in ((R1, r1_email, "1111111111111", NEAR), (R2, r2_ema
     rq = call("POST", "AdminVerification/Queue", {"kind": "rider", "status": "pending", "pageSize": 100}, token=A)
     call("POST", "AdminVerification/Review", {"kind": "rider", "profileId": next(i for i in rq["items"] if i["email"] == email)["profileId"],
                                               "decision": "approved"}, token=A)
+    sign_agreement(token, "rider")
     call("POST", "RiderShift/Start", {"vehicleType": "motorcycle", "bagType": "large", "latitude": at[0], "longitude": at[1]}, token=token)
 addr = call("POST", "Profile/UpsertAddress", {"label": "home", "recipientName": "Edge Customer", "phoneNumber": "01711000000",
                                              "address": {"district": "Dhaka", "area": "Uttara", "addressLine": "Sector 4"},
@@ -326,7 +329,7 @@ try:
     check("users (riders)", call("POST", "AdminUser/GetAll", {**paged, "role": "rider"}, token=A)["totalCount"] >= 2)
     check("login logs", call("POST", "AdminUser/LoginLogs", paged, token=A)["totalCount"] > 0)
     check("shops search", call("POST", "AdminShop/GetAll", {**paged, "searchValue": f"Edge Farm {stamp}"}, token=A)["totalCount"] == 1)
-    check("products by shop", call("POST", "AdminCatalog/Products", {**paged, "shopId": shop_id}, token=A)["totalCount"] == 1)
+    check("products by shop", call("POST", "AdminProduct/GetAll", {**paged, "shopId": shop_id}, token=A)["totalCount"] == 1)
     expected_orders = 4 + sum(1 for r in results if "pending_payment, not dispatched" in r)
     check("orders by shop", call("POST", "AdminOrder/GetAll", {**paged, "shopId": shop_id}, token=A)["totalCount"] == expected_orders, expected_orders)
     check("orders search by order no", call("POST", "AdminOrder/GetAll", {**paged, "searchValue": o2["orderNo"]}, token=A)["totalCount"] == 1)
@@ -337,11 +340,11 @@ try:
     call("POST", "AdminFinance/CashDeposits", paged, token=A); step("cash deposits")
     check("platform wallet ledger", call("POST", "AdminFinance/WalletLedger", {**paged, "ownerType": "platform"}, token=A) is not None)
     call("POST", "AdminCatalog/Reviews", paged, token=A); step("reviews")
-    call("POST", "AdminContent/Feedbacks", paged, token=A); step("feedbacks")
+    call("POST", "AdminSupport/Feedbacks", paged, token=A); step("feedbacks")
     check("settings", len(call("GET", "AdminSettings/GetAll", token=A)) > 0)
     check("delivery charge rules", len(call("GET", "AdminSettings/DeliveryChargeRules", token=A)) > 0)
     opts = {o["name"]: o["items"] for o in call("GET", "Lookup/Options?names=blog_category")}
-    blog = call("POST", "AdminContent/UpsertBlog", {"title": f"Edge blog {stamp}", "summary": "Summary", "content": "Body text for the edge blog.",
+    blog = call("POST", "AdminContent/UpsertBlog", {"titleEn": f"Edge blog {stamp}", "summaryEn": "Summary", "contentEn": "Body text for the edge blog.",
                                                    "category": opts["blog_category"][0]["value"], "audience": "all",
                                                    "status": "published"}, token=A)
     check("blog published -> public list", any(b["id"] == blog for b in call("POST", "PublicContent/Blogs", {**paged, "pageSize": 50})["items"]))

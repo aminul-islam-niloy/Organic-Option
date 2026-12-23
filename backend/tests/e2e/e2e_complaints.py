@@ -8,6 +8,7 @@ refund minus return charge; dispute → admin rejects; third fine suspends the s
 returnable for the run and restored afterwards.
 """
 import json, sys, time, uuid, struct, zlib, urllib.request, urllib.error, urllib.parse
+from e2e_common import sign_agreement
 sys.stdout.reconfigure(encoding="utf-8")
 
 API = "http://localhost:5001/api"
@@ -107,6 +108,7 @@ try:
                                               "latitude": 23.8069, "longitude": 90.3687}, token=F)
     q = call("POST", "AdminVerification/Queue", {"kind": "farmer", "status": "pending", "pageSize": 100}, token=A)
     call("POST", "AdminVerification/Review", {"kind": "farmer", "profileId": next(i for i in q["items"] if i["email"] == f_email)["profileId"], "decision": "approved"}, token=A)
+    sign_agreement(F, "farmer")
     expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 20 * 86400))
     veg = call("POST", "FarmerProduct/Upsert", {"name": f"Cmp Spinach {stamp}", "categoryId": cats["vegetables"]["id"], "unit": "kg", "unitPrice": 50,
                                                "stockQuantity": 30, "minOrderQuantity": 1, "expiresAt": expires}, token=F)
@@ -117,6 +119,7 @@ try:
                                          "vehicleType": "motorcycle", "bagType": "large", "drivingLicenseNo": "DK666666"}, token=R)
     q = call("POST", "AdminVerification/Queue", {"kind": "rider", "status": "pending", "pageSize": 100}, token=A)
     call("POST", "AdminVerification/Review", {"kind": "rider", "profileId": next(i for i in q["items"] if i["email"] == r_email)["profileId"], "decision": "approved"}, token=A)
+    sign_agreement(R, "rider")
     call("POST", "RiderShift/Start", {"vehicleType": "motorcycle", "bagType": "large", "latitude": 23.8075, "longitude": 90.3690}, token=R)
     addr = call("POST", "Profile/UpsertAddress", {"label": "home", "recipientName": "Cmp Customer", "phoneNumber": "01711000000",
                                                  "address": {"district": "Dhaka", "area": "Mirpur", "addressLine": "Section 6"},
@@ -183,12 +186,22 @@ try:
     call("POST", "AdminComplaint/Decide", {"complaintId": c2, "approve": True, "fault": "customer", "refundAmount": 400, "returnCharge": 60}, token=A)
     check("approved -> waiting for the goods", call("GET", f"CustomerComplaint/Get/{c2}", token=C)["status"] == "awaiting_return")
     check("no refund before the goods are back", balance("CustomerWallet/Get", C) == 100)
-    call("POST", f"FarmerComplaint/ConfirmReturn/{c2}", token=F)
+    honey_line = {"orderItemId": items["Honey"]["id"]}
+    stock = lambda: call("GET", f"FarmerProduct/Get/{hon}", token=F)["stockQuantity"]
+    before = stock()
+    call("POST", "FarmerComplaint/ConfirmReturn", {"complaintId": c2, "restock": [{**honey_line, "quantity": 2}]}, token=F, expect=400)
+    check("more back into the stock than was returned: refused, nothing changed",
+          stock() == before and call("GET", f"CustomerComplaint/Get/{c2}", token=C)["status"] == "awaiting_return")
+    call("POST", "FarmerComplaint/ConfirmReturn", {"complaintId": c2, "restock": [{**honey_line, "quantity": 1}]}, token=F)
+    check("BR-82: the returned honey is for sale again", stock() == before + 1, stock())
+    move = call("POST", "FarmerInventory/Movements", {"productId": hon, "pageSize": 5}, token=F)["items"][0]
+    check("stock movement 'returned' +1", move["type"] == "returned" and move["quantity"] == 1, move.get("note"))
     check("goods back -> resolved", call("GET", f"CustomerComplaint/Get/{c2}", token=C)["status"] == "resolved")
     check("customer wallet +340 (400 − 60 return charge)", balance("CustomerWallet/Get", C) == 440, balance("CustomerWallet/Get", C))
     check("farmer not charged (customer's fault)", balance("FarmerWallet/Get", F) == farmer0 - 120, balance("FarmerWallet/Get", F))
-    call("POST", f"FarmerComplaint/ConfirmReturn/{c2}", token=F, expect=400)
+    call("POST", "FarmerComplaint/ConfirmReturn", {"complaintId": c2}, token=F, expect=400)
     step("second confirm refused (400)")
+    check("… and the stock did not grow twice", stock() == before + 1)
 
     print("== 3. dispute -> admin rejects; fines 2 and 3 -> shop suspended")
     c3 = call("POST", "CustomerComplaint/Create", {**base, "reason": "short_weight", "items": [{"orderItemId": items["Spinach"]["id"], "quantity": 1}]}, token=C)
