@@ -28,6 +28,7 @@ public class ShopConfiguration : IEntityTypeConfiguration<Shop>
         entity.Property(e => e.Name).IsRequired().HasMaxLength(150);
         entity.Property(e => e.Slug).IsRequired().HasMaxLength(180);
         entity.Property(e => e.Description).HasMaxLength(2000);
+        entity.Property(e => e.Notice).HasMaxLength(1000);
         entity.Property(e => e.CoverImageUrl).HasMaxLength(1000);
         entity.Property(e => e.LogoUrl).HasMaxLength(1000);
         entity.Property(e => e.ContactPhone).IsRequired().HasMaxLength(30);

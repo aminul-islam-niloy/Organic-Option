@@ -18,6 +18,8 @@ public class UserProfile : AuditableEntity
     public string Locale { get; set; } = Locales.English;
     public UserRoles Roles { get; set; }
     public UserStatus Status { get; set; } = UserStatus.Active;
+    /// <summary>BR-80: notification groups the user muted (orders, offers and account notices always arrive).</summary>
+    public NotificationGroup MutedNotificationGroups { get; set; }
     public DateTimeOffset? LastLoginAt { get; set; }
     /// <summary>Set when the user confirms the e-mail link sent by the API (also mirrored to Keycloak emailVerified).</summary>
     public DateTimeOffset? EmailVerifiedAt { get; set; }

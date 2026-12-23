@@ -49,6 +49,10 @@ public class CoreDbContext : DbContext, ICoreDbContext
     // sales
     public DbSet<CartItem> CartItems => Set<CartItem>();
     public DbSet<Order> Orders => Set<Order>();
+    public DbSet<SaleCampaign> SaleCampaigns => Set<SaleCampaign>();
+    public DbSet<ProductSale> ProductSales => Set<ProductSale>();
+    public DbSet<Coupon> Coupons => Set<Coupon>();
+    public DbSet<CouponRedemption> CouponRedemptions => Set<CouponRedemption>();
     public DbSet<ShopOrder> ShopOrders => Set<ShopOrder>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<OrderStatusHistory> OrderStatusHistories => Set<OrderStatusHistory>();
@@ -65,11 +69,19 @@ public class CoreDbContext : DbContext, ICoreDbContext
     public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
     public DbSet<WithdrawalRequest> WithdrawalRequests => Set<WithdrawalRequest>();
     public DbSet<CashDeposit> CashDeposits => Set<CashDeposit>();
+    public DbSet<CommissionTerm> CommissionTerms => Set<CommissionTerm>();
+    public DbSet<SignedAgreement> SignedAgreements => Set<SignedAgreement>();
 
     // content
     public DbSet<BlogPost> BlogPosts => Set<BlogPost>();
+    public DbSet<ContentPage> ContentPages => Set<ContentPage>();
+    public DbSet<AgreementText> AgreementTexts => Set<AgreementText>();
+    public DbSet<FaqItem> FaqItems => Set<FaqItem>();
+    public DbSet<AgriInputPrice> AgriInputPrices => Set<AgriInputPrice>();
     public DbSet<MarketPrice> MarketPrices => Set<MarketPrice>();
     public DbSet<Feedback> Feedbacks => Set<Feedback>();
+    public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
+    public DbSet<SupportMessage> SupportMessages => Set<SupportMessage>();
     public DbSet<Notification> Notifications => Set<Notification>();
 
     // config
@@ -78,6 +90,10 @@ public class CoreDbContext : DbContext, ICoreDbContext
 
     public async Task<long> NextOrderNumberAsync(CancellationToken cancellationToken) =>
         await Database.SqlQueryRaw<long>("SELECT nextval('sales.\"OrderNoSeq\"') AS \"Value\"")
+            .SingleAsync(cancellationToken);
+
+    public async Task<long> NextSupportTicketNumberAsync(CancellationToken cancellationToken) =>
+        await Database.SqlQueryRaw<long>("SELECT nextval('content.\"SupportTicketNoSeq\"') AS \"Value\"")
             .SingleAsync(cancellationToken);
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
@@ -152,6 +168,7 @@ public class CoreDbContext : DbContext, ICoreDbContext
         modelBuilder.HasPostgresExtension("postgis");
         modelBuilder.HasPostgresExtension("pg_trgm");
         modelBuilder.HasSequence<long>("OrderNoSeq", "sales").StartsAt(1).IncrementsBy(1);
+        modelBuilder.HasSequence<long>("SupportTicketNoSeq", "content").StartsAt(1).IncrementsBy(1);
 
         // geography lat/lon helpers (see GeoSql and migration GeoHelperFunctions).
         modelBuilder.HasDbFunction(typeof(Common.Geo.GeoSql).GetMethod(nameof(Common.Geo.GeoSql.Latitude))!).HasName("geo_lat").HasSchema("public");

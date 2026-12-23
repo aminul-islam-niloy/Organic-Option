@@ -61,6 +61,7 @@ public class DeliveryConfiguration : IEntityTypeConfiguration<Delivery>
         entity.ToTable("Deliveries", Schemas.Delivery);
         entity.HasGuidKey();
         entity.ConfigureAudit();
+        entity.Property(e => e.RiderSharePercent).HasPrecision(5, 2);
         entity.Property(e => e.FailureReason).HasMaxLength(500);
         entity.HasOne(e => e.Order).WithOne(o => o.Delivery).HasForeignKey<Delivery>(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
         entity.HasOne(e => e.Rider).WithMany().HasForeignKey(e => e.RiderId).OnDelete(DeleteBehavior.Restrict);

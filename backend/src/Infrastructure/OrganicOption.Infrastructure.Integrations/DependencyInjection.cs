@@ -6,6 +6,7 @@ using OrganicOption.Infrastructure.Integrations.Identity;
 using OrganicOption.Infrastructure.Integrations.Payments;
 using OrganicOption.Infrastructure.Integrations.Push;
 using OrganicOption.Infrastructure.Integrations.Realtime;
+using OrganicOption.Infrastructure.Integrations.Routing;
 using OrganicOption.Infrastructure.Integrations.Storage;
 
 namespace OrganicOption.Infrastructure.Integrations;
@@ -26,6 +27,20 @@ public static class DependencyInjection
         services.Configure<SslCommerzOptions>(configuration.GetSection(SslCommerzOptions.Section));
         services.AddHttpClient<IMobileBankingGateway, SslCommerzGateway>(c => c.Timeout = TimeSpan.FromSeconds(30));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.AddSingleton<IPdfTableRenderer, Reports.SkiaPdfTableRenderer>();
+        services.AddSingleton<IAgreementPdfRenderer, Reports.SkiaAgreementPdfRenderer>();
+
+        // BR-78: road routes from our own OSRM; straight lines when it is not configured or down.
+        services.Configure<RoutingOptions>(configuration.GetSection(RoutingOptions.Section));
+        var routing = configuration.GetSection(RoutingOptions.Section).Get<RoutingOptions>() ?? new RoutingOptions();
+        if (string.Equals(routing.Provider, "Osrm", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(routing.BaseUrl, UriKind.Absolute, out var routerUrl))
+            services.AddHttpClient<IRoutingService, OsrmRoutingService>(c =>
+            {
+                c.BaseAddress = new Uri(routerUrl.ToString().TrimEnd('/') + "/");
+                c.Timeout = TimeSpan.FromMilliseconds(Math.Max(routing.TimeoutMilliseconds, 500));
+            });
+        else
+            services.AddSingleton<IRoutingService, StraightLineRoutingService>();
 
         var storageProvider = configuration[$"{FileStorageOptions.Section}:Provider"];
         if (string.Equals(storageProvider, "S3", StringComparison.OrdinalIgnoreCase))

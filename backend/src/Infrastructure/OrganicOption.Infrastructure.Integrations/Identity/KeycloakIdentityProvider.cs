@@ -125,6 +125,8 @@ public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
         using var response = await _http.SendAsync(request, cancellationToken);
         if (response.StatusCode == HttpStatusCode.Conflict)
             throw new BadRequestException("An account with this email already exists.");
+        if (response.StatusCode == HttpStatusCode.BadRequest)
+            throw new BadRequestException("Check the email, name and password.");
         await EnsureSuccessAsync(response, "create user", cancellationToken);
 
         var location = response.Headers.Location?.ToString();

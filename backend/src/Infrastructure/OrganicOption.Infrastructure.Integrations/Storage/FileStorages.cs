@@ -99,6 +99,15 @@ public sealed class S3FileStorage : IFileStorage, IDisposable
         await _client.DeleteObjectAsync(_options.BucketName, key, cancellationToken);
     }
 
+    public async Task<byte[]> ReadAsync(string url, CancellationToken cancellationToken)
+    {
+        if (!url.StartsWith(BaseUrl + "/", StringComparison.OrdinalIgnoreCase)) throw new FileNotFoundException("The file is not in this storage.");
+        using var response = await _client.GetObjectAsync(_options.BucketName, url[(BaseUrl.Length + 1)..], cancellationToken);
+        using var content = new MemoryStream();
+        await response.ResponseStream.CopyToAsync(content, cancellationToken);
+        return content.ToArray();
+    }
+
     private async Task EnsureBucketAsync(CancellationToken cancellationToken)
     {
         if (_bucketReady) return;
@@ -157,5 +166,14 @@ public sealed class LocalFileStorage : IFileStorage
         if (path.StartsWith(_root, StringComparison.OrdinalIgnoreCase) && File.Exists(path))
             File.Delete(path);
         return Task.CompletedTask;
+    }
+
+    public Task<byte[]> ReadAsync(string url, CancellationToken cancellationToken)
+    {
+        var prefix = _options.LocalPublicBaseUrl.TrimEnd('/') + "/";
+        var path = url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? Path.GetFullPath(Path.Combine(_root, url[prefix.Length..])) : string.Empty;
+        return path.StartsWith(_root, StringComparison.OrdinalIgnoreCase)
+            ? File.ReadAllBytesAsync(path, cancellationToken)
+            : throw new FileNotFoundException("The file is not in this storage.");
     }
 }

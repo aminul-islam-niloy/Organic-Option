@@ -1,0 +1,465 @@
+using OrganicOption.Domain.Entities;
+using OrganicOption.Domain.Enums;
+
+namespace OrganicOption.Infrastructure.Persistence;
+
+/// <summary>
+/// BR-79 sample posts (en + bn, markdown): news and offers for customers, farming aid for farmers, tips for riders.
+/// General advice only, no doses or prices. The owner edits or deletes them in the admin app (Content).
+/// </summary>
+internal static partial class SeedData
+{
+    public static IEnumerable<BlogPost> BlogPosts()
+    {
+        const BlogAudience c = BlogAudience.Customer, f = BlogAudience.Farmer, r = BlogAudience.Rider;
+        var posts = new (string Slug, BlogAudience Audience, BlogCategory Category, AgriBranch? Branch, string TitleEn, string TitleBn,
+            string SummaryEn, string SummaryBn, string ContentEn, string ContentBn)[]
+        {
+            // ---------------------------------------------------------------- customers
+            ("welcome-to-organic-option", c, BlogCategory.News, null,
+                "Welcome: buy straight from the farmer", "স্বাগতম: সরাসরি কৃষকের কাছ থেকে কিনুন",
+                "How an order travels from the field to your door.", "মাঠ থেকে আপনার দরজা পর্যন্ত একটি অর্ডার কীভাবে আসে।",
+                """
+                Every shop here belongs to one farmer. You see who grows your food, where the farm is and what other customers say.
+
+                ## How it works
+                - Choose products from one or more shops.
+                - The shop confirms your order and packs it.
+                - One of our own riders picks it up. You follow the rider on the map.
+                - Give the delivery code only when the goods are in your hands.
+
+                ## If something is wrong
+                Open the order within 24 hours and tap **Report a problem**. Add a photo, it makes the decision faster.
+                """,
+                """
+                এখানে প্রতিটি দোকান একজন কৃষকের। আপনার খাবার কে ফলান, খামার কোথায় এবং অন্য ক্রেতারা কী বলছেন, সব দেখতে পাবেন।
+
+                ## যেভাবে কাজ করে
+                - এক বা একাধিক দোকান থেকে পণ্য বাছাই করুন।
+                - দোকান অর্ডার নিশ্চিত করে প্যাক করে।
+                - আমাদের নিজস্ব রাইডার পণ্য নিয়ে আসেন। ম্যাপে রাইডারকে দেখতে পাবেন।
+                - পণ্য হাতে পেলে তবেই ডেলিভারি কোড দিন।
+
+                ## কোনো সমস্যা হলে
+                ২৪ ঘণ্টার মধ্যে অর্ডারটি খুলে **সমস্যা জানান** চাপুন। ছবি দিলে সিদ্ধান্ত দ্রুত হয়।
+                """),
+            ("your-cart-now-keeps-your-products", c, BlogCategory.News, null,
+                "New: your cart keeps your products for you", "নতুন: কার্ট এখন আপনার জন্য পণ্য ধরে রাখে",
+                "Nobody can buy the last kilo away while you are still shopping.", "আপনি কেনাকাটা করার সময় শেষ কেজিটি আর কেউ নিয়ে যেতে পারবে না।",
+                """
+                Products in your cart are now kept for you for some minutes. The cart shows how much time is left.
+
+                - When the time is over, the products stay in your cart. Tap **Keep for me again** if they are still free.
+                - When you open the checkout you get time to finish your order.
+                - If somebody else has the last ones, look again a few minutes later. They may be free again.
+
+                If a price changed since you added a product, the cart shows the old and the new price.
+                """,
+                """
+                কার্টে রাখা পণ্য এখন কয়েক মিনিট আপনার জন্য ধরে রাখা হয়। কত সময় বাকি, কার্টেই দেখা যায়।
+
+                - সময় শেষ হলেও পণ্য কার্টে থাকে। তখনও পাওয়া গেলে **আবার রেখে দিন** চাপুন।
+                - চেকআউট খুললে অর্ডার শেষ করার জন্য সময় পাবেন।
+                - শেষ পণ্যগুলো অন্য কারও কার্টে থাকলে কয়েক মিনিট পরে আবার দেখুন। তখন পাওয়া যেতে পারে।
+
+                কার্টে রাখার পর দাম বদলালে আগের ও নতুন দাম দুটোই দেখানো হয়।
+                """),
+            ("how-to-find-the-best-offers", c, BlogCategory.Offers, null,
+                "How to find the best offers", "সেরা অফার কীভাবে খুঁজে পাবেন",
+                "Three places where you pay less for the same fresh food.", "একই তাজা খাবার কম দামে পাওয়ার তিনটি জায়গা।",
+                """
+                ## 1. Selling time ends soon
+                Farmers lower the price of good products that must be eaten soon. Look under **Offers** and cook them today or tomorrow.
+
+                ## 2. Shops near you
+                The delivery charge depends on the distance. A shop close to you is often the cheapest choice in total.
+
+                ## 3. One shop, one trip
+                The charge is counted per shop. Buying more from the same shop saves a second delivery charge.
+
+                Your cart shows how much you save on every product.
+                """,
+                """
+                ## ১. বিক্রির সময় শেষের দিকে
+                যে ভালো পণ্য তাড়াতাড়ি খেতে হবে, কৃষকেরা সেগুলোর দাম কমিয়ে দেন। **অফার** অংশে দেখুন এবং আজ বা কাল রান্না করুন।
+
+                ## ২. কাছের দোকান
+                ডেলিভারি চার্জ দূরত্বের ওপর নির্ভর করে। সব মিলিয়ে কাছের দোকানই অনেক সময় সবচেয়ে সাশ্রয়ী।
+
+                ## ৩. এক দোকান, এক ডেলিভারি
+                চার্জ দোকানপ্রতি হিসাব হয়। একই দোকান থেকে বেশি কিনলে দ্বিতীয় চার্জ বাঁচে।
+
+                প্রতিটি পণ্যে কত সাশ্রয় হলো, কার্টেই দেখা যায়।
+                """),
+            ("keep-vegetables-fresh-longer", c, BlogCategory.Health, null,
+                "Keep vegetables fresh longer", "শাকসবজি বেশি দিন তাজা রাখুন",
+                "Simple storage habits that save food and money.", "খাবার ও টাকা বাঁচানোর সহজ কিছু অভ্যাস।",
+                """
+                - **Leafy greens:** remove yellow leaves, wrap in a dry cloth or paper, keep in the fridge. Wash just before cooking.
+                - **Potatoes, onions, garlic:** a dry, dark and airy place, not the fridge. Keep potatoes and onions apart.
+                - **Tomatoes:** outside the fridge until ripe.
+                - **Herbs:** stand them in a glass with a little water.
+                - **Fish and meat:** put into the fridge at once, or freeze in portions for one meal.
+
+                Wash all fruit and vegetables under running water before you eat them, also those you peel.
+                """,
+                """
+                - **শাক:** হলুদ পাতা ফেলে শুকনো কাপড় বা কাগজে মুড়ে ফ্রিজে রাখুন। রান্নার ঠিক আগে ধুয়ে নিন।
+                - **আলু, পেঁয়াজ, রসুন:** ফ্রিজে নয়, শুকনো, অন্ধকার ও বাতাস চলাচল করে এমন জায়গায়। আলু ও পেঁয়াজ আলাদা রাখুন।
+                - **টমেটো:** পাকা পর্যন্ত ফ্রিজের বাইরে রাখুন।
+                - **ধনেপাতা, পুদিনা:** অল্প পানিসহ গ্লাসে দাঁড় করিয়ে রাখুন।
+                - **মাছ ও মাংস:** সঙ্গে সঙ্গে ফ্রিজে রাখুন, অথবা এক বেলার মতো ভাগ করে ডিপ ফ্রিজে রাখুন।
+
+                খাওয়ার আগে সব ফল ও সবজি প্রবহমান পানিতে ধুয়ে নিন, খোসা ছাড়ালেও।
+                """),
+            ("what-is-in-season-in-winter", c, BlogCategory.News, null,
+                "What is in season this winter", "এই শীতে কী কী পাওয়া যায়",
+                "Winter is the best time for vegetables in Bangladesh.", "বাংলাদেশে সবজির সবচেয়ে ভালো সময় শীতকাল।",
+                """
+                Food in season tastes better and usually costs less.
+
+                - **Vegetables:** cauliflower, cabbage, tomato, carrot, beans, radish, spinach, bottle gourd, new potatoes.
+                - **Fruit:** guava, jujube (boroi), papaya, banana.
+                - **Specials:** date palm juice and khejur gur from the winter mornings.
+
+                Raw date palm juice can carry the Nipah virus. Please drink it only after boiling, or choose gur.
+                """,
+                """
+                মৌসুমের খাবারের স্বাদ ভালো, দামও সাধারণত কম।
+
+                - **সবজি:** ফুলকপি, বাঁধাকপি, টমেটো, গাজর, শিম, মুলা, পালংশাক, লাউ, নতুন আলু।
+                - **ফল:** পেয়ারা, বরই, পেঁপে, কলা।
+                - **বিশেষ:** শীতের সকালের খেজুরের রস ও খেজুরের গুড়।
+
+                কাঁচা খেজুরের রসে নিপাহ ভাইরাস থাকতে পারে। রস ভালো করে ফুটিয়ে খান, অথবা গুড় বেছে নিন।
+                """),
+            // ---------------------------------------------------------------- farmers
+            ("late-blight-of-potato-and-tomato", f, BlogCategory.PlantDisease, AgriBranch.Vegetables,
+                "Late blight of potato and tomato", "আলু ও টমেটোর নাবি ধসা রোগ",
+                "Foggy, cool days help this disease. Look at your field every morning.", "কুয়াশা ও ঠান্ডায় এই রোগ ছড়ায়। প্রতিদিন সকালে জমি দেখুন।",
+                """
+                ## Signs
+                - Dark, wet-looking spots on the leaves, often from the edge.
+                - White growth under the leaf in the morning.
+                - Plants collapse within days, tubers and fruit turn brown.
+
+                ## What to do
+                - Take out sick plants and bury or burn them. Do not leave them in the field.
+                - Stop watering in the evening. Keep the soil moist, not wet.
+                - Use healthy, certified seed next season and change the crop on this land.
+                - Do not work in the field while the leaves are wet.
+
+                ## Medicine
+                Ask your **Upazila Agriculture Office** which fungicide is right now and how much. Wear a mask and gloves, and keep the waiting days before harvest.
+                """,
+                """
+                ## লক্ষণ
+                - পাতায় কালচে, ভেজা ভেজা দাগ, বেশির ভাগ সময় কিনারা থেকে শুরু।
+                - সকালে পাতার নিচে সাদা আস্তরণ।
+                - কয়েক দিনেই গাছ ঢলে পড়ে, আলু ও ফল বাদামি হয়ে যায়।
+
+                ## করণীয়
+                - আক্রান্ত গাছ তুলে মাটিতে পুঁতে বা পুড়িয়ে ফেলুন। জমিতে ফেলে রাখবেন না।
+                - সন্ধ্যায় সেচ দেবেন না। মাটি ভেজা থাকবে, তবে পানি জমবে না।
+                - আগামী মৌসুমে সুস্থ, প্রত্যয়িত বীজ নিন এবং এই জমিতে অন্য ফসল করুন।
+                - পাতা ভেজা থাকলে জমিতে কাজ করবেন না।
+
+                ## ওষুধ
+                এখন কোন ছত্রাকনাশক কতটুকু লাগবে, **উপজেলা কৃষি অফিসে** জেনে নিন। মাস্ক ও গ্লাভস পরুন, আর ফসল তোলার আগে নির্ধারিত দিন অপেক্ষা করুন।
+                """),
+            ("rice-blast-early-signs", f, BlogCategory.PlantDisease, AgriBranch.Crops,
+                "Rice blast: see it early", "ধানের ব্লাস্ট রোগ: আগেই চিনুন",
+                "Eye-shaped spots on the leaf are the first warning.", "পাতায় চোখের মতো দাগই প্রথম সতর্কতা।",
+                """
+                ## Signs
+                - Spots like an eye: grey in the middle, brown at the edge.
+                - Later the neck of the panicle turns dark and the grains stay empty.
+
+                ## What to do
+                - Do not give too much urea. Split it into several small doses.
+                - Keep some water in the field, a dry field makes blast worse.
+                - Use seed of a variety that resists blast. Your agriculture office has the list for your area.
+                - Watch the field closely when days are warm and nights are cool with dew.
+
+                Call the block supervisor as soon as you see the spots. At the neck stage it is often too late.
+                """,
+                """
+                ## লক্ষণ
+                - চোখের মতো দাগ: মাঝখানে ছাই রঙের, কিনারা বাদামি।
+                - পরে শিষের গোড়া কালো হয়ে যায় এবং ধান চিটা হয়।
+
+                ## করণীয়
+                - বেশি ইউরিয়া দেবেন না। কয়েক কিস্তিতে অল্প অল্প করে দিন।
+                - জমিতে কিছু পানি ধরে রাখুন, শুকনো জমিতে ব্লাস্ট বাড়ে।
+                - ব্লাস্ট সহনশীল জাতের বীজ নিন। আপনার এলাকার তালিকা কৃষি অফিসে পাবেন।
+                - দিনে গরম, রাতে ঠান্ডা ও শিশির পড়লে জমির দিকে বেশি খেয়াল রাখুন।
+
+                দাগ দেখামাত্র উপসহকারী কৃষি কর্মকর্তাকে জানান। শিষের গোড়া আক্রান্ত হলে প্রায়ই দেরি হয়ে যায়।
+                """),
+            ("fish-pond-care-in-winter", f, BlogCategory.FarmerAid, AgriBranch.Fisheries,
+                "Care for your fish pond in winter", "শীতকালে মাছের পুকুরের যত্ন",
+                "Fish eat less in cold water. Too much feed spoils the pond.", "ঠান্ডা পানিতে মাছ কম খায়। বেশি খাবার পুকুর নষ্ট করে।",
+                """
+                - **Feed less** when the water is cold, and feed at midday. Remove what is left over.
+                - **Check the fish** every week. Red spots, wounds or slow swimming are signs of disease.
+                - **Do not overstock.** Sell part of the fish before the coldest weeks.
+                - **Lime** helps against disease, but the amount depends on the soil and water. Ask the Upazila Fisheries Office first.
+                - Cut branches that keep the sun away from the water.
+
+                Fish that come to the surface in the morning need air: add fresh water or move the water at once.
+                """,
+                """
+                - পানি ঠান্ডা থাকলে **খাবার কম দিন**, এবং দুপুরে দিন। বেঁচে যাওয়া খাবার তুলে ফেলুন।
+                - প্রতি সপ্তাহে **মাছ দেখুন**। লাল দাগ, ঘা বা ধীরে চলাফেরা রোগের লক্ষণ।
+                - **বেশি মাছ রাখবেন না।** সবচেয়ে ঠান্ডা সময়ের আগে কিছু মাছ বিক্রি করুন।
+                - **চুন** রোগ কমায়, তবে পরিমাণ মাটি ও পানির ওপর নির্ভর করে। আগে উপজেলা মৎস্য অফিসে জেনে নিন।
+                - যে ডালপালা পানিতে রোদ আসতে দেয় না, সেগুলো ছেঁটে দিন।
+
+                সকালে মাছ পানির ওপরে ভেসে খাবি খেলে অক্সিজেনের অভাব। সঙ্গে সঙ্গে নতুন পানি দিন বা পানি নাড়ুন।
+                """),
+            ("protect-poultry-from-newcastle", f, BlogCategory.PlantDisease, AgriBranch.Poultry,
+                "Protect your poultry from Newcastle disease", "হাঁস-মুরগিকে রানীক্ষেত রোগ থেকে বাঁচান",
+                "There is no cure, but a vaccine protects the flock.", "এর চিকিৎসা নেই, তবে টিকা দিলে খামার নিরাপদ থাকে।",
+                """
+                ## Signs
+                Birds stop eating, breathe with difficulty, have green droppings or a twisted neck. Many die within days.
+
+                ## Protect the flock
+                - Vaccinate on time. The Upazila Livestock Office gives the plan and the vaccine.
+                - Keep new birds apart for two weeks.
+                - Use separate shoes for the shed and clean feeders every day.
+                - Keep wild birds and visitors out.
+
+                ## When birds fall ill
+                Separate them at once, bury dead birds deep and call the livestock office. **Never sell sick birds.** It is forbidden on Organic Option and it spreads the disease.
+                """,
+                """
+                ## লক্ষণ
+                মুরগি খাওয়া বন্ধ করে, শ্বাসকষ্ট হয়, সবুজ পায়খানা করে বা ঘাড় বেঁকে যায়। কয়েক দিনে অনেক মুরগি মারা যায়।
+
+                ## খামার রক্ষা
+                - সময়মতো টিকা দিন। উপজেলা প্রাণিসম্পদ অফিস টিকার সূচি ও টিকা দেয়।
+                - নতুন মুরগি দুই সপ্তাহ আলাদা রাখুন।
+                - খামারের জন্য আলাদা জুতা রাখুন এবং প্রতিদিন খাবারের পাত্র পরিষ্কার করুন।
+                - বুনো পাখি ও বাইরের মানুষ ঢুকতে দেবেন না।
+
+                ## মুরগি অসুস্থ হলে
+                সঙ্গে সঙ্গে আলাদা করুন, মৃত মুরগি গভীরে পুঁতে ফেলুন এবং প্রাণিসম্পদ অফিসে জানান। **অসুস্থ মুরগি কখনো বিক্রি করবেন না।** অর্গানিক অপশনে এটি নিষিদ্ধ এবং এতে রোগ ছড়ায়।
+                """),
+            ("harvest-and-pack-for-delivery", f, BlogCategory.FarmingTips, AgriBranch.Vegetables,
+                "Harvest and pack so that it arrives fresh", "তাজা পৌঁছানোর জন্য ফসল তোলা ও প্যাকিং",
+                "Good packing means better reviews and fewer complaints.", "ভালো প্যাকিং মানে ভালো রিভিউ আর কম অভিযোগ।",
+                """
+                - Harvest early in the morning, before the sun is strong.
+                - Put the goods into the shade at once. Never leave them in a closed sack in the sun.
+                - Sort: one bad tomato spoils the whole bag.
+                - Use crates or paper bags with holes. Heavy goods go below, soft ones on top.
+                - Write the order number on every bag.
+                - Weigh again before you hand it over. Give exactly what was ordered.
+
+                Hand fresh and cold goods to the rider before the time shown on the order.
+                """,
+                """
+                - রোদ বাড়ার আগে, ভোরে ফসল তুলুন।
+                - তোলার পরই ছায়ায় রাখুন। বন্ধ বস্তায় রোদে ফেলে রাখবেন না।
+                - বাছাই করুন: একটি নষ্ট টমেটো পুরো ব্যাগ নষ্ট করে।
+                - ক্রেট বা ছিদ্রযুক্ত কাগজের ব্যাগ ব্যবহার করুন। ভারী জিনিস নিচে, নরম জিনিস ওপরে।
+                - প্রতিটি ব্যাগে অর্ডার নম্বর লিখুন।
+                - দেওয়ার আগে আবার ওজন করুন। যতটুকু অর্ডার, ঠিক ততটুকুই দিন।
+
+                অর্ডারে দেখানো সময়ের আগেই তাজা ও ঠান্ডা পণ্য রাইডারের হাতে দিন।
+                """),
+            ("photos-and-prices-that-sell", f, BlogCategory.FarmingTips, null,
+                "Photos and prices that sell", "যে ছবি ও দামে বিক্রি বাড়ে",
+                "Customers cannot touch your goods. The photo and the price speak for you.", "ক্রেতা পণ্য ছুঁয়ে দেখতে পারেন না। ছবি ও দামই আপনার হয়ে কথা বলে।",
+                """
+                ## Photo
+                - Daylight, a clean background, no flash.
+                - Show the real goods of today. A photo from the internet leads to complaints and may be blocked.
+                - Take one photo near and one with your hand or a bowl, so that the size is clear.
+
+                ## Price
+                - The product form shows a **price guide** with today's market price.
+                - Give a small discount when the selling time ends soon. Selling cheaper is better than throwing away.
+                - Keep your stock right. The app then never sells more than you have.
+                """,
+                """
+                ## ছবি
+                - দিনের আলো, পরিষ্কার পটভূমি, ফ্ল্যাশ ছাড়া।
+                - আজকের আসল পণ্যের ছবি দিন। ইন্টারনেটের ছবি দিলে অভিযোগ আসে এবং পণ্য ব্লক হতে পারে।
+                - একটি কাছ থেকে, আরেকটি হাত বা বাটির পাশে তুলুন, যাতে আকার বোঝা যায়।
+
+                ## দাম
+                - পণ্যের ফর্মে আজকের বাজারদরসহ **দামের নির্দেশনা** দেখা যায়।
+                - বিক্রির সময় শেষ হয়ে এলে অল্প ছাড় দিন। ফেলে দেওয়ার চেয়ে কমে বিক্রি ভালো।
+                - স্টক ঠিক রাখুন। তাহলে যা আছে তার বেশি কখনো বিক্রি হবে না।
+                """),
+            ("compost-from-farm-waste", f, BlogCategory.AgriInputs, AgriBranch.Crops,
+                "Make compost from farm waste", "খামারের বর্জ্য থেকে কম্পোস্ট সার",
+                "Free fertilizer that keeps your soil alive.", "বিনা খরচের সার, যা মাটিকে প্রাণবন্ত রাখে।",
+                """
+                1. Choose a shady, raised place that does not flood.
+                2. Make layers: dry straw and leaves, then green waste and cow dung, then a little soil.
+                3. Keep it moist like a squeezed cloth, not wet. Cover it against rain.
+                4. Turn the heap every 10 to 15 days.
+                5. After two to three months it is dark, loose and smells like earth. Now it is ready.
+
+                Do not put in sick plants, plastic, or meat and fish waste. Compost does not replace every fertilizer: a soil test at the agriculture office shows what your land needs.
+                """,
+                """
+                ১. ছায়াযুক্ত উঁচু জায়গা বাছাই করুন, যেখানে পানি জমে না।
+                ২. স্তর করুন: শুকনো খড় ও পাতা, তারপর সবুজ বর্জ্য ও গোবর, তারপর অল্প মাটি।
+                ৩. নিংড়ানো কাপড়ের মতো ভেজা রাখুন, বেশি ভেজা নয়। বৃষ্টি থেকে ঢেকে রাখুন।
+                ৪. ১০ থেকে ১৫ দিন পর পর উল্টে দিন।
+                ৫. দুই থেকে তিন মাসে সার কালচে, ঝুরঝুরে হয় এবং মাটির মতো গন্ধ আসে। তখন ব্যবহার করা যায়।
+
+                রোগাক্রান্ত গাছ, প্লাস্টিক বা মাছ-মাংসের বর্জ্য দেবেন না। কম্পোস্ট সব সারের বিকল্প নয়: আপনার জমিতে কী দরকার, কৃষি অফিসে মাটি পরীক্ষা করলে জানা যায়।
+                """),
+            // ---------------------------------------------------------------- riders
+            ("carry-fresh-food-safely", r, BlogCategory.DeliveryTips, null,
+                "Carry fresh food without damage", "তাজা খাবার অক্ষত রেখে পৌঁছান",
+                "A few habits that keep your rating high.", "কিছু অভ্যাস, যা আপনার রেটিং ভালো রাখে।",
+                """
+                - Count the bags at the shop and compare them with the order before you confirm the pickup.
+                - Heavy goods below, eggs and soft fruit on top.
+                - Keep fish, meat and milk apart from vegetables, in the cold box if you have one.
+                - Close the bag well, sun and dust spoil food quickly.
+                - Drive slowly over speed breakers and broken roads.
+
+                Is something damaged? Tell the customer honestly and write it in the delivery. Do not hide it.
+                """,
+                """
+                - পিকআপ নিশ্চিত করার আগে দোকানে ব্যাগ গুনে অর্ডারের সাথে মিলিয়ে নিন।
+                - ভারী জিনিস নিচে, ডিম ও নরম ফল ওপরে রাখুন।
+                - মাছ, মাংস ও দুধ সবজি থেকে আলাদা রাখুন, কোল্ড বক্স থাকলে তাতে রাখুন।
+                - ব্যাগ ভালো করে বন্ধ করুন, রোদ ও ধুলায় খাবার দ্রুত নষ্ট হয়।
+                - স্পিড ব্রেকার ও ভাঙা রাস্তায় ধীরে চালান।
+
+                কিছু নষ্ট হলে ক্রেতাকে সত্যি কথা বলুন এবং ডেলিভারিতে লিখুন। লুকাবেন না।
+                """),
+            ("ride-safely-in-fog-and-rain", r, BlogCategory.RiderGuide, null,
+                "Ride safely in fog and rain", "কুয়াশা ও বৃষ্টিতে নিরাপদে চালান",
+                "No delivery is worth an accident.", "কোনো ডেলিভারিই দুর্ঘটনার চেয়ে বড় নয়।",
+                """
+                - Always wear a helmet and close the strap.
+                - Switch on the light in fog, also during the day. Wear something bright.
+                - Double your distance to the vehicle in front. Brakes work later on wet roads.
+                - Do not use the phone while driving. Stop at the side to look at the map.
+                - Check brakes, tyres and lights before the shift.
+
+                ## If there is an accident
+                Get safe first and call **999**. Then cancel the delivery with the reason **Accident**. Before the pickup the order goes to another rider.
+                """,
+                """
+                - সব সময় হেলমেট পরুন এবং ফিতা লাগান।
+                - কুয়াশায় দিনেও লাইট জ্বালান। উজ্জ্বল রঙের পোশাক পরুন।
+                - সামনের গাড়ি থেকে দ্বিগুণ দূরত্ব রাখুন। ভেজা রাস্তায় ব্রেক দেরিতে কাজ করে।
+                - চালানোর সময় ফোন ব্যবহার করবেন না। ম্যাপ দেখতে রাস্তার পাশে থামুন।
+                - শিফট শুরুর আগে ব্রেক, টায়ার ও লাইট দেখে নিন।
+
+                ## দুর্ঘটনা ঘটলে
+                আগে নিজেকে নিরাপদ করুন এবং **৯৯৯**-এ ফোন করুন। তারপর **দুর্ঘটনা** কারণ দিয়ে ডেলিভারি বাতিল করুন। পিকআপের আগে হলে অর্ডার অন্য রাইডারের কাছে যায়।
+                """),
+            ("earn-more-with-every-shift", r, BlogCategory.RiderEarnings, null,
+                "Earn more with every shift", "প্রতি শিফটে বেশি আয় করুন",
+                "Where and when you go online makes the difference.", "কোথায় ও কখন অনলাইনে আসছেন, সেটাই পার্থক্য গড়ে।",
+                """
+                - **Wait near shops.** The nearest free rider gets the offer first.
+                - **Go online when people cook.** The morning and the late afternoon are the busiest.
+                - **Take the right bag.** A large bag gets heavy orders too, a cold box gets fish, meat and milk.
+                - **Answer offers at once.** You have about a minute.
+                - **Deposit your cash in time.** Above the limit in your wallet you get no new offers.
+                - **Be polite.** Good ratings bring better standing.
+                """,
+                """
+                - **দোকানের কাছে অপেক্ষা করুন।** কাছের খালি রাইডারই আগে অফার পান।
+                - **রান্নার সময় অনলাইনে থাকুন।** সকাল ও শেষ বিকেলে সবচেয়ে বেশি অর্ডার আসে।
+                - **ঠিক ব্যাগ নিন।** বড় ব্যাগে ভারী অর্ডারও পাবেন, কোল্ড বক্স থাকলে মাছ, মাংস ও দুধ পাবেন।
+                - **অফারে সঙ্গে সঙ্গে সাড়া দিন।** সময় প্রায় এক মিনিট।
+                - **সময়মতো নগদ টাকা জমা দিন।** ওয়ালেটে দেখানো সীমার বেশি নগদ থাকলে নতুন অফার আসে না।
+                - **ভদ্র থাকুন।** ভালো রেটিং আপনার মান বাড়ায়।
+                """),
+            ("cash-on-delivery-step-by-step", r, BlogCategory.RiderGuide, null,
+                "Cash on delivery, step by step", "ক্যাশ অন ডেলিভারি, ধাপে ধাপে",
+                "Count, confirm, deposit. So your account is always right.", "গুনুন, নিশ্চিত করুন, জমা দিন। হিসাব সব সময় ঠিক থাকবে।",
+                """
+                1. The delivery shows the exact amount. Tell it to the customer when you call.
+                2. Hand over the goods and let the customer look at them.
+                3. Count the money in front of the customer.
+                4. Ask for the delivery code if the app wants one, then confirm.
+                5. The amount is now in **Cash in hand** in your wallet.
+                6. Deposit it and send the reference from the wallet. Our team confirms it.
+
+                Never take more than the app shows. Tips are fine, but never ask for them.
+                """,
+                """
+                ১. ডেলিভারিতে সঠিক টাকার পরিমাণ দেখা যায়। ফোন করার সময় ক্রেতাকে জানান।
+                ২. পণ্য দিন এবং ক্রেতাকে দেখে নিতে দিন।
+                ৩. ক্রেতার সামনে টাকা গুনুন।
+                ৪. অ্যাপ চাইলে ডেলিভারি কোড নিন, তারপর নিশ্চিত করুন।
+                ৫. টাকাটি এখন ওয়ালেটের **হাতে নগদ** অংশে।
+                ৬. টাকা জমা দিয়ে ওয়ালেট থেকে রেফারেন্স পাঠান। আমাদের টিম নিশ্চিত করবে।
+
+                অ্যাপে যা দেখায় তার বেশি নেবেন না। বকশিশ দিলে নিতে পারেন, কিন্তু কখনো চাইবেন না।
+                """)
+        };
+        return posts.Select((p, i) => new BlogPost
+        {
+            Id = Id(22, i + 1),
+            Slug = p.Slug,
+            Audience = p.Audience,
+            Category = p.Category,
+            Branch = p.Branch,
+            TitleEn = p.TitleEn,
+            TitleBn = p.TitleBn,
+            SummaryEn = p.SummaryEn,
+            SummaryBn = p.SummaryBn,
+            ContentEn = p.ContentEn,
+            ContentBn = p.ContentBn,
+            Status = BlogStatus.Published,
+            PublishedAt = SeedTime.AddDays(i),
+            CreatedBy = "SYSTEM",
+            CreatedDateTime = SeedTime
+        });
+    }
+
+    private const string DeliveryEn = """
+        ## Where we deliver
+        A shop shows how far away it is. If a shop is too far for a safe delivery, you cannot order from it.
+
+        ## What it costs
+        - The charge depends on the distance from the shop to your address and is counted once per shop.
+        - Large or living goods can cost more to carry.
+        - You see the price table under **Delivery** on every product, and the exact charge at checkout before you order.
+
+        ## How long it takes
+        The shop first confirms and packs your order, then the nearest free rider picks it up. You see the expected time on the order and follow the rider on the map.
+
+        ## At your door
+        - Please keep your phone on. The rider calls when they are near.
+        - Look at the goods, then give the delivery code and pay if you chose cash.
+
+        ## If nobody is at home
+        The rider tries to call you. If the order cannot be handed over, the delivery fails and our team contacts you. Fresh goods cannot be stored for a second try.
+        """;
+
+    private const string DeliveryBn = """
+        ## আমরা কোথায় পৌঁছে দিই
+        প্রতিটি দোকান কত দূরে, তা দেখানো হয়। নিরাপদে পৌঁছানোর জন্য দোকান বেশি দূরে হলে সেখান থেকে অর্ডার করা যায় না।
+
+        ## খরচ কত
+        - চার্জ দোকান থেকে আপনার ঠিকানার দূরত্বের ওপর নির্ভর করে এবং দোকানপ্রতি একবার হিসাব হয়।
+        - বড় বা জীবন্ত পণ্য বহনের খরচ বেশি হতে পারে।
+        - প্রতিটি পণ্যের **ডেলিভারি** অংশে চার্জের তালিকা আছে, আর অর্ডারের আগেই চেকআউটে সঠিক চার্জ দেখা যায়।
+
+        ## কত সময় লাগে
+        দোকান আগে অর্ডার নিশ্চিত করে প্যাক করে, তারপর কাছের খালি রাইডার নিয়ে আসেন। অর্ডারে সম্ভাব্য সময় দেখা যায় এবং ম্যাপে রাইডারকে দেখতে পাবেন।
+
+        ## আপনার দরজায়
+        - ফোন চালু রাখুন। কাছে এলে রাইডার ফোন করেন।
+        - পণ্য দেখে নিন, তারপর ডেলিভারি কোড দিন এবং নগদ বেছে নিলে টাকা দিন।
+
+        ## বাসায় কেউ না থাকলে
+        রাইডার ফোন করার চেষ্টা করেন। অর্ডার দেওয়া না গেলে ডেলিভারি ব্যর্থ হয় এবং আমাদের টিম যোগাযোগ করে। তাজা পণ্য দ্বিতীয়বারের জন্য রাখা যায় না।
+        """;
+}

@@ -69,10 +69,14 @@ public class Delivery : AuditOnlyEntity
     public DateTimeOffset? DeliveredAt { get; set; }
     public double DistanceKm { get; set; }
     public decimal DeliveryFee { get; set; }
+    /// <summary>BR-86: the rider's share (%) of the delivery charge when the order was taken.</summary>
+    public decimal RiderSharePercent { get; set; }
     public decimal RiderEarning { get; set; }
     public decimal CashToCollect { get; set; }
     public decimal CashCollected { get; set; }
     public string? FailureReason { get; set; }
     /// <summary>Set when the rider cancelled the delivery (BR-45): who is at fault follows from it.</summary>
     public RiderCancelReason? CancelReason { get; set; }
+    /// <summary>BR-78: when the customer was told the rider is close (once per delivery).</summary>
+    public DateTimeOffset? NearbyNotifiedAt { get; set; }
 }

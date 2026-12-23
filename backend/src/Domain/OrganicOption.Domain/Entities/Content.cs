@@ -5,17 +5,78 @@ namespace OrganicOption.Domain.Entities;
 
 public class BlogPost : AuditableEntity
 {
-    public string Title { get; set; } = string.Empty;
     public string Slug { get; set; } = string.Empty;
-    public string Summary { get; set; } = string.Empty;
-    public string Content { get; set; } = string.Empty;
+    /// <summary>One language may stay empty: readers then get the other one.</summary>
+    public string TitleEn { get; set; } = string.Empty;
+    public string TitleBn { get; set; } = string.Empty;
+    public string SummaryEn { get; set; } = string.Empty;
+    public string SummaryBn { get; set; } = string.Empty;
+    public string ContentEn { get; set; } = string.Empty;
+    public string ContentBn { get; set; } = string.Empty;
     public string? CoverImageUrl { get; set; }
     public BlogCategory Category { get; set; } = BlogCategory.News;
+    /// <summary>BR-79: branch of agriculture for farmer-aid posts (crops, fisheries, poultry …).</summary>
+    public AgriBranch? Branch { get; set; }
     public BlogAudience Audience { get; set; } = BlogAudience.All;
     public BlogStatus Status { get; set; } = BlogStatus.Draft;
-    public Guid AuthorId { get; set; }
+    /// <summary>Null: written by the platform (sample posts).</summary>
+    public Guid? AuthorId { get; set; }
     public DateTimeOffset? PublishedAt { get; set; }
     public int ViewCount { get; set; }
+}
+
+/// <summary>
+/// BR-75: admin-managed information pages per app — terms and conditions, privacy policy, refund policy, about … in
+/// English and Bangla (markdown). A page for one audience wins over a page for several (e.g. "terms" for riders over
+/// "terms" for everyone).
+/// </summary>
+public class ContentPage : AuditableEntity
+{
+    public string Slug { get; set; } = string.Empty;
+    public BlogAudience Audience { get; set; } = BlogAudience.All;
+    public string TitleEn { get; set; } = string.Empty;
+    public string TitleBn { get; set; } = string.Empty;
+    public string BodyEn { get; set; } = string.Empty;
+    public string BodyBn { get; set; } = string.Empty;
+    public bool IsPublished { get; set; } = true;
+    public int SortOrder { get; set; }
+}
+
+/// <summary>BR-75: help-centre questions and answers per app (en / bn, markdown answers), grouped by topic.</summary>
+public class FaqItem : AuditableEntity
+{
+    public BlogAudience Audience { get; set; } = BlogAudience.All;
+    public FaqTopic Topic { get; set; } = FaqTopic.Other;
+    public string QuestionEn { get; set; } = string.Empty;
+    public string QuestionBn { get; set; } = string.Empty;
+    public string AnswerEn { get; set; } = string.Empty;
+    public string AnswerBn { get; set; } = string.Empty;
+    public bool IsPublished { get; set; } = true;
+    public int SortOrder { get; set; }
+}
+
+/// <summary>
+/// BR-79: prices of farm inputs and services (crop medicine, fertilizer, seed, feed, tools, machine rent, services)
+/// that admins publish for farmers, in English and Bangla.
+/// </summary>
+public class AgriInputPrice : AuditableEntity
+{
+    public AgriInputType Type { get; set; } = AgriInputType.CropMedicine;
+    public AgriBranch? Branch { get; set; }
+    public string NameEn { get; set; } = string.Empty;
+    public string NameBn { get; set; } = string.Empty;
+    /// <summary>Pack or unit, free text: "100 ml bottle", "50 kg bag", "per bigha".</summary>
+    public string UnitEn { get; set; } = string.Empty;
+    public string UnitBn { get; set; } = string.Empty;
+    public decimal MinPrice { get; set; }
+    public decimal MaxPrice { get; set; }
+    /// <summary>Use, dose or caution (markdown).</summary>
+    public string? NoteEn { get; set; }
+    public string? NoteBn { get; set; }
+    /// <summary>Where the price comes from (DAE, market survey …).</summary>
+    public string? Source { get; set; }
+    public DateOnly EffectiveDate { get; set; }
+    public bool IsPublished { get; set; } = true;
 }
 
 public class MarketPrice : AuditableEntity
@@ -42,9 +103,55 @@ public class Feedback : AuditableEntity
     public FeedbackType Type { get; set; } = FeedbackType.General;
     public FeedbackStatus Status { get; set; } = FeedbackStatus.New;
     public Guid? OrderId { get; set; }
+    /// <summary>Language the person used; the answer e-mail is sent in it.</summary>
+    public string Locale { get; set; } = "en";
     public string? AdminResponse { get; set; }
     public Guid? RespondedBy { get; set; }
     public DateTimeOffset? RespondedAt { get; set; }
+}
+
+/// <summary>
+/// BR-83: a request to customer service, a conversation of <see cref="SupportMessage"/>s. Guests have no account: they
+/// open their request with <see cref="AccessKey"/> (on their device and in the e-mail link).
+/// </summary>
+public class SupportTicket : AuditableEntity
+{
+    public string TicketNo { get; set; } = string.Empty;
+    public Guid? UserId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public string? PhoneNumber { get; set; }
+    /// <summary>The app the person wrote from.</summary>
+    public AppType App { get; set; } = AppType.Customer;
+    public FaqTopic Topic { get; set; } = FaqTopic.Other;
+    public string Subject { get; set; } = string.Empty;
+    public SupportTicketStatus Status { get; set; } = SupportTicketStatus.Open;
+    public SupportPriority Priority { get; set; } = SupportPriority.Normal;
+    public Guid? OrderId { get; set; }
+    public Guid? AssignedToId { get; set; }
+    public string Locale { get; set; } = "en";
+    [Encrypted] public string? AccessKey { get; set; }
+    public DateTimeOffset LastMessageAt { get; set; }
+    public int UnreadForUser { get; set; }
+    public int UnreadForSupport { get; set; }
+    public DateTimeOffset? FirstAnsweredAt { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+    /// <summary>1–5, given by the person after the request was solved.</summary>
+    public int? Rating { get; set; }
+    public string? RatingNote { get; set; }
+    public List<SupportMessage> Messages { get; set; } = new();
+}
+
+public class SupportMessage : BaseEntity
+{
+    public Guid TicketId { get; set; }
+    public SupportTicket? Ticket { get; set; }
+    public SupportMessageKind Kind { get; set; }
+    public Guid? AuthorId { get; set; }
+    public string AuthorName { get; set; } = string.Empty;
+    public string Body { get; set; } = string.Empty;
+    public string? PhotoUrl { get; set; }
+    public DateTimeOffset CreatedDateTime { get; set; }
 }
 
 public class Notification : BaseEntity

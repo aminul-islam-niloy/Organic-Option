@@ -8,6 +8,12 @@
     <PackageReference Include="Stripe.net" />
     <PackageReference Include="AWSSDK.S3" />
     <PackageReference Include="Npgsql" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.HarfBuzz" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Reports\Fonts\*.ttf" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Domain\OrganicOption.Common\OrganicOption.Common.csproj" />

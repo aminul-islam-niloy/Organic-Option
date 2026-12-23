@@ -8,13 +8,19 @@ public class CartItemConfiguration : IEntityTypeConfiguration<CartItem>
 {
     public void Configure(EntityTypeBuilder<CartItem> entity)
     {
-        entity.ToTable("CartItems", Schemas.Sales, t => t.HasCheckConstraint("CK_CartItems_Quantity", "\"Quantity\" > 0"));
+        entity.ToTable("CartItems", Schemas.Sales, t =>
+        {
+            t.HasCheckConstraint("CK_CartItems_Quantity", "\"Quantity\" > 0");
+            t.HasCheckConstraint("CK_CartItems_Hold", "(\"HeldSince\" IS NULL) = (\"HeldUntil\" IS NULL)");
+        });
         entity.HasGuidKey();
         entity.ConfigureAudit();
         entity.Property(e => e.Quantity).HasColumnType(ConfigurationExtensions.QuantityType);
         entity.HasOne(e => e.Product).WithMany().HasForeignKey(e => e.ProductId).OnDelete(DeleteBehavior.Cascade);
         entity.HasOne<UserProfile>().WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.Cascade);
         entity.HasIndex(e => new { e.CustomerId, e.ProductId }).IsUnique();
+        // Quantity kept in carts per product (BR-82), read on every add to cart: answered from the index alone.
+        entity.HasIndex(e => new { e.ProductId, e.HeldUntil }).IncludeProperties(e => new { e.CustomerId, e.Quantity });
     }
 }
 
@@ -23,7 +29,8 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
     public void Configure(EntityTypeBuilder<Order> entity)
     {
         entity.ToTable("Orders", Schemas.Sales, t => t.HasCheckConstraint("CK_Orders_Amounts",
-            "\"Subtotal\" >= 0 AND \"DiscountTotal\" >= 0 AND \"DeliveryCharge\" >= 0 AND \"Total\" >= 0"));
+            "\"Subtotal\" >= 0 AND \"DiscountTotal\" >= 0 AND \"DeliveryCharge\" >= 0 AND \"CouponDiscount\" >= 0 AND \"Total\" >= 0"));
+        entity.Property(e => e.CouponCode).HasMaxLength(30);
         entity.HasGuidKey();
         entity.ConfigureAudit();
         entity.Property(e => e.OrderNo).IsRequired().HasMaxLength(30);
@@ -42,6 +49,7 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         entity.HasMany(e => e.StatusHistory).WithOne().HasForeignKey(h => h.OrderId).OnDelete(DeleteBehavior.Cascade);
 
         entity.HasIndex(e => e.OrderNo).IsUnique();
+        entity.HasIndex(e => new { e.CustomerId, e.ClientRequestId }).IsUnique().HasFilter("\"ClientRequestId\" IS NOT NULL");
         entity.HasIndex(e => new { e.CustomerId, e.PlacedAt });
         entity.HasIndex(e => new { e.Status, e.PlacedAt });
         // Admin order list (newest first) and dashboard date ranges; avoids a full sort of all orders.
@@ -62,6 +70,7 @@ public class ShopOrderConfiguration : IEntityTypeConfiguration<ShopOrder>
         entity.ToTable("ShopOrders", Schemas.Sales);
         entity.HasGuidKey();
         entity.ConfigureAudit();
+        entity.Property(e => e.CommissionPercent).HasPrecision(5, 2);
         entity.HasOne(e => e.Order).WithMany(o => o.ShopOrders).HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
         entity.HasOne(e => e.Shop).WithMany().HasForeignKey(e => e.ShopId).OnDelete(DeleteBehavior.Restrict);
         entity.HasMany(e => e.Items).WithOne(i => i.ShopOrder).HasForeignKey(i => i.ShopOrderId).OnDelete(DeleteBehavior.Cascade);
@@ -83,8 +92,12 @@ public class OrderItemConfiguration : IEntityTypeConfiguration<OrderItem>
         entity.Property(e => e.ProductImageUrl).HasMaxLength(1000);
         entity.Property(e => e.DiscountPercent).HasPrecision(5, 2);
         entity.Property(e => e.Quantity).HasColumnType(ConfigurationExtensions.QuantityType);
+        entity.Property(e => e.SaleQuantity).HasColumnType(ConfigurationExtensions.QuantityType);
         entity.HasOne<Product>().WithMany().HasForeignKey(e => e.ProductId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasOne<ProductSale>().WithMany().HasForeignKey(e => e.SaleId).OnDelete(DeleteBehavior.Restrict);
         entity.HasIndex(e => e.ProductId);
+        // The quantity sold in a sale is counted from here for every price (BR-88).
+        entity.HasIndex(e => e.SaleId).HasFilter("\"SaleId\" IS NOT NULL");
     }
 }
 
@@ -173,6 +186,8 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         entity.Property(e => e.ProviderSessionId).HasMaxLength(255);
         entity.Property(e => e.ProviderPaymentId).HasMaxLength(255);
         entity.Property(e => e.CheckoutUrl).HasMaxLength(2000);
+        entity.Property(e => e.RefundReference).HasMaxLength(100);
+        entity.Property(e => e.RefundNote).HasMaxLength(500);
         entity.Property(e => e.FailureReason).HasMaxLength(1000);
         entity.Property(e => e.RawResponse).HasColumnType("jsonb");
         entity.HasOne(e => e.Order).WithMany(o => o.Payments).HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);

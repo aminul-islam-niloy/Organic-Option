@@ -80,3 +80,23 @@ public sealed class FcmOptions
     /// <summary>Service-account JSON (inline) or a path to the JSON file.</summary>
     public string ServiceAccount { get; set; } = string.Empty;
 }
+
+/// <summary>Section <c>Routing</c> (BR-78): our own OSRM router (<c>infra/routing</c>, Bangladesh OpenStreetMap roads).</summary>
+public sealed class RoutingOptions
+{
+    public const string Section = "Routing";
+    /// <summary>"Osrm", or "None" for straight lines only.</summary>
+    public string Provider { get; set; } = "None";
+    public string BaseUrl { get; set; } = "http://localhost:5005";
+    /// <summary>Profile segment of the OSRM URL (the local data is built with the car profile).</summary>
+    public string Profile { get; set; } = "driving";
+    public int TimeoutMilliseconds { get; set; } = 3000;
+    /// <summary>Straight-line fallback: road distance ≈ straight distance × this factor.</summary>
+    public double DetourFactor { get; set; } = 1.3;
+    /// <summary>Straight-line fallback speed for the travel time.</summary>
+    public double FallbackSpeedKmh { get; set; } = 25;
+    /// <summary>How long a route between the same two points (rounded to about 10 m) is reused.</summary>
+    public int CacheMinutes { get; set; } = 10;
+    /// <summary>After a router failure, straight lines are used for this long before the router is asked again.</summary>
+    public int RetryAfterSeconds { get; set; } = 30;
+}

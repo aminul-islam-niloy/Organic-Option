@@ -26,7 +26,9 @@ public enum UserRoles
     [EnumLabel("Farmer", "কৃষক")] Farmer = 2,
     [EnumLabel("Rider", "রাইডার")] Rider = 4,
     [EnumLabel("Admin", "অ্যাডমিন")] Admin = 8,
-    [EnumLabel("Super admin", "সুপার অ্যাডমিন")] SuperAdmin = 16
+    [EnumLabel("Super admin", "সুপার অ্যাডমিন")] SuperAdmin = 16,
+    /// <summary>BR-83: answers help-centre requests in the admin app; sees nothing else there.</summary>
+    [EnumLabel("Customer service", "কাস্টমার সার্ভিস")] Support = 32
 }
 
 [OptionSet]
@@ -109,7 +111,22 @@ public enum StockMovementType
     [EnumLabel("Sale", "বিক্রয়")] Sale = 2,
     [EnumLabel("Sale cancelled", "বিক্রয় বাতিল")] SaleCancelled = 3,
     [EnumLabel("Adjustment", "সমন্বয়")] Adjustment = 4,
-    [EnumLabel("Expired", "মেয়াদোত্তীর্ণ")] Expired = 5
+    [EnumLabel("Expired", "মেয়াদোত্তীর্ণ")] Expired = 5,
+    [EnumLabel("Returned goods", "ফেরত পণ্য")] Returned = 6
+}
+
+/// <summary>Why a cart line cannot be ordered now (BR-11, BR-82).</summary>
+public enum CartProblemType
+{
+    Unavailable = 1,
+    ShopClosed = 2,
+    Expired = 3,
+    BelowMinimum = 4,
+    SoldOut = 5,
+    /// <summary>Some are left, but fewer than the customer wants.</summary>
+    NotEnough = 6,
+    /// <summary>There is stock, but all of it is kept for other customers for a few minutes.</summary>
+    HeldByOthers = 7
 }
 
 [OptionSet]
@@ -304,7 +321,45 @@ public enum WalletTransactionType
     [EnumLabel("Refund", "ফেরত")] Refund = 8,
     [EnumLabel("Adjustment", "সমন্বয়")] Adjustment = 9,
     [EnumLabel("Fine", "জরিমানা")] Fine = 10,
-    [EnumLabel("Return delivery charge", "ফেরত ডেলিভারি চার্জ")] ReturnCharge = 11
+    [EnumLabel("Return delivery charge", "ফেরত ডেলিভারি চার্জ")] ReturnCharge = 11,
+    [EnumLabel("Coupon", "কুপন")] CouponCost = 12
+}
+
+[OptionSet]
+public enum CouponKind
+{
+    [EnumLabel("Percent off", "শতাংশ ছাড়")] Percent = 1,
+    [EnumLabel("Taka off", "টাকা ছাড়")] Amount = 2,
+    [EnumLabel("Free delivery", "ফ্রি ডেলিভারি")] FreeDelivery = 3
+}
+
+[OptionSet]
+public enum CouponPayer
+{
+    [EnumLabel("Shop", "দোকান")] Shop = 1,
+    [EnumLabel("Platform", "প্ল্যাটফর্ম")] Platform = 2
+}
+
+/// <summary>Worked out from the dates, the switch and the uses; not stored.</summary>
+[OptionSet]
+public enum CouponState
+{
+    [EnumLabel("Running", "চলছে")] Running = 1,
+    [EnumLabel("Starts later", "পরে শুরু")] Scheduled = 2,
+    [EnumLabel("Used up", "শেষ হয়ে গেছে")] UsedUp = 3,
+    [EnumLabel("Stopped", "বন্ধ")] Stopped = 4,
+    [EnumLabel("Over", "মেয়াদ শেষ")] Ended = 5
+}
+
+/// <summary>BR-88. Worked out from the dates, the switch and the quantity sold; not stored.</summary>
+[OptionSet]
+public enum SaleState
+{
+    [EnumLabel("Running", "চলছে")] Running = 1,
+    [EnumLabel("Starts later", "পরে শুরু")] Scheduled = 2,
+    [EnumLabel("Sold out", "বিক্রি শেষ")] SoldOut = 3,
+    [EnumLabel("Stopped", "বন্ধ")] Stopped = 4,
+    [EnumLabel("Over", "মেয়াদ শেষ")] Ended = 5
 }
 
 [OptionSet]
@@ -342,7 +397,84 @@ public enum BlogCategory
     [EnumLabel("Farmer aid", "কৃষক সহায়তা")] FarmerAid = 2,
     [EnumLabel("Rider guide", "রাইডার নির্দেশিকা")] RiderGuide = 3,
     [EnumLabel("News", "সংবাদ")] News = 4,
-    [EnumLabel("Health", "স্বাস্থ্য")] Health = 5
+    [EnumLabel("Health", "স্বাস্থ্য")] Health = 5,
+    [EnumLabel("Diseases & remedies", "রোগবালাই ও প্রতিকার")] PlantDisease = 6,
+    [EnumLabel("Seeds, medicine & tools", "বীজ, ওষুধ ও যন্ত্রপাতি")] AgriInputs = 7,
+    [EnumLabel("Delivery tips", "ডেলিভারি টিপস")] DeliveryTips = 8,
+    [EnumLabel("Earn more", "বেশি আয়ের উপায়")] RiderEarnings = 9,
+    [EnumLabel("Offers", "অফার")] Offers = 10
+}
+
+/// <summary>BR-79: branch of agriculture a farmer-aid post or an input price belongs to.</summary>
+[OptionSet]
+public enum AgriBranch
+{
+    [EnumLabel("Rice & crops", "ধান ও শস্য")] Crops = 1,
+    [EnumLabel("Vegetables", "সবজি")] Vegetables = 2,
+    [EnumLabel("Fruits", "ফল")] Fruits = 3,
+    [EnumLabel("Fisheries", "মৎস্য")] Fisheries = 4,
+    [EnumLabel("Livestock", "গবাদিপশু")] Livestock = 5,
+    [EnumLabel("Poultry", "হাঁস-মুরগি")] Poultry = 6,
+    [EnumLabel("Dairy", "দুগ্ধ")] Dairy = 7,
+    [EnumLabel("Beekeeping", "মৌমাছি পালন")] Beekeeping = 8,
+    [EnumLabel("Other", "অন্যান্য")] Other = 9
+}
+
+/// <summary>BR-79: kinds of farm inputs and services whose prices admins publish for farmers.</summary>
+[OptionSet]
+public enum AgriInputType
+{
+    [EnumLabel("Crop medicine", "ফসলের ওষুধ ও বালাইনাশক")] CropMedicine = 1,
+    [EnumLabel("Fertilizer", "সার")] Fertilizer = 2,
+    [EnumLabel("Seeds & seedlings", "বীজ ও চারা")] Seed = 3,
+    [EnumLabel("Animal & fish feed", "পশু ও মাছের খাদ্য")] Feed = 4,
+    [EnumLabel("Animal medicine", "পশুর ওষুধ")] AnimalMedicine = 5,
+    [EnumLabel("Tools", "যন্ত্রপাতি")] Tool = 6,
+    [EnumLabel("Machine rent", "যন্ত্র ভাড়া")] MachineRent = 7,
+    [EnumLabel("Services", "সেবা")] Service = 8,
+    [EnumLabel("Other", "অন্যান্য")] Other = 9
+}
+
+/// <summary>Optional product colour (shown when the setting Catalog.ProductColorEnabled is on).</summary>
+[OptionSet]
+public enum ProductColor
+{
+    [EnumLabel("Red", "লাল")] Red = 1,
+    [EnumLabel("Green", "সবুজ")] Green = 2,
+    [EnumLabel("Yellow", "হলুদ")] Yellow = 3,
+    [EnumLabel("Orange", "কমলা")] Orange = 4,
+    [EnumLabel("Purple", "বেগুনি")] Purple = 5,
+    [EnumLabel("White", "সাদা")] White = 6,
+    [EnumLabel("Black", "কালো")] Black = 7,
+    [EnumLabel("Brown", "বাদামি")] Brown = 8,
+    [EnumLabel("Pink", "গোলাপি")] Pink = 9,
+    [EnumLabel("Mixed", "মিশ্র")] Mixed = 10
+}
+
+/// <summary>Notification groups a user can mute (push and banner); orders, offers and account notices are never muted.</summary>
+[Flags]
+public enum NotificationGroup
+{
+    None = 0,
+    ProductAlerts = 1,
+    Money = 2,
+    Reviews = 4,
+    News = 8
+}
+
+/// <summary>BR-75: help-centre topics (FAQ grouping).</summary>
+[OptionSet]
+public enum FaqTopic
+{
+    [EnumLabel("Account & login", "অ্যাকাউন্ট ও লগইন")] Account = 1,
+    [EnumLabel("Orders", "অর্ডার")] Orders = 2,
+    [EnumLabel("Delivery", "ডেলিভারি")] Delivery = 3,
+    [EnumLabel("Payments", "পেমেন্ট")] Payments = 4,
+    [EnumLabel("Returns & refunds", "ফেরত ও রিফান্ড")] Returns = 5,
+    [EnumLabel("Wallet & payouts", "ওয়ালেট ও টাকা তোলা")] Wallet = 6,
+    [EnumLabel("Shop & products", "দোকান ও পণ্য")] Shop = 7,
+    [EnumLabel("Safety & rules", "নিরাপত্তা ও নিয়ম")] Safety = 8,
+    [EnumLabel("Other", "অন্যান্য")] Other = 9
 }
 
 [Flags]
@@ -362,6 +494,28 @@ public enum BlogStatus
     [EnumLabel("Published", "প্রকাশিত")] Published = 2,
     [EnumLabel("Archived", "সংরক্ষিত")] Archived = 3
 }
+
+/// <summary>BR-83: open = our team must answer, answered = the person may write again.</summary>
+[OptionSet]
+public enum SupportTicketStatus
+{
+    [EnumLabel("Waiting for us", "আমাদের উত্তরের অপেক্ষায়")] Open = 1,
+    [EnumLabel("Answered", "উত্তর দেওয়া হয়েছে")] Answered = 2,
+    [EnumLabel("Solved", "সমাধান হয়েছে")] Resolved = 3,
+    [EnumLabel("Closed", "বন্ধ")] Closed = 4
+}
+
+[OptionSet]
+public enum SupportPriority
+{
+    [EnumLabel("Low", "কম")] Low = 1,
+    [EnumLabel("Normal", "সাধারণ")] Normal = 2,
+    [EnumLabel("High", "বেশি")] High = 3,
+    [EnumLabel("Urgent", "জরুরি")] Urgent = 4
+}
+
+/// <summary>Who wrote a line of a support conversation; notes are only for the team.</summary>
+public enum SupportMessageKind { User = 1, Support = 2, Note = 3 }
 
 [OptionSet]
 public enum FeedbackType
@@ -393,6 +547,8 @@ public enum NotificationType
     OrderDeliveryFailed = 17,
     OrderNoRiderFound = 18,
     PaymentSucceeded = 19,
+    PaymentRefunded = 45,
+    RiderSearchStopped = 46,
     OrderAcceptedByShop = 20,
     OrderNotAccepted = 21,
     CancelRequested = 22,
@@ -407,9 +563,20 @@ public enum NotificationType
     ShopFined = 33,
     ShopSuspended = 34,
     HandOverDue = 35,
+    RiderNearby = 36,
+    ShopApproved = 37,
+    ShopSuspendedByAdmin = 38,
+    ShopReactivated = 39,
     OfferCreated = 30,
     OfferWithdrawn = 31,
     ProductExpiring = 40,
+    ProductBlocked = 41,
+    ProductUnblocked = 42,
+    ProductEditedByAdmin = 43,
+    LowStock = 44,
+    SaleStarted = 47,
+    SaleEnded = 48,
+    SaleCampaignOpen = 49,
     WithdrawalRequested = 50,
     WithdrawalApproved = 51,
     WithdrawalPaid = 52,
@@ -420,7 +587,17 @@ public enum NotificationType
     WalletCredited = 57,
     VerificationApproved = 60,
     VerificationRejected = 61,
-    AccountSuspended = 62
+    AccountSuspended = 62,
+    AccountSuspendedWithReason = 63,
+    AccountReactivated = 64,
+    CommissionChanged = 65,
+    RiderShareChanged = 66,
+    AgreementToSign = 67,
+    AgreementSigned = 68,
+    AgreementPaused = 69,
+    SupportAnswered = 70,
+    SupportWaiting = 71,
+    SupportAssigned = 72
 }
 
 [OptionSet]
@@ -430,4 +607,34 @@ public enum DeliveryChargeRuleType
     [EnumLabel("Quantity", "পরিমাণ")] Quantity = 2
 }
 
+/// <summary>BR-86: who the agreement is with. The farmer's belongs to the shop, the rider's to the rider profile.</summary>
+[OptionSet]
+public enum AgreementParty
+{
+    [EnumLabel("Farmers", "কৃষক")] Farmer = 1,
+    [EnumLabel("Riders", "রাইডার")] Rider = 2
+}
+
 public enum SettingValueType { String = 1, Integer = 2, Decimal = 3, Boolean = 4 }
+
+/// <summary>Tables that can be shown, printed and saved as CSV or PDF (BR-84). Which ones a person may open depends on the app.</summary>
+[OptionSet]
+public enum ReportKind
+{
+    [EnumLabel("Orders", "অর্ডার")] Orders = 1,
+    [EnumLabel("Sales by day", "দিন অনুযায়ী বিক্রি")] Sales = 2,
+    [EnumLabel("Sales by product", "পণ্য অনুযায়ী বিক্রি")] ProductSales = 3,
+    [EnumLabel("Wallet statement", "ওয়ালেট বিবরণী")] Wallet = 4,
+    [EnumLabel("Withdrawals", "টাকা উত্তোলন")] Withdrawals = 5,
+    [EnumLabel("Product list", "পণ্যের তালিকা")] Products = 6,
+    [EnumLabel("Stock changes", "স্টকের পরিবর্তন")] StockMovements = 7,
+    [EnumLabel("Deliveries", "ডেলিভারি")] Deliveries = 8,
+    [EnumLabel("Cash deposits", "নগদ জমা")] CashDeposits = 9,
+    [EnumLabel("Bought products", "কেনা পণ্য")] Purchases = 10,
+    [EnumLabel("Order slip", "অর্ডার স্লিপ")] OrderSlip = 11,
+    [EnumLabel("Payments", "পেমেন্ট")] Payments = 12,
+    [EnumLabel("Sales by shop", "দোকান অনুযায়ী বিক্রি")] ShopSales = 13,
+    [EnumLabel("Rider earnings", "রাইডারদের আয়")] RiderEarnings = 14
+}
+
+public enum ReportColumnType { Text = 1, Date = 2, DateTime = 3, Money = 4, Quantity = 5, Number = 6 }

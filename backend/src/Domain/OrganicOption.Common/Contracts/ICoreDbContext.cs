@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using OrganicOption.Domain.Entities;
 
@@ -36,6 +37,10 @@ public interface ICoreDbContext
     // sales
     DbSet<CartItem> CartItems { get; }
     DbSet<Order> Orders { get; }
+    DbSet<SaleCampaign> SaleCampaigns { get; }
+    DbSet<ProductSale> ProductSales { get; }
+    DbSet<Coupon> Coupons { get; }
+    DbSet<CouponRedemption> CouponRedemptions { get; }
     DbSet<ShopOrder> ShopOrders { get; }
     DbSet<OrderItem> OrderItems { get; }
     DbSet<OrderStatusHistory> OrderStatusHistories { get; }
@@ -52,9 +57,17 @@ public interface ICoreDbContext
     DbSet<WalletTransaction> WalletTransactions { get; }
     DbSet<WithdrawalRequest> WithdrawalRequests { get; }
     DbSet<CashDeposit> CashDeposits { get; }
+    DbSet<CommissionTerm> CommissionTerms { get; }
+    DbSet<SignedAgreement> SignedAgreements { get; }
 
     // content
     DbSet<BlogPost> BlogPosts { get; }
+    DbSet<ContentPage> ContentPages { get; }
+    DbSet<AgreementText> AgreementTexts { get; }
+    DbSet<FaqItem> FaqItems { get; }
+    DbSet<SupportTicket> SupportTickets { get; }
+    DbSet<SupportMessage> SupportMessages { get; }
+    DbSet<AgriInputPrice> AgriInputPrices { get; }
     DbSet<MarketPrice> MarketPrices { get; }
     DbSet<Feedback> Feedbacks { get; }
     DbSet<Notification> Notifications { get; }
@@ -64,6 +77,7 @@ public interface ICoreDbContext
     DbSet<DeliveryChargeRule> DeliveryChargeRules { get; }
 
     DatabaseFacade Database { get; }
+    ChangeTracker ChangeTracker { get; }
 
     DbSet<TEntity> Set<TEntity>() where TEntity : class;
 
@@ -71,4 +85,5 @@ public interface ICoreDbContext
 
     /// <summary>Next value of the order-number sequence <c>sales."OrderNoSeq"</c>.</summary>
     Task<long> NextOrderNumberAsync(CancellationToken cancellationToken);
+    Task<long> NextSupportTicketNumberAsync(CancellationToken cancellationToken);
 }

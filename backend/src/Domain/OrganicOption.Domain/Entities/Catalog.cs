@@ -47,13 +47,24 @@ public class Product : AuditableEntity
     public string? PrimaryImageUrl { get; set; }
     public ProductStatus Status { get; set; } = ProductStatus.Active;
     public DateTimeOffset? LastSoldAt { get; set; }
+    /// <summary>BR-77 moderation: when an admin last checked the listing (null = new or changed since, needs a check).</summary>
+    public DateTimeOffset? ReviewedAt { get; set; }
+    public string? ReviewedBy { get; set; }
+    /// <summary>Why an admin blocked the product (shown to the farmer).</summary>
+    public string? BlockReason { get; set; }
+    /// <summary>Banned terms (setting <c>Catalog.BannedTerms</c>) found in the name / description at the last save.</summary>
+    public string? FlaggedTerms { get; set; }
+    /// <summary>Optional colour (setting <c>Catalog.ProductColorEnabled</c>).</summary>
+    public ProductColor? Color { get; set; }
+    /// <summary>BR-80: when the expiry reminder for the current expiry time was sent (reset when the expiry changes).</summary>
+    public DateTimeOffset? ExpiryReminderSentAt { get; set; }
 
     /// <summary>PostgreSQL xmin row version (optimistic concurrency for stock).</summary>
     public uint RowVersion { get; set; }
 
     public ICollection<ProductImage> Images { get; set; } = new List<ProductImage>();
 
-    /// <summary>Price after discount, rounded to 2 decimals (BR-12).</summary>
+    /// <summary>Price after the ordinary discount, rounded to 2 decimals (BR-12). A running sale can be lower: <see cref="ProductSale"/>.</summary>
     public decimal EffectiveUnitPrice => Math.Round(UnitPrice * (1 - DiscountPercent / 100m), 2, MidpointRounding.AwayFromZero);
 }
 
@@ -63,6 +74,49 @@ public class ProductImage : BaseEntity
     public Product? Product { get; set; }
     public string Url { get; set; } = string.Empty;
     public int SortOrder { get; set; }
+}
+
+/// <summary>BR-88: a sale of the platform (Eid, Ramadan, big sale). Shops join it with their own products and prices.</summary>
+public class SaleCampaign : AuditableEntity
+{
+    public string Title { get; set; } = string.Empty;
+    public string? TitleBn { get; set; }
+    public string? Note { get; set; }
+    public string? NoteBn { get; set; }
+    /// <summary>Joined products must be at least this much cheaper than their normal price.</summary>
+    public decimal MinDiscountPercent { get; set; }
+    public DateTimeOffset JoinUntil { get; set; }
+    public DateTimeOffset StartsAt { get; set; }
+    public DateTimeOffset EndsAt { get; set; }
+    public bool IsActive { get; set; } = true;
+    /// <summary>When the shops were told that they can join (once).</summary>
+    public DateTimeOffset? AnnouncedAt { get; set; }
+}
+
+/// <summary>
+/// BR-88: a lower price for one product during a time, for a limited quantity. It starts, ends and sells out by itself:
+/// the price is worked out from these values and the orders at the moment it is needed, never written on the product.
+/// </summary>
+public class ProductSale : AuditableEntity
+{
+    public Guid ProductId { get; set; }
+    public Product? Product { get; set; }
+    public Guid ShopId { get; set; }
+    public Shop? Shop { get; set; }
+    /// <summary>Null: the shop's own flash sale. Set: times come from the campaign.</summary>
+    public Guid? CampaignId { get; set; }
+    public SaleCampaign? Campaign { get; set; }
+    public decimal SalePrice { get; set; }
+    /// <summary>Quantity for this price; null = as long as there is stock.</summary>
+    public decimal? QuantityLimit { get; set; }
+    public decimal? PerCustomerLimit { get; set; }
+    public DateTimeOffset StartsAt { get; set; }
+    public DateTimeOffset EndsAt { get; set; }
+    public bool IsActive { get; set; } = true;
+    /// <summary>When customers who saved the product were told (once).</summary>
+    public DateTimeOffset? StartAnnouncedAt { get; set; }
+    /// <summary>When the farmer was told that it is over or sold out (once).</summary>
+    public DateTimeOffset? EndAnnouncedAt { get; set; }
 }
 
 /// <summary>RQ-14: one row per price change (create, price or discount edit) — feeds the farmers' price guide.</summary>

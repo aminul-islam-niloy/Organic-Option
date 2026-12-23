@@ -24,10 +24,16 @@ public class Shop : AuditableEntity
     public string Name { get; set; } = string.Empty;
     public string Slug { get; set; } = string.Empty;
     public string? Description { get; set; }
+    /// <summary>BR-76: the shop's own notice for customers (rules, delivery days, special notes), shown on the shop and product pages.</summary>
+    public string? Notice { get; set; }
+    /// <summary>BR-80: hours before a product expires to remind the farmer (null = platform default Catalog.ExpiryReminderHours).</summary>
+    public int? ExpiryReminderHours { get; set; }
     public string? CoverImageUrl { get; set; }
     public string? LogoUrl { get; set; }
     public string ContactPhone { get; set; } = string.Empty;
     public bool IsOpen { get; set; } = true;
+    /// <summary>BR-86: closed by the system because the agreement is not signed; signing opens the shop again.</summary>
+    public DateTimeOffset? AgreementPausedAt { get; set; }
     public ShopStatus Status { get; set; } = ShopStatus.PendingApproval;
     public PostalAddress Address { get; set; } = new();
     /// <summary>Shop location (PostGIS geography point, SRID 4326).</summary>

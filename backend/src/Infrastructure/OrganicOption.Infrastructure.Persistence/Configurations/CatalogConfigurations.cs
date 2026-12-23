@@ -53,6 +53,9 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
         entity.Property(e => e.SoldQuantity).HasColumnType(ConfigurationExtensions.QuantityType);
         entity.Property(e => e.MinOrderQuantity).HasColumnType(ConfigurationExtensions.QuantityType);
         entity.Property(e => e.PrimaryImageUrl).HasMaxLength(1000);
+        entity.Property(e => e.ReviewedBy).HasMaxLength(64);
+        entity.Property(e => e.BlockReason).HasMaxLength(500);
+        entity.Property(e => e.FlaggedTerms).HasMaxLength(300);
         entity.Property(e => e.RowVersion).IsRowVersion();
         entity.Ignore(e => e.EffectiveUnitPrice);
 
@@ -66,6 +69,9 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
         // Catalog text search (ILIKE) is served by a trigram index.
         entity.HasIndex(e => e.Name, "TRGM_Products_Name").HasMethod("gin").HasOperators("gin_trgm_ops");
         // Newest-first lists (home "fresh today", default search sort, admin/farmer product lists).
+        // BR-77 admin moderation queue: listings never checked (or changed since the last check), newest first.
+        entity.HasIndex(e => new { e.CreatedDateTime, e.Id }, "IX_Products_NeedsReview").IsDescending(true, false)
+            .HasFilter("\"ReviewedAt\" IS NULL AND \"IsDeleted\" = false");
         entity.HasIndex(e => new { e.CreatedDateTime, e.Id }, "IX_Products_CreatedDateTime_Id").IsDescending(true, false).HasFilter("\"IsDeleted\" = false");
     }
 }

@@ -1,3 +1,5 @@
+using OrganicOption.Common.Geo;
+
 namespace OrganicOption.Common.Contracts;
 
 // ---------------------------------------------------------------- Identity (Keycloak)
@@ -137,6 +139,8 @@ public interface IFileStorage
     /// <summary>Stores the stream under <paramref name="folder"/> with a generated file name and returns its public URL.</summary>
     Task<StoredFile> SaveAsync(Stream content, string originalFileName, string contentType, string folder, CancellationToken cancellationToken);
     Task DeleteAsync(string url, CancellationToken cancellationToken);
+    /// <summary>Content of a file this storage saved (for files that are not handed out by their URL, such as signatures).</summary>
+    Task<byte[]> ReadAsync(string url, CancellationToken cancellationToken);
 }
 
 // ---------------------------------------------------------------- E-mail (SMTP: Mailtrap sandbox in dev)
@@ -165,6 +169,8 @@ public static class RealtimeEvents
     public const string OfferWithdrawn = "OfferWithdrawn";
     public const string OrderStatusChanged = "OrderStatusChanged";
     public const string RiderLocation = "RiderLocation";
+    /// <summary>A line was written in a support conversation: open screens load it again (BR-83).</summary>
+    public const string SupportMessage = "SupportMessage";
 }
 
 /// <summary>A push message (CodePack Studio model). <see cref="Route"/> is the app route opened on tap.</summary>
@@ -181,4 +187,23 @@ public interface IPushSender
     bool IsConfigured { get; }
     /// <summary>Sends to the device tokens; returns tokens the provider reported as invalid (to be revoked).</summary>
     Task<IReadOnlyList<string>> SendAsync(IReadOnlyList<string> tokens, PushMessage message, CancellationToken cancellationToken);
+}
+
+// ---------------------------------------------------------------- Routing (BR-78)
+
+/// <summary>A road route: the path to draw (travel order), its length and the router's travel time (free-flow car).</summary>
+public sealed record RoadRoute(IReadOnlyList<GeoPoint> Path, double DistanceMeters, double DurationSeconds, bool IsApproximate);
+
+/// <summary>
+/// Shortest road routes from our own router (OSRM on OpenStreetMap data, multi-level Dijkstra), so rider and customer
+/// locations never go to a third party. Never throws for router problems: it answers with straight lines marked
+/// <see cref="RoadRoute.IsApproximate"/> (distance × detour factor, fallback speed).
+/// </summary>
+public interface IRoutingService
+{
+    Task<RoadRoute> RouteAsync(GeoPoint from, GeoPoint to, CancellationToken cancellationToken);
+
+    /// <summary>Travel time in seconds between every pair of points (<c>[from][to]</c>); straight-line estimates for
+    /// pairs without a road connection or when the router is unavailable.</summary>
+    Task<double[][]> DurationMatrixAsync(IReadOnlyList<GeoPoint> points, CancellationToken cancellationToken);
 }
