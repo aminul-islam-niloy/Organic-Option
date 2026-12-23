@@ -11,7 +11,7 @@ using OrganicOption.Domain.Enums;
 
 namespace OrganicOption.Application.Services;
 
-public enum DispatchResult { NotDispatchable = 0, OfferCreated = 1, AlreadyPending = 2, NoRiderAvailable = 3, WaitingForShop = 4, WaitingForCancelAnswer = 5 }
+public enum DispatchResult { NotDispatchable = 0, OfferCreated = 1, AlreadyPending = 2, NoRiderAvailable = 3, WaitingForShop = 4, WaitingForCancelAnswer = 5, SearchStopped = 6 }
 
 /// <summary>
 /// Rider matching and offers (BR-30 … BR-38). An order is offered only after every shop accepted it; the rider
@@ -38,11 +38,13 @@ public sealed class DispatchService : IDispatchService
     private readonly IPlatformSettings _settings;
     private readonly INotificationService _notifications;
     private readonly IRealtimePublisher _realtime;
+    private readonly IAgreements _agreements;
     private readonly ILogger<DispatchService> _logger;
 
     public DispatchService(ICoreDbContext context, IPlatformSettings settings, INotificationService notifications,
-        IRealtimePublisher realtime, ILogger<DispatchService> logger)
+        IRealtimePublisher realtime, IAgreements agreements, ILogger<DispatchService> logger)
     {
+        _agreements = agreements;
         _context = context;
         _settings = settings;
         _notifications = notifications;
@@ -71,6 +73,17 @@ public sealed class DispatchService : IDispatchService
 
         if (await _context.DeliveryOffers.AnyAsync(o => o.OrderId == orderId && o.Status == DeliveryOfferStatus.Pending, cancellationToken))
             return DispatchResult.AlreadyPending;
+
+        // BR-36: the search does not go on for ever. The order stays "placed"; an admin assigns a rider or restarts it.
+        if (order.DispatchStoppedAt is not null)
+            return DispatchResult.SearchStopped;
+        if (order.DispatchAttempts >= settings.DispatchStopAfterAttempts)
+        {
+            order.DispatchStoppedAt = now;
+            if (await SaveOrderAsync(order.Id, cancellationToken))
+                await TellAdminsSearchStoppedAsync(order, cancellationToken);
+            return DispatchResult.SearchStopped;
+        }
 
         // Pickup anchor: the shop with the largest share of the order (BR-30).
         var anchor = await _context.ShopOrders.AsNoTracking()
@@ -119,7 +132,7 @@ public sealed class DispatchService : IDispatchService
                         && !alreadyOffered.Contains(r.Id)
                         && !_context.Deliveries.Any(d => d.RiderId == r.Id && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp))
                         && !_context.DeliveryOffers.Any(o => o.RiderId == r.Id && o.Status == DeliveryOfferStatus.Pending)
-                        && _context.UserProfiles.Any(u => u.Id == r.UserId && u.Status == UserStatus.Active)
+                        && _context.UserProfiles.Any(u => u.Id == r.UserId && u.Status == UserStatus.Active && (u.Roles & UserRoles.Rider) != 0)
                         && !_context.Wallets.Any(w => w.OwnerUserId == r.UserId && w.OwnerType == WalletOwnerType.Rider && w.CashInHand > cashLimit))
             .OrderBy(r => r.CurrentLocation!.Distance(shopLocation) + (r.HasColdBox ? sparePenaltyMeters : 0)).ThenBy(r => r.Id)
             .Select(r => new { r.Id, r.UserId, DistanceMeters = r.CurrentLocation!.Distance(shopLocation) })
@@ -137,18 +150,12 @@ public sealed class DispatchService : IDispatchService
                 await _notifications.QueueAsync(new NotificationRequest(order.CustomerId, NotificationType.OrderNoRiderFound,
                     new object?[] { order.OrderNo }, $"/orders/{order.Id}", nameof(Order), order.Id), cancellationToken);
             }
-            try
-            {
-                await _context.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateConcurrencyException ex)
-            {
-                // The worker's dispatch round (or a payment callback) updated this order at the same moment: that
-                // dispatcher carries on; drop our stale copy so the caller's later saves are not blocked by it.
-                _logger.LogInformation("Concurrent dispatch for order {OrderId}", orderId);
-                foreach (var entry in ex.Entries) entry.State = EntityState.Detached;
+            if (order.DispatchAttempts >= settings.DispatchStopAfterAttempts)
+                order.DispatchStoppedAt = now;
+            if (!await SaveOrderAsync(orderId, cancellationToken))
                 return DispatchResult.AlreadyPending;
-            }
+            if (order.DispatchStoppedAt is not null)
+                await TellAdminsSearchStoppedAsync(order, cancellationToken);
             await _notifications.DispatchPendingAsync(cancellationToken);
             return DispatchResult.NoRiderAvailable;
         }
@@ -156,7 +163,7 @@ public sealed class DispatchService : IDispatchService
         var toShopKm = candidate.DistanceMeters / 1000d;
         var shopToCustomerKm = GeoDistance.Kilometers(shopLocation.Latitude(), shopLocation.Longitude(),
             order.DeliveryLocation.Latitude(), order.DeliveryLocation.Longitude());
-        var earning = OrderMath.RiderEarning(order.DeliveryCharge, settings);
+        var earning = OrderMath.RiderEarning(order.DeliveryCharge, await _agreements.PercentAsync(AgreementParty.Rider, candidate.Id, now, cancellationToken));
 
         var offer = new DeliveryOffer
         {
@@ -195,6 +202,34 @@ public sealed class DispatchService : IDispatchService
         }, cancellationToken);
         await _notifications.DispatchPendingAsync(cancellationToken);
         return DispatchResult.OfferCreated;
+    }
+
+    /// <summary>Called only after <c>DispatchStoppedAt</c> was saved, so the admins hear it once per search.</summary>
+    private async Task TellAdminsSearchStoppedAsync(Order order, CancellationToken cancellationToken)
+    {
+        await _notifications.QueueForAdminsAsync(NotificationType.RiderSearchStopped, new object?[] { order.OrderNo, order.DispatchAttempts },
+            $"/dispatch/{order.Id}", nameof(Order), order.Id, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+        await _notifications.DispatchPendingAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// False when the worker's dispatch round (or a payment callback) updated this order at the same moment: that
+    /// dispatcher carries on; our stale copy is dropped so the caller's later saves are not blocked by it.
+    /// </summary>
+    private async Task<bool> SaveOrderAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            _logger.LogInformation("Concurrent dispatch for order {OrderId}", orderId);
+            foreach (var entry in ex.Entries) entry.State = EntityState.Detached;
+            return false;
+        }
     }
 
     /// <summary>
@@ -254,7 +289,7 @@ public sealed class DispatchService : IDispatchService
         var point = GeoPoints.Create(latitude, longitude);
         var radiusMeters = settings.DispatchSearchRadiusKm * 1000;
         var orderIds = await _context.ShopOrders.AsNoTracking()
-            .Where(s => s.Order!.Status == OrderStatus.Placed
+            .Where(s => s.Order!.Status == OrderStatus.Placed && s.Order.DispatchStoppedAt == null
                         && s.Shop!.Location.IsWithinDistance(point, radiusMeters)
                         && !_context.ShopOrders.Any(x => x.OrderId == s.OrderId && x.Status == ShopOrderStatus.Pending)
                         && !_context.OrderCancelRequests.Any(r => r.OrderId == s.OrderId && r.Status == CancelRequestStatus.Pending)
@@ -279,7 +314,7 @@ public sealed class DispatchService : IDispatchService
     {
         var retryBefore = DateTimeOffset.UtcNow.AddSeconds(-60);
         var orderIds = await _context.Orders.AsNoTracking()
-            .Where(o => o.Status == OrderStatus.Placed
+            .Where(o => o.Status == OrderStatus.Placed && o.DispatchStoppedAt == null
                         && !_context.ShopOrders.Any(s => s.OrderId == o.Id && s.Status == ShopOrderStatus.Pending)
                         && !_context.OrderCancelRequests.Any(r => r.OrderId == o.Id && r.Status == CancelRequestStatus.Pending)
                         && (o.LastDispatchAt == null || o.LastDispatchAt < retryBefore)

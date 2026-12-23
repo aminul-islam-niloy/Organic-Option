@@ -35,11 +35,15 @@ public static class DependencyInjection
         services.AddScoped<IPlatformSettings, PlatformSettingsService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IWalletLedger, WalletLedger>();
+        services.AddScoped<IAgreements, Agreements>();
         services.AddScoped<ApplicationLogic.ComplaintLogic.IComplaintSettlement, ApplicationLogic.ComplaintLogic.ComplaintSettlement>();
+        services.AddScoped<ITransactionRunner, TransactionRunner>();
+        services.AddScoped<IStockService, StockService>();
         services.AddScoped<IOrderWorkflow, OrderWorkflow>();
         services.AddScoped<IDeliveryChargeService, DeliveryChargeService>();
         services.AddScoped<IDispatchService, DispatchService>();
         services.AddScoped<IAccountEmailService, AccountEmailService>();
+        services.AddScoped<ApplicationLogic.SupportLogic.ISupportDesk, ApplicationLogic.SupportLogic.SupportDesk>();
         services.AddSingleton<OrganicOption.Shared.Localization.IErrorMessageLocalizer, Common.BanglaErrorMessages>();
 
         return services;

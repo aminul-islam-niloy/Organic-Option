@@ -4,6 +4,8 @@ using OrganicOption.Common.Contracts;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Mediator;
 using OrganicOption.Shared.Models;
+using OrganicOption.Application.Common;
+using OrganicOption.Shared.Exceptions;
 
 namespace OrganicOption.Application.ApplicationLogic.AdminLogic;
 
@@ -55,6 +57,8 @@ public class AdminCategoryModel : CategoryModel
 {
     public int SortOrder { get; set; }
     public bool IsActive { get; set; }
+    /// <summary>BR-44: shelf-stable goods of this category can be sent back.</summary>
+    public bool IsReturnable { get; set; }
     public int ProductCount { get; set; }
 }
 
@@ -80,7 +84,7 @@ public class GetCategoriesForAdminQuery : IRequest<IReadOnlyList<AdminCategoryMo
                 .Select(c => new AdminCategoryModel
                 {
                     Id = c.Id, Name = c.Name, NameBn = c.NameBn, Slug = c.Slug, IconUrl = c.IconUrl, DeliveryClass = c.DeliveryClass,
-                    SortOrder = c.SortOrder, IsActive = c.IsActive,
+                    SortOrder = c.SortOrder, IsActive = c.IsActive, IsReturnable = c.IsReturnable,
                     ProductCount = _service.Context.Products.Count(p => p.CategoryId == c.Id)
                 })
                 .ToListAsync(cancellationToken);
@@ -119,6 +123,7 @@ public class ForceLogoutUserCommand : IRequest<bool>
 
         public async Task<bool> Handle(ForceLogoutUserCommand request, CancellationToken cancellationToken)
         {
+            if (!await _service.Context.UserProfiles.AnyAsync(u => u.Id == request.UserId, cancellationToken)) throw new NotFoundException(ErrorMessages.UserNotFound);
             await _identity.LogoutUserAsync(request.UserId, cancellationToken);
             var now = DateTimeOffset.UtcNow;
             await _service.Context.UserDevices.Where(d => d.UserId == request.UserId && d.RevokedAt == null)

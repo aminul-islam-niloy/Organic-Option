@@ -139,14 +139,14 @@ public class AcceptOfferCommand : IRequest<Guid>
         private readonly ICoreService _service;
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
-        private readonly IPlatformSettings _settings;
+        private readonly IAgreements _agreements;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IPlatformSettings settings)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IAgreements agreements)
         {
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
-            _settings = settings;
+            _agreements = agreements;
         }
 
         public async Task<Guid> Handle(AcceptOfferCommand request, CancellationToken cancellationToken)
@@ -164,13 +164,13 @@ public class AcceptOfferCommand : IRequest<Guid>
             if (await _service.Context.OrderCancelRequests.AnyAsync(r => r.OrderId == order.Id && r.Status == CancelRequestStatus.Pending, cancellationToken))
                 throw new ConflictException(ErrorMessages.OfferNotAvailable); // BR-02a: the customer asked to cancel
 
-            var settings = await _settings.GetAsync(cancellationToken);
+            var share = await _agreements.PercentAsync(AgreementParty.Rider, rider.Id, now, cancellationToken); // BR-86
             var totalKm = await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id).SumAsync(s => s.DistanceKm, cancellationToken);
             var delivery = new Delivery
             {
                 Id = Guid.NewGuid(), OrderId = order.Id, RiderId = rider.Id, Status = DeliveryStatus.Assigned, AssignedAt = now,
                 DistanceKm = Math.Round(offer.DistanceToShopKm + totalKm, 2), DeliveryFee = order.DeliveryCharge,
-                RiderEarning = OrderMath.RiderEarning(order.DeliveryCharge, settings),
+                RiderSharePercent = share, RiderEarning = OrderMath.RiderEarning(order.DeliveryCharge, share),
                 CashToCollect = order.PaymentMethod == PaymentMethod.CashOnDelivery ? order.Total : 0
             };
             _service.Context.Deliveries.Add(delivery);
@@ -248,7 +248,7 @@ public class GetMyActiveDeliveryQuery : IRequest<ActiveDeliveryModel?>
         {
             var rider = await _service.GetMyRiderAsync(cancellationToken, requireApproved: false);
             var requireOtp = (await _settings.GetAsync(cancellationToken)).DeliveryRequireOtp;
-            return await _service.Context.Deliveries.AsNoTracking()
+            var model = await _service.Context.Deliveries.AsNoTracking()
                 .Where(d => d.RiderId == rider.Id && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp))
                 .Select(d => new ActiveDeliveryModel
                 {
@@ -275,6 +275,10 @@ public class GetMyActiveDeliveryQuery : IRequest<ActiveDeliveryModel?>
                 })
                 .AsSplitQuery()
                 .FirstOrDefaultAsync(cancellationToken);
+            // Quantities come as numeric(12,3): "2.000" → "2", "1.500" → "1.5".
+            foreach (var stop in model?.Pickups ?? Enumerable.Empty<ActiveDeliveryStopModel>())
+                stop.Items = stop.Items.Select(i => System.Text.RegularExpressions.Regex.Replace(i, @"(\.\d*?)0+$", "$1").TrimEnd('.')).ToList();
+            return model;
         }
     }
 }
@@ -293,14 +297,17 @@ public class ConfirmDeliveryCommand : IRequest<bool>
         private readonly IWalletLedger _ledger;
         private readonly INotificationService _notifications;
         private readonly IPlatformSettings _settings;
+        private readonly IAgreements _agreements;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, IWalletLedger ledger, INotificationService notifications, IPlatformSettings settings)
+        public Handler(ICoreService service, IOrderWorkflow workflow, IWalletLedger ledger, INotificationService notifications,
+            IPlatformSettings settings, IAgreements agreements)
         {
             _service = service;
             _workflow = workflow;
             _ledger = ledger;
             _notifications = notifications;
             _settings = settings;
+            _agreements = agreements;
         }
 
         public async Task<bool> Handle(ConfirmDeliveryCommand request, CancellationToken cancellationToken)
@@ -316,6 +323,10 @@ public class ConfirmDeliveryCommand : IRequest<bool>
             var settings = await _settings.GetAsync(cancellationToken);
             if (settings.DeliveryRequireOtp && request.Otp != order.DeliveryOtp)
                 throw new ValidationException(nameof(Otp), "The delivery code is not correct.");
+
+            // The rider answers for the whole amount, so a different sum is a mistake and not a discount.
+            if (order.PaymentMethod == PaymentMethod.CashOnDelivery && request.CashCollected is { } cash && cash != order.Total)
+                throw new ValidationException(nameof(CashCollected), ErrorMessages.CollectFullAmount(order.Total));
 
             var now = DateTimeOffset.UtcNow;
             var actor = rider.UserId.ToString();
@@ -348,7 +359,9 @@ public class ConfirmDeliveryCommand : IRequest<bool>
             foreach (var shopOrder in shopOrders)
             {
                 var net = shopOrder.Subtotal - shopOrder.DiscountTotal;
-                var commission = OrderMath.Commission(net, settings);
+                var percent = await _agreements.PercentAsync(AgreementParty.Farmer, shopOrder.ShopId, now, cancellationToken); // BR-86
+                var commission = OrderMath.Commission(net, percent);
+                shopOrder.CommissionPercent = percent;
                 shopOrder.CommissionAmount = commission;
                 shopOrder.FarmerEarning = net - commission;
                 shopOrder.Status = ShopOrderStatus.Delivered;
@@ -367,6 +380,11 @@ public class ConfirmDeliveryCommand : IRequest<bool>
             _ledger.Post(riderWallet, WalletTransactionType.DeliveryEarning, delivery.RiderEarning, 0, nameof(Delivery), delivery.Id, $"Delivery {order.OrderNo}", actor);
             if (delivery.CashCollected > 0)
                 _ledger.Post(riderWallet, WalletTransactionType.CashCollected, 0, delivery.CashCollected, nameof(Delivery), delivery.Id, $"COD {order.OrderNo}", actor);
+            // BR-87: a platform coupon is paid by the platform; farmer and rider earn as without it.
+            var couponCost = await _service.Context.CouponRedemptions
+                .Where(r => r.OrderId == order.Id && r.PaidBy == CouponPayer.Platform && r.ReleasedAt == null).SumAsync(r => (decimal?)r.Amount, cancellationToken) ?? 0;
+            if (couponCost > 0)
+                _ledger.Post(platform, WalletTransactionType.CouponCost, -couponCost, 0, nameof(Order), order.Id, $"Coupon {order.CouponCode} {order.OrderNo}", actor);
             var platformDeliveryShare = order.DeliveryCharge - delivery.RiderEarning;
             if (platformDeliveryShare > 0)
                 _ledger.Post(platform, WalletTransactionType.DeliveryEarning, platformDeliveryShare, 0, nameof(Delivery), delivery.Id, $"Delivery share {order.OrderNo}", actor);
@@ -497,7 +515,7 @@ public class CancelMyDeliveryCommand : IRequest<bool>
             {
                 // Nothing left the shops: find the next rider (the delivery row is removed like an admin re-dispatch).
                 _service.Context.Deliveries.Remove(delivery);
-                order.DispatchAttempts = 0;
+                order.RestartDispatch();
                 _workflow.ChangeStatus(order, OrderStatus.Placed, actor, $"Rider cancelled — {text}");
                 var args = new object?[] { order.OrderNo };
                 await _notifications.QueueAsync(shopOwners.Append(order.CustomerId).Select(u => new NotificationRequest(u, NotificationType.OrderRiderChanged,
@@ -567,14 +585,14 @@ public class GetMyDeliveryHistoryQuery : PagedRequest, IRequest<PagedResult<Deli
         public async Task<PagedResult<DeliveryHistoryItemModel>> Handle(GetMyDeliveryHistoryQuery request, CancellationToken cancellationToken)
         {
             var rider = await _service.GetMyRiderAsync(cancellationToken, requireApproved: false);
-            var now = DateTimeOffset.UtcNow;
+            var today = BangladeshTime.Today;
             var query = _service.Context.Deliveries.AsNoTracking().Where(d => d.RiderId == rider.Id);
             if (request.Status is { } s) query = query.Where(d => d.Status == s);
             var since = request.Period switch
             {
-                "daily" => new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero),
-                "weekly" => now.AddDays(-7),
-                "monthly" => new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero),
+                "daily" => BangladeshTime.StartOf(today),
+                "weekly" => BangladeshTime.StartOf(today.AddDays(-6)),
+                "monthly" => BangladeshTime.StartOf(new DateOnly(today.Year, today.Month, 1)),
                 _ => (DateTimeOffset?)null
             };
             if (since is { } from) query = query.Where(d => d.AssignedAt >= from);

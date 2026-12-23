@@ -1,4 +1,4 @@
-﻿using OrganicOption.Common.Geo;
+using OrganicOption.Common.Geo;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.CatalogLogic;
@@ -229,14 +229,16 @@ public class GetMyFavoriteProductsQuery : PagedRequest, IRequest<PagedResult<Pro
         private readonly ICoreService _service;
         public Handler(ICoreService service) => _service = service;
 
-        public Task<PagedResult<ProductCardModel>> Handle(GetMyFavoriteProductsQuery request, CancellationToken cancellationToken)
+        public async Task<PagedResult<ProductCardModel>> Handle(GetMyFavoriteProductsQuery request, CancellationToken cancellationToken)
         {
             var userId = _service.CurrentUserId;
             var query = _service.Context.FavoriteProducts.AsNoTracking()
                 .Where(f => f.UserId == userId && f.Product!.Status == ProductStatus.Active && f.Product.Shop!.Status == ShopStatus.Active)
                 .OrderByDescending(f => f.CreatedDateTime).ThenBy(f => f.Id)
                 .Select(f => f.Product!);
-            return query.ToCards(_service.CurrentLocale == Locales.Bangla).ToPagedResultAsync(request, cancellationToken);
+            var page = await query.ToCards(_service.CurrentLocale == Locales.Bangla).ToPagedResultAsync(request, cancellationToken);
+            await page.Items.WithSalesAsync(_service, DateTimeOffset.UtcNow, cancellationToken);
+            return page;
         }
     }
 }

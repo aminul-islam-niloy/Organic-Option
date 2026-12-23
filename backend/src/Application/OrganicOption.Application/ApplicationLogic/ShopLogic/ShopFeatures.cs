@@ -1,8 +1,10 @@
 using OrganicOption.Common.Geo;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
 using OrganicOption.Application.Common;
+using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Common;
@@ -37,6 +39,8 @@ public class ShopCardModel
 
 public class ShopDetailModel : ShopCardModel
 {
+    /// <summary>BR-76: the shop's notice for customers (rules, delivery days …).</summary>
+    public string? Notice { get; set; }
     public string? Description { get; set; }
     public string ContactPhone { get; set; } = string.Empty;
     public AddressModel Address { get; set; } = new();
@@ -122,6 +126,35 @@ public class GetNearbyShopsQuery : PagedRequest, IRequest<PagedResult<ShopCardMo
     }
 }
 
+public class ShopCategoryModel
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public int ProductCount { get; set; }
+}
+
+/// <summary>The categories a shop sells right now with their number of products, most products first (chips of the shop page).</summary>
+public class GetShopCategoriesQuery : IRequest<IReadOnlyList<ShopCategoryModel>>
+{
+    public Guid ShopId { get; set; }
+
+    public class Handler : IRequestHandler<GetShopCategoriesQuery, IReadOnlyList<ShopCategoryModel>>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<IReadOnlyList<ShopCategoryModel>> Handle(GetShopCategoriesQuery request, CancellationToken cancellationToken)
+        {
+            var bangla = _service.CurrentLocale == "bn";
+            var rows = await _service.Context.Products.AsNoTracking().Visible(DateTimeOffset.UtcNow).Where(p => p.ShopId == request.ShopId)
+                .GroupBy(p => new { p.CategoryId, p.Category!.Name, p.Category.NameBn })
+                .Select(g => new { g.Key.CategoryId, g.Key.Name, g.Key.NameBn, Count = g.Count() }).ToListAsync(cancellationToken);
+            return rows.Select(r => new ShopCategoryModel { Id = r.CategoryId, Name = bangla ? r.NameBn ?? r.Name : r.Name, ProductCount = r.Count })
+                .OrderByDescending(r => r.ProductCount).ThenBy(r => r.Name).ToList();
+        }
+    }
+}
+
 public class GetShopQuery : IRequest<ShopDetailModel>
 {
     public Guid Id { get; set; }
@@ -138,7 +171,7 @@ public class GetShopQuery : IRequest<ShopDetailModel>
                 .Where(s => s.Id == request.Id && (s.Status == ShopStatus.Active || s.OwnerUserId == userId || _service.IsAdmin))
                 .Select(s => new ShopDetailModel
                 {
-                    Id = s.Id, Name = s.Name, Slug = s.Slug, Description = s.Description, CoverImageUrl = s.CoverImageUrl, LogoUrl = s.LogoUrl,
+                    Id = s.Id, Name = s.Name, Slug = s.Slug, Description = s.Description, Notice = s.Notice, CoverImageUrl = s.CoverImageUrl, LogoUrl = s.LogoUrl,
                     ContactPhone = s.ContactPhone, IsOpen = s.IsOpen, Status = s.Status, AverageRating = s.AverageRating, ReviewCount = s.ReviewCount,
                     District = s.Address.District, Area = s.Address.Area,
                     Address = new AddressModel
@@ -219,6 +252,8 @@ public class UpsertMyFarmerProfileCommand : IRequest<Guid>
                 farmer = new FarmerProfile { Id = Guid.NewGuid(), UserId = profile.Id };
                 _service.Context.FarmerProfiles.Add(farmer);
             }
+            if (farmer.VerificationStatus is VerificationStatus.Approved or VerificationStatus.Suspended && farmer.NationalId != request.NationalId.Trim())
+                throw new BadRequestException(ErrorMessages.VerifiedIdentityLocked);
             farmer.NationalId = request.NationalId.Trim();
             farmer.FarmName = request.FarmName?.Trim();
             farmer.FarmingExperienceYears = request.FarmingExperienceYears;
@@ -247,6 +282,8 @@ public class SaveMyShopCommand : IRequest<Guid>
 {
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
+    /// <summary>BR-76: rules or special notes shown to customers on the shop, product and cart pages (≤ 1000).</summary>
+    public string? Notice { get; set; }
     public string ContactPhone { get; set; } = string.Empty;
     public AddressModel Address { get; set; } = new();
     public double Latitude { get; set; }
@@ -256,7 +293,15 @@ public class SaveMyShopCommand : IRequest<Guid>
     public class Handler : IRequestHandler<SaveMyShopCommand, Guid>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IAgreements _agreements;
+        private readonly IPlatformSettings _settings;
+
+        public Handler(ICoreService service, IAgreements agreements, IPlatformSettings settings)
+        {
+            _service = service;
+            _agreements = agreements;
+            _settings = settings;
+        }
 
         public async Task<Guid> Handle(SaveMyShopCommand request, CancellationToken cancellationToken)
         {
@@ -267,6 +312,10 @@ public class SaveMyShopCommand : IRequest<Guid>
             var shop = await _service.Context.Shops.FirstOrDefaultAsync(s => s.OwnerUserId == profile.Id, cancellationToken);
             if (shop is null)
             {
+                // Registration creates an empty farmer profile; a new shop needs the submitted NID for verification.
+                if (string.IsNullOrWhiteSpace(farmer.NationalId))
+                    throw new BadRequestException(ErrorMessages.FarmerProfileRequired);
+
                 shop = new Shop
                 {
                     Id = Guid.NewGuid(),
@@ -275,11 +324,19 @@ public class SaveMyShopCommand : IRequest<Guid>
                     Status = farmer.VerificationStatus == VerificationStatus.Approved ? ShopStatus.Active : ShopStatus.PendingApproval,
                     IsOpen = true
                 };
+                // BR-86: closed for customers until the agreement is signed; signing opens it.
+                if ((await _settings.GetAsync(cancellationToken)).AgreementRequired)
+                {
+                    shop.IsOpen = false;
+                    shop.AgreementPausedAt = DateTimeOffset.UtcNow;
+                }
                 _service.Context.Shops.Add(shop);
+                await _agreements.AddFirstTermAsync(AgreementParty.Farmer, shop.Id, cancellationToken);
             }
 
             shop.Name = request.Name.Trim();
             shop.Description = request.Description?.Trim();
+            shop.Notice = string.IsNullOrWhiteSpace(request.Notice) ? null : request.Notice.Trim();
             shop.ContactPhone = request.ContactPhone.Trim();
             shop.Address = request.Address.ToEntity();
             shop.Location = GeoPoints.Create(request.Latitude, request.Longitude);
@@ -303,6 +360,7 @@ public class SaveMyShopCommandValidator : AbstractValidator<SaveMyShopCommand>
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(150);
         RuleFor(x => x.Description).MaximumLength(2000);
+        RuleFor(x => x.Notice).MaximumLength(1000);
         RuleFor(x => x.ContactPhone).NotEmpty().Matches(@"^\+?[0-9]{10,15}$");
         RuleFor(x => x.Address).SetValidator(new AddressModelValidator());
         RuleFor(x => x.Latitude).InclusiveBetween(-90, 90);
@@ -310,9 +368,10 @@ public class SaveMyShopCommandValidator : AbstractValidator<SaveMyShopCommand>
     }
 }
 
-public class GetMyShopQuery : IRequest<ShopDetailModel>
+/// <summary>Reviews of the farmer's own shop (F4); 404 while the farmer has no shop.</summary>
+public class GetMyShopReviewsQuery : PagedRequest, IRequest<PagedResult<ShopReviewModel>>
 {
-    public class Handler : IRequestHandler<GetMyShopQuery, ShopDetailModel>
+    public class Handler : IRequestHandler<GetMyShopReviewsQuery, PagedResult<ShopReviewModel>>
     {
         private readonly ICoreService _service;
         private readonly IMediator _mediator;
@@ -323,12 +382,36 @@ public class GetMyShopQuery : IRequest<ShopDetailModel>
             _mediator = mediator;
         }
 
-        public async Task<ShopDetailModel> Handle(GetMyShopQuery request, CancellationToken cancellationToken)
+        public async Task<PagedResult<ShopReviewModel>> Handle(GetMyShopReviewsQuery request, CancellationToken cancellationToken)
         {
             var shopId = await _service.Context.Shops.AsNoTracking().Where(s => s.OwnerUserId == _service.CurrentUserId)
                 .Select(s => (Guid?)s.Id).FirstOrDefaultAsync(cancellationToken)
                 ?? throw new NotFoundException(ErrorMessages.ShopNotFound);
-            return await _mediator.Send(new GetShopQuery { Id = shopId }, cancellationToken);
+            return await _mediator.Send(new GetShopReviewsQuery { ShopId = shopId, PageIndex = request.PageIndex, PageSize = request.PageSize },
+                cancellationToken);
+        }
+    }
+}
+
+/// <summary>The farmer's own shop, or null (HTTP 204) while onboarding — "no shop yet" is not an error.</summary>
+public class GetMyShopQuery : IRequest<ShopDetailModel?>
+{
+    public class Handler : IRequestHandler<GetMyShopQuery, ShopDetailModel?>
+    {
+        private readonly ICoreService _service;
+        private readonly IMediator _mediator;
+
+        public Handler(ICoreService service, IMediator mediator)
+        {
+            _service = service;
+            _mediator = mediator;
+        }
+
+        public async Task<ShopDetailModel?> Handle(GetMyShopQuery request, CancellationToken cancellationToken)
+        {
+            var shopId = await _service.Context.Shops.AsNoTracking().Where(s => s.OwnerUserId == _service.CurrentUserId)
+                .Select(s => (Guid?)s.Id).FirstOrDefaultAsync(cancellationToken);
+            return shopId is null ? null : await _mediator.Send(new GetShopQuery { Id = shopId.Value }, cancellationToken);
         }
     }
 }
@@ -340,12 +423,20 @@ public class SetMyShopOpenCommand : IRequest<bool>
     public class Handler : IRequestHandler<SetMyShopOpenCommand, bool>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IAgreements _agreements;
+
+        public Handler(ICoreService service, IAgreements agreements)
+        {
+            _service = service;
+            _agreements = agreements;
+        }
 
         public async Task<bool> Handle(SetMyShopOpenCommand request, CancellationToken cancellationToken)
         {
             var shop = await _service.GetMyShopAsync(cancellationToken);
+            if (request.IsOpen) await _agreements.EnsureSignedAsync(AgreementParty.Farmer, shop.Id, cancellationToken);
             shop.IsOpen = request.IsOpen;
+            shop.AgreementPausedAt = null;
             await _service.Context.SaveChangesAsync(cancellationToken);
             return shop.IsOpen;
         }

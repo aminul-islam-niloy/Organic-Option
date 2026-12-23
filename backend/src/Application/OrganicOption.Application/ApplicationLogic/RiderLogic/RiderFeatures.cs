@@ -9,6 +9,7 @@ using OrganicOption.Domain.Common;
 using OrganicOption.Domain.Entities;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Exceptions;
+using OrganicOption.Shared.Localization;
 using OrganicOption.Shared.Mediator;
 
 namespace OrganicOption.Application.ApplicationLogic.RiderLogic;
@@ -101,7 +102,13 @@ public class UpsertMyRiderProfileCommand : IRequest<Guid>
     public class Handler : IRequestHandler<UpsertMyRiderProfileCommand, Guid>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IAgreements _agreements;
+
+        public Handler(ICoreService service, IAgreements agreements)
+        {
+            _service = service;
+            _agreements = agreements;
+        }
 
         public async Task<Guid> Handle(UpsertMyRiderProfileCommand request, CancellationToken cancellationToken)
         {
@@ -113,7 +120,12 @@ public class UpsertMyRiderProfileCommand : IRequest<Guid>
                 _service.Context.RiderProfiles.Add(rider);
             }
             if (request.VehicleType is VehicleType.Motorcycle or VehicleType.Car or VehicleType.Truck && string.IsNullOrWhiteSpace(request.DrivingLicenseNo))
-                throw new ValidationException(nameof(DrivingLicenseNo), "A driving licence is required for motorised vehicles.");
+                throw new ValidationException(nameof(DrivingLicenseNo), ErrorMessages.LicenceRequired);
+
+            // The admin checked these two: afterwards only the support team can correct them.
+            if (rider.VerificationStatus is VerificationStatus.Approved or VerificationStatus.Suspended
+                && (rider.NationalId != request.NationalId.Trim() || rider.DateOfBirth != request.DateOfBirth))
+                throw new BadRequestException(ErrorMessages.VerifiedIdentityLocked);
 
             rider.NationalId = request.NationalId.Trim();
             rider.DrivingLicenseNo = request.DrivingLicenseNo?.Trim();
@@ -128,6 +140,7 @@ public class UpsertMyRiderProfileCommand : IRequest<Guid>
                 rider.VerificationStatus = VerificationStatus.Pending;
                 rider.RejectionReason = null;
             }
+            await _agreements.AddFirstTermAsync(AgreementParty.Rider, rider.Id, cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
             return rider.Id;
         }
@@ -154,11 +167,13 @@ public class GetMyShiftQuery : IRequest<RiderShiftModel>
     {
         private readonly ICoreService _service;
         private readonly IPlatformSettings _settings;
+        private readonly IErrorMessageLocalizer _localizer;
 
-        public Handler(ICoreService service, IPlatformSettings settings)
+        public Handler(ICoreService service, IPlatformSettings settings, IErrorMessageLocalizer localizer)
         {
             _service = service;
             _settings = settings;
+            _localizer = localizer;
         }
 
         public async Task<RiderShiftModel> Handle(GetMyShiftQuery request, CancellationToken cancellationToken)
@@ -179,7 +194,8 @@ public class GetMyShiftQuery : IRequest<RiderShiftModel>
             return new RiderShiftModel
             {
                 IsOnShift = rider.IsOnShift, ShiftId = shift?.Id, StartedAt = shift?.StartedAt, VehicleType = rider.VehicleType, BagType = rider.BagType, HasColdBox = rider.HasColdBox,
-                CashInHand = cash, CashInHandLimit = settings.RiderCashInHandLimit, CanReceiveOffers = blocked is null, BlockedReason = blocked
+                CashInHand = cash, CashInHandLimit = settings.RiderCashInHandLimit, CanReceiveOffers = blocked is null,
+                BlockedReason = blocked is null ? null : _localizer.Localize(blocked, _service.CurrentLocale)
             };
         }
     }
@@ -198,19 +214,25 @@ public class StartShiftCommand : IRequest<Guid>
     {
         private readonly ICoreService _service;
         private readonly IDispatchService _dispatch;
+        private readonly IAgreements _agreements;
 
-        public Handler(ICoreService service, IDispatchService dispatch)
+        public Handler(ICoreService service, IDispatchService dispatch, IAgreements agreements)
         {
             _service = service;
+            _agreements = agreements;
             _dispatch = dispatch;
         }
 
         public async Task<Guid> Handle(StartShiftCommand request, CancellationToken cancellationToken)
         {
+            await _service.GetActiveProfileAsync(cancellationToken); // a suspended person may still hold a valid token
             var rider = await _service.GetMyRiderAsync(cancellationToken);
             var now = DateTimeOffset.UtcNow;
             var open = await _service.Context.RiderShifts.FirstOrDefaultAsync(s => s.RiderId == rider.Id && s.EndedAt == null, cancellationToken);
             if (open is not null) return open.Id;
+            await _agreements.EnsureSignedAsync(AgreementParty.Rider, rider.Id, cancellationToken);
+            if (request.VehicleType is VehicleType.Motorcycle or VehicleType.Car or VehicleType.Truck && string.IsNullOrWhiteSpace(rider.DrivingLicenseNo))
+                throw new ValidationException(nameof(VehicleType), ErrorMessages.LicenceRequired);
 
             var location = GeoPoints.Create(request.Latitude, request.Longitude);
             var shift = new RiderShift
@@ -268,7 +290,10 @@ public class EndShiftCommand : IRequest<bool>
     }
 }
 
-/// <summary>Live location ping every 15–30 s while online (BR-43). Pushes the position to the customer while on delivery.</summary>
+/// <summary>
+/// Live location ping every 15–30 s while online (BR-43). Pushes the position to the customer while on delivery and,
+/// once the goods are picked up, tells the customer when the rider is within <c>Delivery.NearbyNotifyMeters</c> (BR-78).
+/// </summary>
 public class UpdateRiderLocationCommand : IRequest<bool>
 {
     public double Latitude { get; set; }
@@ -278,11 +303,15 @@ public class UpdateRiderLocationCommand : IRequest<bool>
     {
         private readonly ICoreService _service;
         private readonly IRealtimePublisher _realtime;
+        private readonly INotificationService _notifications;
+        private readonly IPlatformSettings _settings;
 
-        public Handler(ICoreService service, IRealtimePublisher realtime)
+        public Handler(ICoreService service, IRealtimePublisher realtime, INotificationService notifications, IPlatformSettings settings)
         {
             _service = service;
             _realtime = realtime;
+            _notifications = notifications;
+            _settings = settings;
         }
 
         public async Task<bool> Handle(UpdateRiderLocationCommand request, CancellationToken cancellationToken)
@@ -296,11 +325,33 @@ public class UpdateRiderLocationCommand : IRequest<bool>
 
             var active = await _service.Context.Deliveries.AsNoTracking()
                 .Where(d => d.Rider!.UserId == userId && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp))
-                .Select(d => new { d.OrderId, d.Order!.CustomerId })
+                .Select(d => new
+                {
+                    d.Id, d.OrderId, d.Order!.CustomerId, d.Order.OrderNo, d.Status, d.NearbyNotifiedAt,
+                    RiderName = d.Rider!.User!.FirstName,
+                    Meters = d.Order.DeliveryLocation.Distance(location)
+                })
                 .FirstOrDefaultAsync(cancellationToken);
-            if (active is not null)
-                await _realtime.PublishToUserAsync(active.CustomerId, RealtimeEvents.RiderLocation,
-                    new { active.OrderId, request.Latitude, request.Longitude, At = now }, cancellationToken);
+            if (active is null) return true;
+
+            await _realtime.PublishToUserAsync(active.CustomerId, RealtimeEvents.RiderLocation,
+                new { active.OrderId, request.Latitude, request.Longitude, At = now }, cancellationToken);
+
+            if (active.Status == DeliveryStatus.PickedUp && active.NearbyNotifiedAt is null
+                && active.Meters <= (await _settings.GetAsync(cancellationToken)).NearbyNotifyMeters)
+            {
+                // Claimed in one statement: two pings arriving together send one notification.
+                var claimed = await _service.Context.Deliveries
+                    .Where(d => d.Id == active.Id && d.NearbyNotifiedAt == null)
+                    .ExecuteUpdateAsync(s => s.SetProperty(d => d.NearbyNotifiedAt, now), cancellationToken);
+                if (claimed == 1)
+                {
+                    await _notifications.QueueAsync(new NotificationRequest(active.CustomerId, NotificationType.RiderNearby,
+                        new object?[] { active.RiderName, active.OrderNo }, $"/orders/{active.OrderId}", nameof(Order), active.OrderId), cancellationToken);
+                    await _service.Context.SaveChangesAsync(cancellationToken);
+                    await _notifications.DispatchPendingAsync(cancellationToken);
+                }
+            }
             return true;
         }
     }
@@ -331,9 +382,9 @@ public class GetRiderDashboardQuery : IRequest<RiderDashboardModel>
         public async Task<RiderDashboardModel> Handle(GetRiderDashboardQuery request, CancellationToken cancellationToken)
         {
             var rider = await _service.GetMyRiderAsync(cancellationToken, requireApproved: false);
-            var now = DateTimeOffset.UtcNow;
-            var dayStart = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-            var monthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+            var today = BangladeshTime.Today;
+            var dayStart = BangladeshTime.StartOf(today);
+            var monthStart = BangladeshTime.StartOf(new DateOnly(today.Year, today.Month, 1));
             var delivered = _service.Context.Deliveries.AsNoTracking().Where(d => d.RiderId == rider.Id && d.Status == DeliveryStatus.Delivered);
             var wallet = await _service.Context.Wallets.AsNoTracking()
                 .Where(w => w.OwnerUserId == rider.UserId && w.OwnerType == WalletOwnerType.Rider)

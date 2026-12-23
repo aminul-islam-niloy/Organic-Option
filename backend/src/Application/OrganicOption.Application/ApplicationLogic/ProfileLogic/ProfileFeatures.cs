@@ -310,7 +310,9 @@ public class DeactivateMyAccountCommand : IRequest<bool>
                 && (o.Status == OrderStatus.Placed || o.Status == OrderStatus.RiderAssigned || o.Status == OrderStatus.OnDelivery), cancellationToken);
             var activeDelivery = await _service.Context.Deliveries.AnyAsync(d => d.Rider!.UserId == profile.Id
                 && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp), cancellationToken);
-            if (activeOrders || activeDelivery)
+            var shopWork = await _service.Context.ShopOrders.AnyAsync(s => s.Shop!.OwnerUserId == profile.Id
+                && s.Status != ShopOrderStatus.Delivered && s.Status != ShopOrderStatus.Cancelled, cancellationToken);
+            if (activeOrders || activeDelivery || shopWork)
                 throw new BadRequestException("Finish your active orders and deliveries before closing the account.");
             var balance = await _service.Context.Wallets.Where(w => w.OwnerUserId == profile.Id)
                 .SumAsync(w => (decimal?)(w.Balance + w.CashInHand), cancellationToken) ?? 0;

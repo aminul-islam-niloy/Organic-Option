@@ -1,6 +1,8 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.CouponLogic;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
+using OrganicOption.Application.ApplicationLogic.SaleLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
@@ -34,12 +36,24 @@ public class ShopQuoteModel
     public decimal DeliveryCharge { get; set; }
 }
 
+public class CouponQuoteModel
+{
+    public string Code { get; set; } = string.Empty;
+    public string? Title { get; set; }
+    public decimal Amount { get; set; }
+    /// <summary>Why it cannot be used (then the amount is 0).</summary>
+    public string? Problem { get; set; }
+}
+
 public class CheckoutQuoteModel
 {
     public IReadOnlyList<ShopQuoteModel> Shops { get; set; } = Array.Empty<ShopQuoteModel>();
     public decimal Subtotal { get; set; }
     public decimal DiscountTotal { get; set; }
     public decimal DeliveryCharge { get; set; }
+    /// <summary>BR-87: the coupon asked for; null without a code.</summary>
+    public CouponQuoteModel? Coupon { get; set; }
+    public decimal CouponDiscount { get; set; }
     public decimal Total { get; set; }
     public IReadOnlyList<string> Problems { get; set; } = Array.Empty<string>();
 }
@@ -55,7 +69,8 @@ public class PlaceOrderResult
 
 internal sealed record ResolvedTarget(string RecipientName, string RecipientPhone, PostalAddress Address, double Latitude, double Longitude);
 
-internal sealed record CartLine(CartItem Item, Product Product);
+/// <param name="Price">What the line costs now, with a running sale (BR-88).</param>
+internal sealed record CartLine(CartItem Item, Product Product, LinePrice Price);
 
 internal static class CheckoutCalculator
 {
@@ -78,7 +93,7 @@ internal static class CheckoutCalculator
             target.Address.ToEntity(), lat, lon);
     }
 
-    public static async Task<List<CartLine>> LoadCartAsync(ICoreService service, Guid customerId, bool track, CancellationToken cancellationToken)
+    public static async Task<List<CartLine>> LoadCartAsync(ICoreService service, Guid customerId, bool track, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var items = service.Context.CartItems.Where(c => c.CustomerId == customerId);
         if (!track) items = items.AsNoTracking();
@@ -92,17 +107,21 @@ internal static class CheckoutCalculator
         if (!track) productQuery = productQuery.AsNoTracking();
         var products = await productQuery.ToDictionaryAsync(p => p.Id, cancellationToken);
 
-        return cart.Where(c => products.ContainsKey(c.ProductId)).Select(c => new CartLine(c, products[c.ProductId])).ToList();
+        var sales = await SaleQueries.RunningAsync(service.Context, productIds, customerId, now, service.CurrentLocale == "bn", cancellationToken);
+        return cart.Where(c => products.ContainsKey(c.ProductId))
+            .Select(c => new CartLine(c, products[c.ProductId], SaleRules.Price(products[c.ProductId], c.Quantity, sales.GetValueOrDefault(c.ProductId)))).ToList();
     }
 
+    /// <param name="heldByOthers">Quantity per product kept for other customers (BR-82).</param>
     public static (CheckoutQuoteModel Quote, DeliveryChargeQuote Charges) Quote(IReadOnlyList<CartLine> lines, ResolvedTarget target,
-        DeliveryChargeCalculator calculator, DateTimeOffset now)
+        DeliveryChargeCalculator calculator, DateTimeOffset now, IReadOnlyDictionary<Guid, decimal>? heldByOthers = null, bool bangla = false)
     {
         var problems = new List<string>();
         foreach (var line in lines)
         {
-            var problem = CartLogic.CartRules.Problem(line.Product, line.Item.Quantity, now, line.Product.Shop!.IsOrderable);
-            if (problem is not null) problems.Add($"{line.Product.Name}: {problem}");
+            var problem = CartLogic.CartRules.Check(line.Product, line.Item.Quantity, heldByOthers?.GetValueOrDefault(line.Product.Id) ?? 0, now,
+                line.Product.Shop!.IsOrderable, bangla);
+            if (problem is not null) problems.Add($"{line.Product.Name}: {problem.Text}");
         }
 
         // Group by ShopId, not by the Shop object: untracked queries create one Shop instance per product.
@@ -113,8 +132,8 @@ internal static class CheckoutCalculator
 
         var shops = byShop.Select(g =>
         {
-            var gross = g.Lines.Sum(l => Money.Round(l.Product.UnitPrice * l.Item.Quantity));
-            var net = g.Lines.Sum(l => Money.Round(l.Product.EffectiveUnitPrice * l.Item.Quantity));
+            var gross = g.Lines.Sum(l => l.Price.Gross);
+            var net = g.Lines.Sum(l => l.Price.Total);
             var charge = charges.Shops.First(s => s.ShopId == g.Shop.Id);
             return new ShopQuoteModel
             {
@@ -134,46 +153,76 @@ internal static class CheckoutCalculator
         quote.Total = quote.Subtotal - quote.DiscountTotal + quote.DeliveryCharge;
         return (quote, charges);
     }
+
+    /// <summary>BR-87: puts the coupon on the quote (saving or the reason why not) and lowers its total.</summary>
+    public static async Task<CouponCheck?> ApplyCouponAsync(ICoreService service, CheckoutQuoteModel quote, IReadOnlyList<CartLine> lines, string? code, Guid customerId,
+        DateTimeOffset now, bool lockIt, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return null;
+        var bangla = service.CurrentLocale == "bn";
+        var goods = lines.Select(l => new CouponLine(l.Product.Id, l.Product.ShopId, l.Price.Total)).ToList();
+        var check = await CouponQueries.FindAsync(service.Context, code, customerId, goods, quote.DeliveryCharge, now, bangla, lockIt, cancellationToken);
+        quote.Coupon = new CouponQuoteModel
+        {
+            Code = CouponRules.Normalize(code), Title = check is null ? null : CouponRules.Title(check.Coupon, bangla), Amount = check?.Amount ?? 0,
+            Problem = check is null ? bangla ? "এই কোডের কোনো কুপন নেই" : "There is no coupon with this code" : check.Problem
+        };
+        quote.CouponDiscount = quote.Coupon.Amount;
+        quote.Total -= quote.CouponDiscount;
+        return check;
+    }
 }
 
 /// <summary>Delivery charge and totals for the current cart and target (BR-14). Same calculator as PlaceOrder.</summary>
 public class GetCheckoutQuoteQuery : IRequest<CheckoutQuoteModel>
 {
     public DeliveryTarget Target { get; set; } = new();
+    public string? CouponCode { get; set; }
 
     public class Handler : IRequestHandler<GetCheckoutQuoteQuery, CheckoutQuoteModel>
     {
         private readonly ICoreService _service;
         private readonly IDeliveryChargeService _charges;
+        private readonly IStockService _stock;
 
-        public Handler(ICoreService service, IDeliveryChargeService charges)
+        public Handler(ICoreService service, IDeliveryChargeService charges, IStockService stock)
         {
             _service = service;
             _charges = charges;
+            _stock = stock;
         }
 
         public async Task<CheckoutQuoteModel> Handle(GetCheckoutQuoteQuery request, CancellationToken cancellationToken)
         {
             var profile = await _service.GetActiveProfileAsync(cancellationToken);
             var target = await CheckoutCalculator.ResolveTargetAsync(_service, profile, request.Target, cancellationToken);
-            var lines = await CheckoutCalculator.LoadCartAsync(_service, profile.Id, track: false, cancellationToken);
-            return CheckoutCalculator.Quote(lines, target, await _charges.GetCalculatorAsync(cancellationToken), DateTimeOffset.UtcNow).Quote;
+            var now = DateTimeOffset.UtcNow;
+            var lines = await CheckoutCalculator.LoadCartAsync(_service, profile.Id, track: false, now, cancellationToken);
+            var held = await _stock.HeldByOthersAsync(lines.Select(l => l.Product.Id).ToList(), profile.Id, now, cancellationToken);
+            var quote = CheckoutCalculator.Quote(lines, target, await _charges.GetCalculatorAsync(cancellationToken), now, held,
+                _service.CurrentLocale == "bn").Quote;
+            await CheckoutCalculator.ApplyCouponAsync(_service, quote, lines, request.CouponCode, profile.Id, now, lockIt: false, cancellationToken);
+            return quote;
         }
     }
 }
 
 /// <summary>
-/// Places the order from the cart (BR-10 … BR-17): validates every line, reserves stock (xmin-protected), snapshots
-/// prices, splits per shop, numbers the order from a sequence, clears the cart, notifies farmers and starts dispatch
-/// (COD) or waits for payment (card).
+/// Places the order from the cart (BR-10 … BR-17): locks the cart and its products (BR-82), validates every line, takes the
+/// stock, snapshots prices, splits per shop, numbers the order from a sequence, clears the cart, notifies farmers and
+/// starts dispatch (COD) or waits for payment (card). The same <see cref="ClientRequestId"/> never makes a second order.
 /// </summary>
 public class PlaceOrderCommand : IRequest<PlaceOrderResult>
 {
     public DeliveryTarget Target { get; set; } = new();
     public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.CashOnDelivery;
     public string? CustomerNote { get; set; }
+    /// <summary>BR-87: one coupon per order; when it cannot be used any more the order is refused, never placed at a higher price.</summary>
+    public string? CouponCode { get; set; }
     /// <summary>Total the customer saw on the quote; if it changed the order is rejected so the app can re-quote.</summary>
     public decimal? ExpectedTotal { get; set; }
+    /// <summary>Made by the app once per checkout; send the same id again when the answer got lost.</summary>
+    public Guid? ClientRequestId { get; set; }
 
     public class Handler : IRequestHandler<PlaceOrderCommand, PlaceOrderResult>
     {
@@ -184,10 +233,14 @@ public class PlaceOrderCommand : IRequest<PlaceOrderResult>
         private readonly IDispatchService _dispatch;
         private readonly IPaymentGateway _gateway;
         private readonly IMobileBankingGateway _mobileBanking;
+        private readonly ITransactionRunner _transactions;
+        private readonly IStockService _stock;
 
         public Handler(ICoreService service, IDeliveryChargeService charges, IOrderWorkflow workflow, INotificationService notifications,
-            IDispatchService dispatch, IPaymentGateway gateway, IMobileBankingGateway mobileBanking)
+            IDispatchService dispatch, IPaymentGateway gateway, IMobileBankingGateway mobileBanking, ITransactionRunner transactions, IStockService stock)
         {
+            _transactions = transactions;
+            _stock = stock;
             _mobileBanking = mobileBanking;
             _service = service;
             _charges = charges;
@@ -206,20 +259,57 @@ public class PlaceOrderCommand : IRequest<PlaceOrderResult>
 
             var profile = await _service.GetActiveProfileAsync(cancellationToken);
             var target = await CheckoutCalculator.ResolveTargetAsync(_service, profile, request.Target, cancellationToken);
-            var lines = await CheckoutCalculator.LoadCartAsync(_service, profile.Id, track: true, cancellationToken);
-            var now = DateTimeOffset.UtcNow;
-            var (quote, charges) = CheckoutCalculator.Quote(lines, target, await _charges.GetCalculatorAsync(cancellationToken), now);
+            var calculator = await _charges.GetCalculatorAsync(cancellationToken);
+
+            var (order, isNew) = await _transactions.RunAsync(ct => PlaceAsync(request, profile, target, calculator, ct), cancellationToken);
+            if (isNew)
+            {
+                await _notifications.DispatchPendingAsync(cancellationToken);
+                if (order.Status == OrderStatus.Placed)
+                    await _dispatch.TryDispatchAsync(order.OrderId, cancellationToken);
+            }
+            return order;
+        }
+
+        private async Task<(PlaceOrderResult Order, bool IsNew)> PlaceAsync(PlaceOrderCommand request, UserProfile profile, ResolvedTarget target,
+            DeliveryChargeCalculator calculator, CancellationToken cancellationToken)
+        {
+            var context = _service.Context;
+            var bangla = _service.CurrentLocale == "bn";
+            await _stock.LockCartAsync(profile.Id, cancellationToken);
+            if (request.ClientRequestId is { } requestId)
+            {
+                var existing = await context.Orders.AsNoTracking().Where(o => o.CustomerId == profile.Id && o.ClientRequestId == requestId)
+                    .Select(o => new PlaceOrderResult
+                    {
+                        OrderId = o.Id, OrderNo = o.OrderNo, Status = o.Status, Total = o.Total, RequiresPayment = o.Status == OrderStatus.PendingPayment
+                    }).FirstOrDefaultAsync(cancellationToken);
+                if (existing is not null) return (existing, false);
+            }
+
+            var productIds = await context.CartItems.Where(c => c.CustomerId == profile.Id).Select(c => c.ProductId).ToListAsync(cancellationToken);
+            await _stock.LockProductsAsync(productIds, cancellationToken);
+            var now = DateTimeOffset.UtcNow; // after the locks: what is left of a sale is exact from here on
+            var lines = await CheckoutCalculator.LoadCartAsync(_service, profile.Id, track: true, now, cancellationToken);
+            var held = await _stock.HeldByOthersAsync(productIds, profile.Id, now, cancellationToken);
+            var (quote, _) = CheckoutCalculator.Quote(lines, target, calculator, now, held, bangla);
 
             if (quote.Problems.Count > 0)
-                throw new BadRequestException("Some items in your cart cannot be ordered: " + string.Join("; ", quote.Problems));
+                throw new ConflictException((bangla ? "কার্টের কিছু পণ্য অর্ডার করা যাচ্ছে না: " : "Some items in your cart cannot be ordered: ")
+                                            + string.Join("; ", quote.Problems));
+            var coupon = await CheckoutCalculator.ApplyCouponAsync(_service, quote, lines, request.CouponCode, profile.Id, now, lockIt: true, cancellationToken);
+            if (quote.Coupon?.Problem is { } couponProblem)
+                throw new ConflictException((bangla ? "কুপনটি ব্যবহার করা যাচ্ছে না: " : "The coupon cannot be used: ") + couponProblem);
             if (request.ExpectedTotal is { } expected && expected != quote.Total)
                 throw new ConflictException("Prices or delivery charges changed. Please review your order again.");
+            if (quote.Total <= 0 && request.PaymentMethod != PaymentMethod.CashOnDelivery) throw new BadRequestException(ErrorMessages.NothingToPay);
 
-            var sequence = await _service.Context.NextOrderNumberAsync(cancellationToken);
+            var sequence = await context.NextOrderNumberAsync(cancellationToken);
             var order = new Order
             {
                 Id = Guid.NewGuid(),
-                OrderNo = $"OO-{now:yyMMdd}-{sequence:D6}",
+                OrderNo = $"OO-{BangladeshTime.DayOf(now):yyMMdd}-{sequence:D6}",
+                ClientRequestId = request.ClientRequestId,
                 CustomerId = profile.Id,
                 PaymentMethod = request.PaymentMethod,
                 PaymentStatus = PaymentStatus.Unpaid,
@@ -231,18 +321,30 @@ public class PlaceOrderCommand : IRequest<PlaceOrderResult>
                 Subtotal = quote.Subtotal,
                 DiscountTotal = quote.DiscountTotal,
                 DeliveryCharge = quote.DeliveryCharge,
+                CouponDiscount = quote.CouponDiscount,
+                CouponCode = quote.Coupon?.Code,
                 Total = quote.Total,
                 CustomerNote = request.CustomerNote?.Trim(),
                 DeliveryOtp = Otp.FourDigits(),
                 PlacedAt = now
             };
-            _service.Context.Orders.Add(order);
+            context.Orders.Add(order);
             _workflow.ChangeStatus(order, request.PaymentMethod == PaymentMethod.CashOnDelivery ? OrderStatus.Placed : OrderStatus.PendingPayment,
                 profile.Id.ToString(), "Order placed");
 
+            if (coupon is not null)
+                context.CouponRedemptions.Add(new CouponRedemption
+                {
+                    Id = Guid.NewGuid(), CouponId = coupon.Coupon.Id, OrderId = order.Id, CustomerId = profile.Id, Amount = coupon.Amount, PaidBy = coupon.Coupon.PaidBy, UsedAt = now
+                });
+            decimal CouponPart(CartLine line) => coupon?.PerProduct.GetValueOrDefault(line.Product.Id) ?? 0;
+
+            var lowStock = new List<Product>();
+            var sold = new SortedDictionary<Guid, decimal>();
             foreach (var group in lines.GroupBy(l => l.Product.ShopId))
             {
                 var shopQuote = quote.Shops.First(s => s.ShopId == group.Key);
+                var shopCoupon = coupon?.Coupon.PaidBy == CouponPayer.Shop ? group.Sum(CouponPart) : 0;
                 var shopOrder = new ShopOrder
                 {
                     Id = Guid.NewGuid(),
@@ -250,63 +352,63 @@ public class PlaceOrderCommand : IRequest<PlaceOrderResult>
                     ShopId = group.Key,
                     Status = ShopOrderStatus.Pending,
                     Subtotal = shopQuote.Subtotal,
-                    DiscountTotal = shopQuote.DiscountTotal,
+                    DiscountTotal = shopQuote.DiscountTotal + shopCoupon,
+                    CouponDiscount = shopCoupon,
                     DeliveryCharge = shopQuote.DeliveryCharge,
                     DistanceKm = shopQuote.DistanceKm
                 };
-                _service.Context.ShopOrders.Add(shopOrder);
+                context.ShopOrders.Add(shopOrder);
+                sold[group.Key] = group.Sum(l => l.Item.Quantity);
 
                 foreach (var line in group)
                 {
                     var p = line.Product;
                     var qty = line.Item.Quantity;
-                    _service.Context.OrderItems.Add(new OrderItem
+                    context.OrderItems.Add(new OrderItem
                     {
                         Id = Guid.NewGuid(), OrderId = order.Id, ShopOrderId = shopOrder.Id, ProductId = p.Id, ProductName = p.Name,
-                        ProductImageUrl = p.PrimaryImageUrl, Unit = p.Unit, UnitPrice = p.UnitPrice, DiscountPercent = p.DiscountPercent,
-                        Quantity = qty, LineTotal = Money.Round(p.EffectiveUnitPrice * qty), RequiresPreservation = p.RequiresPreservation
+                        ProductImageUrl = p.PrimaryImageUrl, Unit = p.Unit, UnitPrice = p.UnitPrice, DiscountPercent = line.Price.DiscountPercent,
+                        SaleId = line.Price.SaleQuantity > 0 ? line.Price.Sale!.Id : null, SalePrice = line.Price.SaleQuantity > 0 ? line.Price.Sale!.Price : null,
+                        SaleQuantity = line.Price.SaleQuantity,
+                        Quantity = qty, LineTotal = line.Price.Total, CouponDiscount = CouponPart(line), RequiresPreservation = p.RequiresPreservation
                     });
 
-                    // Stock reservation (BR-13). xmin makes a concurrent change fail with a conflict instead of overselling.
-                    p.StockQuantity -= qty;
-                    p.SoldQuantity += qty;
+                    // BR-13: the customer's own hold becomes a sale.
+                    var lowLine = p.MinOrderQuantity * 2;
+                    if (p.StockQuantity > lowLine && p.StockQuantity - qty <= lowLine) lowStock.Add(p);
+                    _stock.Move(p, StockMovementType.Sale, -qty, line.Price.Unit, shopOrder.Id, order.OrderNo, profile.Id.ToString());
                     p.LastSoldAt = now;
-                    _service.Context.StockMovements.Add(new StockMovement
-                    {
-                        Id = Guid.NewGuid(), ProductId = p.Id, ShopId = p.ShopId, Type = StockMovementType.Sale, Quantity = -qty,
-                        UnitPrice = p.EffectiveUnitPrice, ShopOrderId = shopOrder.Id, Note = order.OrderNo, OccurredAt = now,
-                        CreatedBy = profile.Id.ToString()
-                    });
                 }
-
-                var shop = group.First().Product.Shop!;
-                shop.TotalSoldQuantity += group.Sum(l => l.Item.Quantity);
-                shop.LastSoldAt = now;
             }
-
-            _service.Context.CartItems.RemoveRange(lines.Select(l => l.Item));
+            context.CartItems.RemoveRange(lines.Select(l => l.Item));
 
             if (order.Status == OrderStatus.Placed)
                 await QueuePlacedNotificationsAsync(order, lines, cancellationToken);
+            // BR-80: the farmer hears once when an order takes a product down to the low-stock line (2 × minimum order,
+            // as on the dashboard); a restock above the line arms it again.
+            if (lowStock.Count > 0)
+                await _notifications.QueueAsync(lowStock.Select(p => new NotificationRequest(p.Shop!.OwnerUserId, NotificationType.LowStock,
+                    new object?[] { p.Name, p.StockQuantity }, $"/products?id={p.Id}", nameof(Product), p.Id)), cancellationToken);
 
             try
             {
-                await _service.Context.SaveChangesAsync(cancellationToken);
+                await context.SaveChangesAsync(cancellationToken);
             }
             catch (DbUpdateConcurrencyException)
             {
-                throw new ConflictException("Stock changed while you were checking out. Please review your cart.");
+                throw new ConflictException(ErrorMessages.StockChanged); // changed by code that does not take the lock
             }
 
-            await _notifications.DispatchPendingAsync(cancellationToken);
-            if (order.Status == OrderStatus.Placed)
-                await _dispatch.TryDispatchAsync(order.Id, cancellationToken);
+            // Added in the database, not in memory: orders of other products of the same shop run at the same time.
+            foreach (var (shopId, quantity) in sold)
+                await context.Shops.Where(s => s.Id == shopId).ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.TotalSoldQuantity, x => x.TotalSoldQuantity + quantity).SetProperty(x => x.LastSoldAt, now), cancellationToken);
 
-            return new PlaceOrderResult
+            return (new PlaceOrderResult
             {
                 OrderId = order.Id, OrderNo = order.OrderNo, Status = order.Status, Total = order.Total,
                 RequiresPayment = order.Status == OrderStatus.PendingPayment
-            };
+            }, true);
         }
 
         private async Task QueuePlacedNotificationsAsync(Order order, IReadOnlyList<CartLine> lines, CancellationToken cancellationToken)
@@ -330,6 +432,7 @@ public class PlaceOrderCommandValidator : AbstractValidator<PlaceOrderCommand>
         RuleFor(x => x.Target).NotNull();
         RuleFor(x => x.PaymentMethod).IsInEnum();
         RuleFor(x => x.CustomerNote).MaximumLength(1000);
+        RuleFor(x => x.CouponCode).MaximumLength(30);
         RuleFor(x => x.Target.Latitude).InclusiveBetween(-90, 90).When(x => x.Target.Latitude.HasValue);
         RuleFor(x => x.Target.Longitude).InclusiveBetween(-180, 180).When(x => x.Target.Longitude.HasValue);
     }

@@ -25,8 +25,9 @@ public class FarmerProfileController : BaseController
 [AuthorizeFarmer]
 public class FarmerShopController : BaseController
 {
+    /// <summary>The farmer's own shop; 204 (no content) while the farmer has none yet (onboarding).</summary>
     [HttpGet]
-    public async Task<ActionResult<ShopDetailModel>> Get(CancellationToken ct) => Ok(await Mediator.Send(new GetMyShopQuery(), ct));
+    public async Task<ActionResult<ShopDetailModel?>> Get(CancellationToken ct) => Ok(await Mediator.Send(new GetMyShopQuery(), ct));
 
     [HttpPost]
     public async Task<ActionResult<Guid>> Save(SaveMyShopCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
@@ -42,11 +43,8 @@ public class FarmerShopController : BaseController
     }
 
     [HttpPost]
-    public async Task<ActionResult<PagedResult<ShopReviewModel>>> Reviews(PagedRequest paging, CancellationToken ct)
-    {
-        var shop = await Mediator.Send(new GetMyShopQuery(), ct);
-        return Ok(await Mediator.Send(new GetShopReviewsQuery { ShopId = shop.Id, PageIndex = paging.PageIndex, PageSize = paging.PageSize }, ct));
-    }
+    public async Task<ActionResult<PagedResult<ShopReviewModel>>> Reviews(PagedRequest paging, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetMyShopReviewsQuery { PageIndex = paging.PageIndex, PageSize = paging.PageSize }, ct));
 }
 
 [AuthorizeFarmer]
@@ -81,6 +79,26 @@ public class FarmerProductController : BaseController
         return Ok(await Mediator.Send(new AddMyProductImageCommand { ProductId = id, Content = stream, FileName = file.FileName, ContentType = file.ContentType }, ct));
     }
 
+    /// <summary>CSV with the columns the import understands.</summary>
+    [HttpGet, Produces("text/csv"), ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<FileContentResult> ImportSample(CancellationToken ct)
+    {
+        var file = await Mediator.Send(new GetProductImportSampleQuery(), ct);
+        return File(file.Content, file.ContentType, file.FileName);
+    }
+
+    /// <summary>Products from a CSV file: without <c>save</c> only a check of every line (BR-85).</summary>
+    [HttpPost, RequestSizeLimit(3 * 1024 * 1024)]
+    public async Task<ActionResult<ProductImportResult>> Import(IFormFile file, [FromQuery] bool save, [FromQuery] bool updateExisting, [FromQuery] bool putOnSale,
+        [FromQuery] bool ignoreErrors, [FromQuery] int expiresInDays = 7, CancellationToken ct = default)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new ImportProductsCommand
+        {
+            Content = stream, Save = save, UpdateExisting = updateExisting, PutOnSale = putOnSale, IgnoreErrors = ignoreErrors, ExpiresInDays = expiresInDays
+        }, ct));
+    }
+
     [HttpPost("{imageId:guid}")]
     public async Task<ActionResult<bool>> DeleteImage(Guid imageId, CancellationToken ct) => Ok(await Mediator.Send(new DeleteMyProductImageCommand { ImageId = imageId }, ct));
 }
@@ -103,6 +121,11 @@ public class FarmerInventoryController : BaseController
 
     [HttpGet]
     public async Task<ActionResult<FarmerDashboardModel>> Dashboard(CancellationToken ct) => Ok(await Mediator.Send(new GetFarmerDashboardQuery(), ct));
+
+    /// <summary>Forecast, best sellers, products at risk, areas, shop score and suggestions (BR-81).</summary>
+    [HttpGet]
+    public async Task<ActionResult<FarmerInsightsModel>> Insights([FromQuery] int days = 30, CancellationToken ct = default) =>
+        Ok(await Mediator.Send(new GetFarmerInsightsQuery { Days = days }, ct));
 }
 
 [AuthorizeFarmer]
@@ -187,7 +210,11 @@ public class FarmerComplaintController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> Answer(AnswerComplaintCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
-    /// <summary>The returned goods arrived: the customer's refund is paid.</summary>
-    [HttpPost("{id:guid}")]
-    public async Task<ActionResult<bool>> ConfirmReturn(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new ConfirmReturnReceivedCommand { ComplaintId = id }, ct));
+    /// <summary>The returned goods arrived: the customer's refund is paid, good items can go back into the stock.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> ConfirmReturn(ConfirmReturnReceivedCommand command, CancellationToken ct)
+    {
+        command.AsAdmin = false;
+        return Ok(await Mediator.Send(command, ct));
+    }
 }

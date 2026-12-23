@@ -7,6 +7,7 @@ using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.ContentLogic;
 using OrganicOption.Application.ApplicationLogic.PaymentLogic;
 using OrganicOption.Application.ApplicationLogic.ShopLogic;
+using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Base;
 using OrganicOption.Shared.Models;
 
@@ -36,6 +37,10 @@ public class PublicShopController : BaseController
     [HttpGet("{id:guid}"), AllowAnonymous]
     public async Task<ActionResult<ShopDetailModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetShopQuery { Id = id }, ct));
 
+    [HttpGet("{id:guid}"), AllowAnonymous]
+    public async Task<ActionResult<IReadOnlyList<ShopCategoryModel>>> Categories(Guid id, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetShopCategoriesQuery { ShopId = id }, ct));
+
     [HttpPost, AllowAnonymous]
     public async Task<ActionResult<PagedResult<ShopReviewModel>>> Reviews(GetShopReviewsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
 }
@@ -51,8 +56,31 @@ public class PublicContentController : BaseController
         Ok(await Mediator.Send(new GetBlogQuery { IdOrSlug = idOrSlug }, ct));
 
     [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Content)]
-    public async Task<ActionResult<IReadOnlyList<MarketPriceModel>>> MarketPrices([FromQuery] DateOnly? date, [FromQuery] Guid? categoryId, CancellationToken ct) =>
-        Ok(await Mediator.Send(new GetMarketPricesQuery { Date = date, CategoryId = categoryId }, ct));
+    public async Task<ActionResult<IReadOnlyList<MarketPriceModel>>> MarketPrices([FromQuery] DateTimeOffset? date, [FromQuery] Guid? categoryId, CancellationToken ct) =>
+        // Any ISO date or date-time is accepted; the calendar day is taken in Bangladesh time (UTC+6, no DST).
+        Ok(await Mediator.Send(new GetMarketPricesQuery
+        {
+            Date = date is { } d ? DateOnly.FromDateTime(d.ToOffset(TimeSpan.FromHours(6)).DateTime) : null, CategoryId = categoryId
+        }, ct));
+
+    /// <summary>BR-75: information pages of one app (customer 1, farmer 2, rider 4), localized; a page for one app wins over a general one.</summary>
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Content)]
+    public async Task<ActionResult<IReadOnlyList<ContentPageListItemModel>>> Pages([FromQuery] BlogAudience audience, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetContentPagesQuery { Audience = audience }, ct));
+
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Content)]
+    public async Task<ActionResult<ContentPageModel>> Page([FromQuery] string slug, [FromQuery] BlogAudience audience, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetContentPageQuery { Slug = slug, Audience = audience }, ct));
+
+    /// <summary>BR-75: help-centre questions of one app, localized, ordered by topic.</summary>
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Content)]
+    public async Task<ActionResult<IReadOnlyList<FaqItemModel>>> Faq([FromQuery] BlogAudience audience, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetFaqQuery { Audience = audience }, ct));
+
+    /// <summary>BR-79 farmer aid: current prices of farm inputs and services, localized.</summary>
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Content)]
+    public async Task<ActionResult<IReadOnlyList<AgriInputPriceModel>>> InputPrices([FromQuery] AgriInputType? type, [FromQuery] AgriBranch? branch, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetAgriInputPricesQuery { Type = type, Branch = branch }, ct));
 }
 
 /// <summary>Payment provider callbacks (anonymous, signature verified).</summary>

@@ -1,8 +1,11 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
+using OrganicOption.Application.ApplicationLogic.SaleLogic;
 using OrganicOption.Application.Common;
+using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
+using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Entities;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Exceptions;
@@ -31,9 +34,16 @@ public class FarmerProductModel
     public DateTimeOffset ExpiresAt { get; set; }
     public ProductCampaigns Campaigns { get; set; }
     public ProductStatus Status { get; set; }
+    /// <summary>BR-77: why our team blocked the product (only while it is blocked).</summary>
+    public string? BlockReason { get; set; }
+    public ProductColor? Color { get; set; }
     public string? PrimaryImageUrl { get; set; }
     public IReadOnlyList<ProductImageModel> Images { get; set; } = Array.Empty<ProductImageModel>();
     public double HoursToExpiry { get; set; }
+    /// <summary>Part of the stock that is kept in customers' carts right now (BR-82).</summary>
+    public decimal InCartsQuantity { get; set; }
+    /// <summary>BR-88: the sale that runs now.</summary>
+    public SaleModel? Sale { get; set; }
 }
 
 public class ProductImageModel
@@ -45,16 +55,24 @@ public class ProductImageModel
 
 public static class FarmerProductProjection
 {
-    public static IQueryable<FarmerProductModel> ToFarmerModels(this IQueryable<Product> query, DateTimeOffset now) =>
+    public static IQueryable<FarmerProductModel> ToFarmerModels(this IQueryable<Product> query, ICoreDbContext context, DateTimeOffset now) =>
         query.Select(p => new FarmerProductModel
         {
             Id = p.Id, Name = p.Name, Description = p.Description, CategoryId = p.CategoryId, CategoryName = p.Category!.Name, TagId = p.TagId,
             Unit = p.Unit, UnitPrice = p.UnitPrice, DiscountPercent = p.DiscountPercent, StockQuantity = p.StockQuantity, SoldQuantity = p.SoldQuantity,
             MinOrderQuantity = p.MinOrderQuantity, IsAvailable = p.IsAvailable, RequiresPreservation = p.RequiresPreservation,
             HarvestedAt = p.HarvestedAt, ExpiresAt = p.ExpiresAt, Campaigns = p.Campaigns, Status = p.Status, PrimaryImageUrl = p.PrimaryImageUrl,
+            BlockReason = p.Status == ProductStatus.Blocked ? p.BlockReason : null, Color = p.Color,
             Images = p.Images.OrderBy(i => i.SortOrder).Select(i => new ProductImageModel { Id = i.Id, Url = i.Url, SortOrder = i.SortOrder }).ToList(),
-            HoursToExpiry = (p.ExpiresAt - now).TotalHours
+            HoursToExpiry = (p.ExpiresAt - now).TotalHours,
+            InCartsQuantity = context.CartItems.Where(c => c.ProductId == p.Id && c.HeldUntil > now).Sum(c => c.Quantity)
         });
+
+    public static async Task WithSalesAsync(this IReadOnlyList<FarmerProductModel> products, ICoreService service, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var sales = await SaleQueries.RunningAsync(service.Context, products.Select(p => p.Id).ToList(), null, now, service.CurrentLocale == "bn", cancellationToken);
+        foreach (var product in products) product.Sale = sales.GetValueOrDefault(product.Id);
+    }
 }
 
 public class GetMyProductsQuery : PagedRequest, IRequest<PagedResult<FarmerProductModel>>
@@ -85,7 +103,9 @@ public class GetMyProductsQuery : PagedRequest, IRequest<PagedResult<FarmerProdu
                 "name" => query.OrderBy(p => p.Name).ThenBy(p => p.Id),
                 _ => query.OrderByDescending(p => p.CreatedDateTime).ThenBy(p => p.Id)
             };
-            return await query.ToFarmerModels(now).ToPagedResultAsync(request, cancellationToken);
+            var page = await query.ToFarmerModels(_service.Context, now).ToPagedResultAsync(request, cancellationToken);
+            await page.Items.WithSalesAsync(_service, now, cancellationToken);
+            return page;
         }
     }
 }
@@ -102,9 +122,12 @@ public class GetMyProductQuery : IRequest<FarmerProductModel>
         public async Task<FarmerProductModel> Handle(GetMyProductQuery request, CancellationToken cancellationToken)
         {
             var shop = await _service.GetMyShopAsync(cancellationToken);
-            return await _service.Context.Products.AsNoTracking().Where(p => p.Id == request.Id && p.ShopId == shop.Id)
-                       .ToFarmerModels(DateTimeOffset.UtcNow).FirstOrDefaultAsync(cancellationToken)
-                   ?? throw new NotFoundException(ErrorMessages.ProductNotFound);
+            var now = DateTimeOffset.UtcNow;
+            var product = await _service.Context.Products.AsNoTracking().Where(p => p.Id == request.Id && p.ShopId == shop.Id)
+                              .ToFarmerModels(_service.Context, now).FirstOrDefaultAsync(cancellationToken)
+                          ?? throw new NotFoundException(ErrorMessages.ProductNotFound);
+            await new[] { product }.WithSalesAsync(_service, now, cancellationToken);
+            return product;
         }
     }
 }
@@ -127,13 +150,30 @@ public class UpsertMyProductCommand : IRequest<Guid>
     public DateTimeOffset? HarvestedAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public ProductCampaigns Campaigns { get; set; }
+    /// <summary>Optional colour (ignored while the setting Catalog.ProductColorEnabled is off).</summary>
+    public ProductColor? Color { get; set; }
 
     public class Handler : IRequestHandler<UpsertMyProductCommand, Guid>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IPlatformSettings _settings;
+        private readonly ITransactionRunner _transactions;
+        private readonly IStockService _stock;
+        private readonly IAgreements _agreements;
 
-        public async Task<Guid> Handle(UpsertMyProductCommand request, CancellationToken cancellationToken)
+        public Handler(ICoreService service, IPlatformSettings settings, ITransactionRunner transactions, IStockService stock, IAgreements agreements)
+        {
+            _agreements = agreements;
+            _transactions = transactions;
+            _stock = stock;
+            _service = service;
+            _settings = settings;
+        }
+
+        public Task<Guid> Handle(UpsertMyProductCommand request, CancellationToken cancellationToken) =>
+            _transactions.RunAsync(ct => SaveAsync(request, ct), cancellationToken);
+
+        private async Task<Guid> SaveAsync(UpsertMyProductCommand request, CancellationToken cancellationToken)
         {
             var shop = await _service.GetMyShopAsync(cancellationToken);
             if (!await _service.Context.ProductCategories.AnyAsync(c => c.Id == request.CategoryId && c.IsActive, cancellationToken))
@@ -143,28 +183,34 @@ public class UpsertMyProductCommand : IRequest<Guid>
             Product product;
             if (request.Id is { } id)
             {
+                // Waits for running checkouts instead of failing with "changed by someone else" on a busy product.
+                await _stock.LockProductsAsync(new[] { id }, cancellationToken);
                 product = await _service.Context.Products.FirstOrDefaultAsync(p => p.Id == id && p.ShopId == shop.Id, cancellationToken)
                           ?? throw new NotFoundException(ErrorMessages.ProductNotFound);
                 if (product.Status == ProductStatus.Blocked)
-                    throw new ForbiddenException("This product was blocked by an admin.");
+                    throw new ForbiddenException(ErrorMessages.ProductBlocked);
             }
             else
             {
                 if (request.ExpiresAt <= now)
                     throw new ValidationException(nameof(ExpiresAt), "Expiration time cannot be in the past.");
-                product = new Product { Id = Guid.NewGuid(), ShopId = shop.Id, StockQuantity = request.StockQuantity, Status = ProductStatus.Active };
+                product = new Product { Id = Guid.NewGuid(), ShopId = shop.Id, Status = ProductStatus.Active };
                 _service.Context.Products.Add(product);
                 if (request.StockQuantity > 0)
-                    _service.Context.StockMovements.Add(new StockMovement
-                    {
-                        Id = Guid.NewGuid(), ProductId = product.Id, ShopId = shop.Id, Type = StockMovementType.Restock,
-                        Quantity = request.StockQuantity, UnitPrice = request.UnitPrice, Note = "Initial stock", OccurredAt = now,
-                        CreatedBy = _service.CurrentUser.UserId
-                    });
+                    _stock.Move(product, StockMovementType.Restock, request.StockQuantity, request.UnitPrice, null, "Initial stock",
+                        _service.CurrentUser.UserId);
             }
 
+            // BR-77: a new listing, or a changed name / description / category, waits for the admin's check again.
+            var textChanged = request.Id is null || product.Name != request.Name.Trim()
+                              || product.Description != request.Description?.Trim() || product.CategoryId != request.CategoryId;
             var priceChanged = product.UnitPrice != Money.Round(request.UnitPrice) || product.DiscountPercent != request.DiscountPercent
                                || product.Unit != request.Unit || request.Id is null;
+
+            // BR-86: a product comes on sale only with a signed agreement; correcting one that is on sale stays possible.
+            var wasOnSale = request.Id is not null && product is { IsAvailable: true, Status: ProductStatus.Active };
+            if (request.IsAvailable && !wasOnSale && product.Status != ProductStatus.Hidden)
+                await _agreements.EnsureSignedAsync(AgreementParty.Farmer, shop.Id, cancellationToken);
 
             product.Name = request.Name.Trim();
             product.Description = request.Description?.Trim();
@@ -177,10 +223,15 @@ public class UpsertMyProductCommand : IRequest<Guid>
             product.IsAvailable = request.IsAvailable;
             product.RequiresPreservation = request.RequiresPreservation;
             product.HarvestedAt = request.HarvestedAt;
+            if (product.ExpiresAt != request.ExpiresAt) product.ExpiryReminderSentAt = null; // BR-80: remind again for the new expiry
             product.ExpiresAt = request.ExpiresAt;
             product.Campaigns = request.Campaigns;
+            var settings = await _settings.GetAsync(cancellationToken);
+            if (settings.ProductColorEnabled) product.Color = request.Color;
             if (product.Status == ProductStatus.Expired && product.ExpiresAt > now)
                 product.Status = ProductStatus.Active; // expiry extended
+            if (textChanged)
+                ProductModeration.MarkChanged(product, settings.CatalogBannedTerms);
 
             // RQ-14: every price (or discount / unit) change is kept for the price guide and the product's history.
             if (priceChanged)
@@ -223,25 +274,34 @@ public class AdjustMyProductStockCommand : IRequest<decimal>
     public class Handler : IRequestHandler<AdjustMyProductStockCommand, decimal>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly ITransactionRunner _transactions;
+        private readonly IStockService _stock;
 
-        public async Task<decimal> Handle(AdjustMyProductStockCommand request, CancellationToken cancellationToken)
+        public Handler(ICoreService service, ITransactionRunner transactions, IStockService stock)
+        {
+            _service = service;
+            _transactions = transactions;
+            _stock = stock;
+        }
+
+        public Task<decimal> Handle(AdjustMyProductStockCommand request, CancellationToken cancellationToken) =>
+            _transactions.RunAsync(ct => AdjustAsync(request, ct), cancellationToken);
+
+        private async Task<decimal> AdjustAsync(AdjustMyProductStockCommand request, CancellationToken cancellationToken)
         {
             var shop = await _service.GetMyShopAsync(cancellationToken);
+            await _stock.LockProductsAsync(new[] { request.ProductId }, cancellationToken);
             var product = await _service.Context.Products.FirstOrDefaultAsync(p => p.Id == request.ProductId && p.ShopId == shop.Id, cancellationToken)
                           ?? throw new NotFoundException(ErrorMessages.ProductNotFound);
-            if (product.StockQuantity + request.QuantityChange < 0)
-                throw new BadRequestException($"Only {product.StockQuantity} left in stock.");
+            var change = Math.Round(request.QuantityChange, 3);
+            if (product.StockQuantity + change < 0)
+                throw new BadRequestException($"Only {product.StockQuantity:0.###} left in stock.");
 
-            product.StockQuantity += request.QuantityChange;
-            _service.Context.StockMovements.Add(new StockMovement
-            {
-                Id = Guid.NewGuid(), ProductId = product.Id, ShopId = shop.Id,
-                Type = request.QuantityChange > 0 ? StockMovementType.Restock : StockMovementType.Adjustment,
-                Quantity = request.QuantityChange, UnitPrice = product.UnitPrice, Note = request.Note, OccurredAt = DateTimeOffset.UtcNow,
-                CreatedBy = _service.CurrentUser.UserId
-            });
+            _stock.Move(product, change > 0 ? StockMovementType.Restock : StockMovementType.Adjustment, change, product.UnitPrice, null,
+                request.Note, _service.CurrentUser.UserId);
             await _service.Context.SaveChangesAsync(cancellationToken);
+            // The goods are really gone: carts that no longer fit lose their hold, the newest first (BR-82).
+            if (change < 0) await _stock.ReleaseExcessHoldsAsync(product.Id, product.StockQuantity, cancellationToken);
             return product.StockQuantity;
         }
     }
@@ -267,16 +327,33 @@ public class SetMyProductAvailabilityCommand : IRequest<bool>
     public class Handler : IRequestHandler<SetMyProductAvailabilityCommand, bool>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly ITransactionRunner _transactions;
+        private readonly IStockService _stock;
+        private readonly IAgreements _agreements;
 
-        public async Task<bool> Handle(SetMyProductAvailabilityCommand request, CancellationToken cancellationToken)
+        public Handler(ICoreService service, ITransactionRunner transactions, IStockService stock, IAgreements agreements)
+        {
+            _agreements = agreements;
+            _service = service;
+            _transactions = transactions;
+            _stock = stock;
+        }
+
+        public Task<bool> Handle(SetMyProductAvailabilityCommand request, CancellationToken cancellationToken) =>
+            _transactions.RunAsync(ct => SetAsync(request, ct), cancellationToken);
+
+        private async Task<bool> SetAsync(SetMyProductAvailabilityCommand request, CancellationToken cancellationToken)
         {
             var shop = await _service.GetMyShopAsync(cancellationToken);
+            await _stock.LockProductsAsync(new[] { request.ProductId }, cancellationToken);
             var product = await _service.Context.Products.FirstOrDefaultAsync(p => p.Id == request.ProductId && p.ShopId == shop.Id, cancellationToken)
                           ?? throw new NotFoundException(ErrorMessages.ProductNotFound);
+            var wasOnSale = product is { IsAvailable: true, Status: ProductStatus.Active };
             product.IsAvailable = request.IsAvailable;
             if (request.Hidden is { } hidden && product.Status is ProductStatus.Active or ProductStatus.Hidden)
                 product.Status = hidden ? ProductStatus.Hidden : ProductStatus.Active;
+            if (!wasOnSale && product is { IsAvailable: true, Status: ProductStatus.Active })
+                await _agreements.EnsureSignedAsync(AgreementParty.Farmer, shop.Id, cancellationToken); // BR-86
             await _service.Context.SaveChangesAsync(cancellationToken);
             return true;
         }
@@ -290,11 +367,23 @@ public class DeleteMyProductCommand : IRequest<bool>
     public class Handler : IRequestHandler<DeleteMyProductCommand, bool>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly ITransactionRunner _transactions;
+        private readonly IStockService _stock;
 
-        public async Task<bool> Handle(DeleteMyProductCommand request, CancellationToken cancellationToken)
+        public Handler(ICoreService service, ITransactionRunner transactions, IStockService stock)
+        {
+            _service = service;
+            _transactions = transactions;
+            _stock = stock;
+        }
+
+        public Task<bool> Handle(DeleteMyProductCommand request, CancellationToken cancellationToken) =>
+            _transactions.RunAsync(ct => DeleteAsync(request, ct), cancellationToken);
+
+        private async Task<bool> DeleteAsync(DeleteMyProductCommand request, CancellationToken cancellationToken)
         {
             var shop = await _service.GetMyShopAsync(cancellationToken);
+            await _stock.LockProductsAsync(new[] { request.ProductId }, cancellationToken);
             var product = await _service.Context.Products.FirstOrDefaultAsync(p => p.Id == request.ProductId && p.ShopId == shop.Id, cancellationToken)
                           ?? throw new NotFoundException(ErrorMessages.ProductNotFound);
 
@@ -344,6 +433,8 @@ public class AddMyProductImageCommand : IRequest<ProductImageModel>
             var image = new ProductImage { Id = Guid.NewGuid(), ProductId = product.Id, Url = stored.Url, SortOrder = product.Images.Count + 1 };
             _service.Context.ProductImages.Add(image);
             product.PrimaryImageUrl ??= stored.Url;
+            product.ReviewedAt = null; // BR-77: new photos wait for the admin's check
+            product.ReviewedBy = null;
             await _service.Context.SaveChangesAsync(cancellationToken);
             return new ProductImageModel { Id = image.Id, Url = image.Url, SortOrder = image.SortOrder };
         }

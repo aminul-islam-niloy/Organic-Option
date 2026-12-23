@@ -6,6 +6,7 @@ using OrganicOption.Common.Contracts;
 using OrganicOption.Domain.Entities;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Enums;
+using OrganicOption.Application.Common;
 
 namespace OrganicOption.Application.Services;
 
@@ -23,6 +24,8 @@ public sealed record OrderEmailSummary(
     decimal Subtotal,
     decimal DiscountTotal,
     decimal DeliveryCharge,
+    decimal CouponDiscount,
+    string? CouponCode,
     decimal Total,
     string? CancelReason,
     IReadOnlyList<OrderEmailShop> Shops);
@@ -36,7 +39,7 @@ public static class OrderEmails
     /// <summary>Order notifications that get the full order e-mail (when they go to the order's customer).</summary>
     public static readonly HashSet<NotificationType> Types = new()
     {
-        NotificationType.OrderPlaced, NotificationType.PaymentSucceeded, NotificationType.OrderDelivered, NotificationType.OrderCancelled
+        NotificationType.OrderPlaced, NotificationType.PaymentSucceeded, NotificationType.OrderDelivered, NotificationType.OrderCancelled, NotificationType.OrderNotAccepted
     };
 
     /// <summary>Loads the summaries of the given orders in one query.</summary>
@@ -49,7 +52,7 @@ public static class OrderEmails
             .Select(o => new
             {
                 o.Id, o.CustomerId, o.OrderNo, o.PlacedAt, o.PaymentMethod, o.PaymentStatus, o.RecipientName, o.RecipientPhone,
-                o.DeliveryAddress, o.Subtotal, o.DiscountTotal, o.DeliveryCharge, o.Total, o.CancelReason,
+                o.DeliveryAddress, o.Subtotal, o.DiscountTotal, o.DeliveryCharge, o.CouponDiscount, o.CouponCode, o.Total, o.CancelReason,
                 Shops = o.ShopOrders.Select(s => new
                 {
                     ShopName = s.Shop!.Name,
@@ -61,7 +64,7 @@ public static class OrderEmails
 
         return orders.ToDictionary(o => o.Id, o => new OrderEmailSummary(
             o.Id, o.CustomerId, o.OrderNo, o.PlacedAt, o.PaymentMethod, o.PaymentStatus, o.RecipientName, o.RecipientPhone,
-            o.DeliveryAddress.ToString(), o.Subtotal, o.DiscountTotal, o.DeliveryCharge, o.Total, o.CancelReason,
+            o.DeliveryAddress.ToString(), o.Subtotal, o.DiscountTotal, o.DeliveryCharge, o.CouponDiscount, o.CouponCode, o.Total, o.CancelReason,
             o.Shops.Select(s => new OrderEmailShop(s.ShopName, s.Items)).ToList()));
     }
 
@@ -89,7 +92,7 @@ public static class OrderEmails
 
         html.Append("<table role=\"presentation\" style=\"width:100%;border-collapse:collapse;font-size:14px;margin-bottom:14px\">")
             .Append($"<tr><td style=\"color:#5f6b5f\">{E(T("Order", "অর্ডার"))}</td><td style=\"text-align:right;font-weight:700\">{E(order.OrderNo)}</td></tr>")
-            .Append($"<tr><td style=\"color:#5f6b5f\">{E(T("Placed", "অর্ডারের সময়"))}</td><td style=\"text-align:right\">{E(Digits(order.PlacedAt.ToOffset(TimeSpan.FromHours(6)).ToString("dd MMM yyyy, h:mm tt", CultureInfo.InvariantCulture), bn))}</td></tr>")
+            .Append($"<tr><td style=\"color:#5f6b5f\">{E(T("Placed", "অর্ডারের সময়"))}</td><td style=\"text-align:right\">{E(BangladeshTime.Format(order.PlacedAt, bn))}</td></tr>")
             .Append($"<tr><td style=\"color:#5f6b5f\">{E(T("Payment", "পেমেন্ট"))}</td><td style=\"text-align:right\">{E(EnumCatalogue.Label(order.PaymentMethod, locale))} · {E(EnumCatalogue.Label(order.PaymentStatus, locale))}</td></tr>")
             .Append("</table>");
 
@@ -115,6 +118,7 @@ public static class OrderEmails
         Line(T("Subtotal", "উপমোট"), Money(order.Subtotal));
         if (order.DiscountTotal > 0) Line(T("Discount", "ছাড়"), "−" + Money(order.DiscountTotal));
         Line(T("Delivery", "ডেলিভারি চার্জ"), order.DeliveryCharge == 0 ? T("Free", "ফ্রি") : Money(order.DeliveryCharge));
+        if (order.CouponDiscount > 0) Line(T("Coupon", "কুপন") + $" {order.CouponCode}", "−" + Money(order.CouponDiscount));
         Line(T("Total", "সর্বমোট"), Money(order.Total), strong: true);
         html.Append("</table>");
 

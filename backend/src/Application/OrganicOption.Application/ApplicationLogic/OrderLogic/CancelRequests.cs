@@ -103,9 +103,12 @@ public class AnswerCancelRequestCommand : IRequest<bool>
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
         private readonly IDispatchService _dispatch;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IDispatchService dispatch)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IDispatchService dispatch,
+            ITransactionRunner transactions)
         {
+            _transactions = transactions;
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
@@ -113,6 +116,16 @@ public class AnswerCancelRequestCommand : IRequest<bool>
         }
 
         public async Task<bool> Handle(AnswerCancelRequestCommand request, CancellationToken cancellationToken)
+        {
+            var orderId = await _transactions.RunAsync(ct => AnswerAsync(request, ct), cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            // Declined: the order goes on, so the paused rider search resumes at once (not at the next worker retry).
+            if (!request.Approve)
+                await _dispatch.TryDispatchAsync(orderId, cancellationToken);
+            return true;
+        }
+
+        private async Task<Guid> AnswerAsync(AnswerCancelRequestCommand request, CancellationToken cancellationToken)
         {
             Guid orderId;
             if (request.ShopOrderId is { } shopOrderId)
@@ -159,11 +172,7 @@ public class AnswerCancelRequestCommand : IRequest<bool>
             {
                 throw new ConflictException("The order changed meanwhile. Please refresh.");
             }
-            await _notifications.DispatchPendingAsync(cancellationToken);
-            // Declined: the order goes on, so the paused rider search resumes at once (not at the next worker retry).
-            if (!request.Approve)
-                await _dispatch.TryDispatchAsync(order.Id, cancellationToken);
-            return true;
+            return order.Id;
         }
     }
 }

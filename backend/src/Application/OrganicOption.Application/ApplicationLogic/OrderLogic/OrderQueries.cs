@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
 using OrganicOption.Application.Common;
+using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Entities;
@@ -38,6 +39,7 @@ internal static class OrderReader
                 },
                 DeliveryLatitude = GeoSql.Latitude(o.DeliveryLocation), DeliveryLongitude = GeoSql.Longitude(o.DeliveryLocation),
                 Subtotal = o.Subtotal, DiscountTotal = o.DiscountTotal, DeliveryCharge = o.DeliveryCharge, Total = o.Total,
+                CouponDiscount = o.CouponDiscount, CouponCode = o.CouponCode,
                 CustomerNote = o.CustomerNote, DeliveryOtp = o.DeliveryOtp, PlacedAt = o.PlacedAt, DeliveredAt = o.DeliveredAt,
                 CancelledAt = o.CancelledAt, CancelReason = o.CancelReason,
                 ShopOrders = o.ShopOrders.OrderBy(s => s.CreatedDateTime).Select(s => new ShopOrderModel
@@ -48,7 +50,7 @@ internal static class OrderReader
                     Items = s.Items.Select(i => new OrderItemModel
                     {
                         Id = i.Id, ProductId = i.ProductId, ProductName = i.ProductName, ProductImageUrl = i.ProductImageUrl, Unit = i.Unit,
-                        UnitPrice = i.UnitPrice, DiscountPercent = i.DiscountPercent, Quantity = i.Quantity, LineTotal = i.LineTotal,
+                        UnitPrice = i.UnitPrice, DiscountPercent = i.DiscountPercent, Quantity = i.Quantity, LineTotal = i.LineTotal, CouponDiscount = i.CouponDiscount,
                         RequiresPreservation = i.RequiresPreservation,
                         IsReturnable = context.Products.IgnoreQueryFilters().Where(p => p.Id == i.ProductId).Select(p => p.Category!.IsReturnable).FirstOrDefault()
                     }).ToList()
@@ -197,7 +199,15 @@ public class TrackMyOrderQuery : IRequest<OrderTrackingModel>
     public class Handler : IRequestHandler<TrackMyOrderQuery, OrderTrackingModel>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IRoutingService _routing;
+        private readonly IPlatformSettings _settings;
+
+        public Handler(ICoreService service, IRoutingService routing, IPlatformSettings settings)
+        {
+            _service = service;
+            _routing = routing;
+            _settings = settings;
+        }
 
         public async Task<OrderTrackingModel> Handle(TrackMyOrderQuery request, CancellationToken cancellationToken)
         {
@@ -208,12 +218,14 @@ public class TrackMyOrderQuery : IRequest<OrderTrackingModel>
                                 OrderId = o.Id, Status = o.Status, DeliveryLatitude = GeoSql.Latitude(o.DeliveryLocation), DeliveryLongitude = GeoSql.Longitude(o.DeliveryLocation),
                                 Shops = o.ShopOrders.Select(s => new ShopPinModel
                                 {
-                                    ShopId = s.ShopId, Name = s.Shop!.Name, Latitude = GeoSql.Latitude(s.Shop.Location), Longitude = GeoSql.Longitude(s.Shop.Location), Status = s.Status
+                                    ShopId = s.ShopId, Name = s.Shop!.Name, Latitude = GeoSql.Latitude(s.Shop.Location), Longitude = GeoSql.Longitude(s.Shop.Location), Status = s.Status,
+                                    ReleasedAt = s.ReleasedAt
                                 }).ToList()
                             })
                             .FirstOrDefaultAsync(cancellationToken)
                         ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
             order.Rider = await OrderReader.LoadRiderAsync(_service.Context, order.OrderId, cancellationToken);
+            await DeliveryLogic.OrderTrackingRoutes.FillAsync(order, _routing, await _settings.GetAsync(cancellationToken), cancellationToken);
             return order;
         }
     }
@@ -231,10 +243,12 @@ public class GetMyShopOrdersQuery : PagedRequest, IRequest<PagedResult<FarmerSho
     {
         private readonly ICoreService _service;
         private readonly IPlatformSettings _settings;
+        private readonly IAgreements _agreements;
 
-        public Handler(ICoreService service, IPlatformSettings settings)
+        public Handler(ICoreService service, IPlatformSettings settings, IAgreements agreements)
         {
             _service = service;
+            _agreements = agreements;
             _settings = settings;
         }
 
@@ -252,6 +266,7 @@ public class GetMyShopOrdersQuery : PagedRequest, IRequest<PagedResult<FarmerSho
                 .ToPagedResultAsync(request, cancellationToken);
             await AttachRidersAsync(page.Items, cancellationToken);
             await SetAcceptDeadlinesAsync(_settings, page.Items, cancellationToken);
+            await SetEstimatesAsync(_agreements, shop.Id, page.Items, cancellationToken);
             return page;
         }
 
@@ -262,12 +277,28 @@ public class GetMyShopOrdersQuery : PagedRequest, IRequest<PagedResult<FarmerSho
                 item.AcceptBy = item.WaitingSince?.AddMinutes(timeout);
         }
 
+        /// <summary>Money is split at the delivery (BR-50); until then the farmer sees what the present commission would leave (BR-86).</summary>
+        internal static async Task SetEstimatesAsync(IAgreements agreements, Guid shopId, IEnumerable<FarmerShopOrderModel> items, CancellationToken cancellationToken)
+        {
+            var open = items.Where(i => i.Status is not (ShopOrderStatus.Delivered or ShopOrderStatus.Cancelled)).ToList();
+            if (open.Count == 0) return;
+            var percent = await agreements.PercentAsync(AgreementParty.Farmer, shopId, DateTimeOffset.UtcNow, cancellationToken);
+            foreach (var item in open)
+            {
+                var net = item.Subtotal - item.DiscountTotal;
+                item.CommissionPercent = percent;
+                item.FarmerEarning = net - OrderMath.Commission(net, percent);
+            }
+        }
+
         internal static readonly System.Linq.Expressions.Expression<Func<ShopOrder, FarmerShopOrderModel>> FarmerProjection = s => new FarmerShopOrderModel
         {
             ShopOrderId = s.Id, OrderId = s.OrderId, OrderNo = s.Order!.OrderNo, Status = s.Status, OrderStatus = s.Order.Status,
             PaymentMethod = s.Order.PaymentMethod,
             CustomerArea = (s.Order.DeliveryAddress.Area ?? "") + ", " + (s.Order.DeliveryAddress.District ?? ""),
-            Subtotal = s.Subtotal, DiscountTotal = s.DiscountTotal, FarmerEarning = s.FarmerEarning, PlacedAt = s.Order.PlacedAt, ReleasedAt = s.ReleasedAt,
+            Subtotal = s.Subtotal, DiscountTotal = s.DiscountTotal, CommissionPercent = s.CommissionPercent ?? 0, FarmerEarning = s.FarmerEarning,
+            CouponDiscount = s.CouponDiscount, CouponCode = s.CouponDiscount > 0 ? s.Order.CouponCode : null,
+            PlacedAt = s.Order.PlacedAt, ReleasedAt = s.ReleasedAt,
             AcceptedAt = s.AcceptedAt, HandOverBy = s.ReleasedAt == null ? s.HandOverBy : null,
             CancelRequestReason = s.Order.CancelRequests.Where(r => r.Status == CancelRequestStatus.Pending).Select(r => r.Reason).FirstOrDefault(),
             WaitingSince = s.Status == ShopOrderStatus.Pending
@@ -310,10 +341,12 @@ public class GetMyShopOrderQuery : IRequest<FarmerShopOrderModel>
     {
         private readonly ICoreService _service;
         private readonly IPlatformSettings _settings;
+        private readonly IAgreements _agreements;
 
-        public Handler(ICoreService service, IPlatformSettings settings)
+        public Handler(ICoreService service, IPlatformSettings settings, IAgreements agreements)
         {
             _service = service;
+            _agreements = agreements;
             _settings = settings;
         }
 
@@ -327,6 +360,7 @@ public class GetMyShopOrderQuery : IRequest<FarmerShopOrderModel>
                         ?? throw new NotFoundException(ErrorMessages.ShopOrderNotFound);
             model.Rider = await OrderReader.LoadRiderAsync(_service.Context, model.OrderId, cancellationToken);
             await GetMyShopOrdersQuery.Handler.SetAcceptDeadlinesAsync(_settings, new[] { model }, cancellationToken);
+            await GetMyShopOrdersQuery.Handler.SetEstimatesAsync(_agreements, shop.Id, new[] { model }, cancellationToken);
             return model;
         }
     }

@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Common.Pricing;
+using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Enums;
 using OrganicOption.Shared.Mediator;
@@ -126,6 +127,35 @@ public class GetDeliveryChargeTiersQuery : IRequest<IReadOnlyList<DeliveryCharge
                     RuleType = r.RuleType, DeliveryClass = r.DeliveryClass, UpToValue = r.UpToValue, Charge = r.Charge, IsPerUnit = r.IsPerUnit
                 })
                 .ToList();
+        }
+    }
+}
+
+/// <summary>Platform switches the apps need before showing a screen (public, no personal data).</summary>
+public class AppConfigModel
+{
+    /// <summary>Show the optional colour field on products.</summary>
+    public bool ProductColorEnabled { get; set; }
+    /// <summary>BR-80: default reminder lead time before a product expires (hours).</summary>
+    public int ExpiryReminderHours { get; set; }
+    /// <summary>BR-78: metres from the address at which the customer is told the rider is close.</summary>
+    public int NearbyNotifyMeters { get; set; }
+}
+
+public class GetAppConfigQuery : IRequest<AppConfigModel>
+{
+    public class Handler : IRequestHandler<GetAppConfigQuery, AppConfigModel>
+    {
+        private readonly IPlatformSettings _settings;
+        public Handler(IPlatformSettings settings) => _settings = settings;
+
+        public async Task<AppConfigModel> Handle(GetAppConfigQuery request, CancellationToken cancellationToken)
+        {
+            var s = await _settings.GetAsync(cancellationToken);
+            return new AppConfigModel
+            {
+                ProductColorEnabled = s.ProductColorEnabled, ExpiryReminderHours = s.ExpiryReminderHours, NearbyNotifyMeters = s.NearbyNotifyMeters
+            };
         }
     }
 }

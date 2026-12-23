@@ -1,6 +1,8 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.ProfileLogic;
 using OrganicOption.Application.Common;
+using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Domain.Entities;
 using OrganicOption.Domain.Enums;
@@ -20,6 +22,7 @@ public class BlogListItemModel
     public string Summary { get; set; } = string.Empty;
     public string? CoverImageUrl { get; set; }
     public BlogCategory Category { get; set; }
+    public AgriBranch? Branch { get; set; }
     public BlogAudience Audience { get; set; }
     public BlogStatus Status { get; set; }
     public DateTimeOffset? PublishedAt { get; set; }
@@ -32,10 +35,32 @@ public class BlogDetailModel : BlogListItemModel
     public string AuthorName { get; set; } = string.Empty;
 }
 
+/// <summary>Both languages of a post, for the editor.</summary>
+public class AdminBlogModel
+{
+    public Guid Id { get; set; }
+    public string Slug { get; set; } = string.Empty;
+    public string TitleEn { get; set; } = string.Empty;
+    public string TitleBn { get; set; } = string.Empty;
+    public string SummaryEn { get; set; } = string.Empty;
+    public string SummaryBn { get; set; } = string.Empty;
+    public string ContentEn { get; set; } = string.Empty;
+    public string ContentBn { get; set; } = string.Empty;
+    public string? CoverImageUrl { get; set; }
+    public BlogCategory Category { get; set; }
+    public AgriBranch? Branch { get; set; }
+    public BlogAudience Audience { get; set; }
+    public BlogStatus Status { get; set; }
+    public DateTimeOffset? PublishedAt { get; set; }
+    public int ViewCount { get; set; }
+}
+
 public class GetPublishedBlogsQuery : PagedRequest, IRequest<PagedResult<BlogListItemModel>>
 {
     public BlogCategory? Category { get; set; }
-    /// <summary>Which app is asking (filters by audience).</summary>
+    /// <summary>Farmer aid: only posts for this branch of agriculture.</summary>
+    public AgriBranch? Branch { get; set; }
+    /// <summary>Limits to posts for this audience (customer/farmer/rider); posts for everyone are always included.</summary>
     public BlogAudience? Audience { get; set; }
 
     public class Handler : IRequestHandler<GetPublishedBlogsQuery, PagedResult<BlogListItemModel>>
@@ -45,20 +70,32 @@ public class GetPublishedBlogsQuery : PagedRequest, IRequest<PagedResult<BlogLis
 
         public Task<PagedResult<BlogListItemModel>> Handle(GetPublishedBlogsQuery request, CancellationToken cancellationToken)
         {
-            var query = _service.Context.BlogPosts.AsNoTracking().Where(b => b.Status == BlogStatus.Published);
-            if (request.Category is { } c) query = query.Where(b => b.Category == c);
-            if (request.Audience is { } a and not BlogAudience.None) query = query.Where(b => (b.Audience & a) != 0);
-            if (!string.IsNullOrWhiteSpace(request.SearchValue)) query = query.Where(b => EF.Functions.ILike(b.Title, $"%{request.SearchValue.Trim()}%"));
-            return query.OrderByDescending(b => b.PublishedAt).ThenBy(b => b.Id).Select(BlogMap.ListItem).ToPagedResultAsync(request, cancellationToken);
+            var query = BlogMap.Filter(_service.Context.BlogPosts.AsNoTracking().Where(b => b.Status == BlogStatus.Published),
+                request.Category, request.Branch, request.Audience, request.SearchValue);
+            return query.OrderByDescending(b => b.PublishedAt).ThenBy(b => b.Id).Select(BlogMap.ListItem(_service.CurrentLocale == Locales.Bangla))
+                .ToPagedResultAsync(request, cancellationToken);
         }
     }
 }
 
 internal static class BlogMap
 {
-    public static readonly System.Linq.Expressions.Expression<Func<BlogPost, BlogListItemModel>> ListItem = b => new BlogListItemModel
+    public static IQueryable<BlogPost> Filter(IQueryable<BlogPost> query, BlogCategory? category, AgriBranch? branch, BlogAudience? audience, string? search)
     {
-        Id = b.Id, Title = b.Title, Slug = b.Slug, Summary = b.Summary, CoverImageUrl = b.CoverImageUrl, Category = b.Category,
+        if (category is { } c) query = query.Where(b => b.Category == c);
+        if (branch is { } r) query = query.Where(b => b.Branch == r);
+        if (audience is { } a and not BlogAudience.None) query = query.Where(b => (b.Audience & a) != 0);
+        if (string.IsNullOrWhiteSpace(search)) return query;
+        var term = $"%{search.Trim()}%";
+        return query.Where(b => EF.Functions.ILike(b.TitleEn, term) || EF.Functions.ILike(b.TitleBn, term));
+    }
+
+    /// <summary>The reader's language; a post written in one language only is shown in that one.</summary>
+    public static System.Linq.Expressions.Expression<Func<BlogPost, BlogListItemModel>> ListItem(bool bangla) => b => new BlogListItemModel
+    {
+        Id = b.Id, Slug = b.Slug, CoverImageUrl = b.CoverImageUrl, Category = b.Category, Branch = b.Branch,
+        Title = (bangla ? b.TitleBn != "" : b.TitleEn == "") ? b.TitleBn : b.TitleEn,
+        Summary = (bangla ? b.SummaryBn != "" : b.SummaryEn == "") ? b.SummaryBn : b.SummaryEn,
         Audience = b.Audience, Status = b.Status, PublishedAt = b.PublishedAt, ViewCount = b.ViewCount
     };
 }
@@ -67,7 +104,6 @@ public class GetBlogQuery : IRequest<BlogDetailModel>
 {
     /// <summary>Id or slug.</summary>
     public string IdOrSlug { get; set; } = string.Empty;
-    public bool IncludeUnpublished { get; set; }
 
     public class Handler : IRequestHandler<GetBlogQuery, BlogDetailModel>
     {
@@ -77,27 +113,50 @@ public class GetBlogQuery : IRequest<BlogDetailModel>
         public async Task<BlogDetailModel> Handle(GetBlogQuery request, CancellationToken cancellationToken)
         {
             var isId = Guid.TryParse(request.IdOrSlug, out var id);
-            var query = _service.Context.BlogPosts.Where(b => isId ? b.Id == id : b.Slug == request.IdOrSlug);
-            if (!(request.IncludeUnpublished && _service.IsAdmin)) query = query.Where(b => b.Status == BlogStatus.Published);
+            var bangla = _service.CurrentLocale == Locales.Bangla;
+            var model = await _service.Context.BlogPosts.AsNoTracking()
+                .Where(b => b.Status == BlogStatus.Published && (isId ? b.Id == id : b.Slug == request.IdOrSlug))
+                .Select(b => new BlogDetailModel
+                {
+                    Id = b.Id, Slug = b.Slug, CoverImageUrl = b.CoverImageUrl, Category = b.Category, Branch = b.Branch,
+                    Title = (bangla ? b.TitleBn != "" : b.TitleEn == "") ? b.TitleBn : b.TitleEn,
+                    Summary = (bangla ? b.SummaryBn != "" : b.SummaryEn == "") ? b.SummaryBn : b.SummaryEn,
+                    Content = (bangla ? b.ContentBn != "" : b.ContentEn == "") ? b.ContentBn : b.ContentEn,
+                    Audience = b.Audience, Status = b.Status, PublishedAt = b.PublishedAt, ViewCount = b.ViewCount,
+                    AuthorName = _service.Context.UserProfiles.Where(u => u.Id == b.AuthorId).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault() ?? "Organic Option"
+                }).FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException(ErrorMessages.BlogNotFound);
 
-            var model = await query.AsNoTracking().Select(b => new BlogDetailModel
-            {
-                Id = b.Id, Title = b.Title, Slug = b.Slug, Summary = b.Summary, Content = b.Content, CoverImageUrl = b.CoverImageUrl,
-                Category = b.Category, Audience = b.Audience, Status = b.Status, PublishedAt = b.PublishedAt, ViewCount = b.ViewCount,
-                AuthorName = _service.Context.UserProfiles.Where(u => u.Id == b.AuthorId).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault() ?? ""
-            }).FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException(ErrorMessages.BlogNotFound);
-
-            if (model.Status == BlogStatus.Published)
-                await _service.Context.BlogPosts.Where(b => b.Id == model.Id)
-                    .ExecuteUpdateAsync(s => s.SetProperty(b => b.ViewCount, b => b.ViewCount + 1), cancellationToken);
+            await _service.Context.BlogPosts.Where(b => b.Id == model.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.ViewCount, b => b.ViewCount + 1), cancellationToken);
             return model;
         }
+    }
+}
+
+public class GetBlogForAdminQuery : IRequest<AdminBlogModel>
+{
+    public Guid Id { get; set; }
+
+    public class Handler : IRequestHandler<GetBlogForAdminQuery, AdminBlogModel>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<AdminBlogModel> Handle(GetBlogForAdminQuery request, CancellationToken cancellationToken) =>
+            await _service.Context.BlogPosts.AsNoTracking().Where(b => b.Id == request.Id).Select(b => new AdminBlogModel
+            {
+                Id = b.Id, Slug = b.Slug, TitleEn = b.TitleEn, TitleBn = b.TitleBn, SummaryEn = b.SummaryEn, SummaryBn = b.SummaryBn,
+                ContentEn = b.ContentEn, ContentBn = b.ContentBn, CoverImageUrl = b.CoverImageUrl, Category = b.Category, Branch = b.Branch,
+                Audience = b.Audience, Status = b.Status, PublishedAt = b.PublishedAt, ViewCount = b.ViewCount
+            }).FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException(ErrorMessages.BlogNotFound);
     }
 }
 
 public class GetBlogsForAdminQuery : PagedRequest, IRequest<PagedResult<BlogListItemModel>>
 {
     public BlogStatus? Status { get; set; }
+    public BlogCategory? Category { get; set; }
+    public BlogAudience? Audience { get; set; }
 
     public class Handler : IRequestHandler<GetBlogsForAdminQuery, PagedResult<BlogListItemModel>>
     {
@@ -106,10 +165,10 @@ public class GetBlogsForAdminQuery : PagedRequest, IRequest<PagedResult<BlogList
 
         public Task<PagedResult<BlogListItemModel>> Handle(GetBlogsForAdminQuery request, CancellationToken cancellationToken)
         {
-            var query = _service.Context.BlogPosts.AsNoTracking();
+            var query = BlogMap.Filter(_service.Context.BlogPosts.AsNoTracking(), request.Category, null, request.Audience, request.SearchValue);
             if (request.Status is { } s) query = query.Where(b => b.Status == s);
-            if (!string.IsNullOrWhiteSpace(request.SearchValue)) query = query.Where(b => EF.Functions.ILike(b.Title, $"%{request.SearchValue.Trim()}%"));
-            return query.OrderByDescending(b => b.CreatedDateTime).ThenBy(b => b.Id).Select(BlogMap.ListItem).ToPagedResultAsync(request, cancellationToken);
+            return query.OrderByDescending(b => b.PublishedAt ?? b.CreatedDateTime).ThenBy(b => b.Id)
+                .Select(BlogMap.ListItem(_service.CurrentLocale == Locales.Bangla)).ToPagedResultAsync(request, cancellationToken);
         }
     }
 }
@@ -117,11 +176,15 @@ public class GetBlogsForAdminQuery : PagedRequest, IRequest<PagedResult<BlogList
 public class UpsertBlogCommand : IRequest<Guid>
 {
     public Guid? Id { get; set; }
-    public string Title { get; set; } = string.Empty;
-    public string Summary { get; set; } = string.Empty;
-    public string Content { get; set; } = string.Empty;
+    public string TitleEn { get; set; } = string.Empty;
+    public string TitleBn { get; set; } = string.Empty;
+    public string SummaryEn { get; set; } = string.Empty;
+    public string SummaryBn { get; set; } = string.Empty;
+    public string ContentEn { get; set; } = string.Empty;
+    public string ContentBn { get; set; } = string.Empty;
     public string? CoverImageUrl { get; set; }
     public BlogCategory Category { get; set; } = BlogCategory.News;
+    public AgriBranch? Branch { get; set; }
     public BlogAudience Audience { get; set; } = BlogAudience.All;
     public BlogStatus Status { get; set; } = BlogStatus.Draft;
 
@@ -139,18 +202,23 @@ public class UpsertBlogCommand : IRequest<Guid>
             }
             else
             {
-                var slug = Slug.From(request.Title);
+                var title = string.IsNullOrWhiteSpace(request.TitleEn) ? request.TitleBn : request.TitleEn;
+                var slug = Slug.From(title);
                 while (await _service.Context.BlogPosts.IgnoreQueryFilters().AnyAsync(b => b.Slug == slug, cancellationToken))
-                    slug = $"{Slug.From(request.Title)}-{Slug.RandomSuffix()}";
+                    slug = $"{Slug.From(title)}-{Slug.RandomSuffix()}";
                 blog = new BlogPost { Id = Guid.NewGuid(), Slug = slug, AuthorId = _service.CurrentUserId };
                 _service.Context.BlogPosts.Add(blog);
             }
 
-            blog.Title = request.Title.Trim();
-            blog.Summary = request.Summary.Trim();
-            blog.Content = request.Content;
+            blog.TitleEn = request.TitleEn.Trim();
+            blog.TitleBn = request.TitleBn.Trim();
+            blog.SummaryEn = request.SummaryEn.Trim();
+            blog.SummaryBn = request.SummaryBn.Trim();
+            blog.ContentEn = request.ContentEn.Trim();
+            blog.ContentBn = request.ContentBn.Trim();
             blog.CoverImageUrl = request.CoverImageUrl;
             blog.Category = request.Category;
+            blog.Branch = request.Branch;
             blog.Audience = request.Audience == BlogAudience.None ? BlogAudience.All : request.Audience;
             if (request.Status == BlogStatus.Published && blog.Status != BlogStatus.Published)
                 blog.PublishedAt = DateTimeOffset.UtcNow;
@@ -165,12 +233,39 @@ public class UpsertBlogCommandValidator : AbstractValidator<UpsertBlogCommand>
 {
     public UpsertBlogCommandValidator()
     {
-        RuleFor(x => x.Title).NotEmpty().MaximumLength(250);
-        RuleFor(x => x.Summary).NotEmpty().MaximumLength(1000);
-        RuleFor(x => x.Content).NotEmpty().MaximumLength(200_000);
+        RuleFor(x => x).Must(x => Complete(x.TitleEn, x.SummaryEn, x.ContentEn) || Complete(x.TitleBn, x.SummaryBn, x.ContentBn))
+            .WithName(nameof(UpsertBlogCommand.TitleEn)).WithMessage(ErrorMessages.BlogNeedsText);
+        RuleFor(x => x.TitleEn).NotNull().MaximumLength(250);
+        RuleFor(x => x.TitleBn).NotNull().MaximumLength(250);
+        RuleFor(x => x.SummaryEn).NotNull().MaximumLength(1000);
+        RuleFor(x => x.SummaryBn).NotNull().MaximumLength(1000);
+        RuleFor(x => x.ContentEn).NotNull().MaximumLength(200_000);
+        RuleFor(x => x.ContentBn).NotNull().MaximumLength(200_000);
         RuleFor(x => x.CoverImageUrl).MaximumLength(1000);
         RuleFor(x => x.Category).IsInEnum();
         RuleFor(x => x.Status).IsInEnum();
+    }
+
+    private static bool Complete(params string?[] texts) => texts.All(t => !string.IsNullOrWhiteSpace(t));
+}
+
+/// <summary>Stores a cover picture and returns its address; the post keeps it when it is saved.</summary>
+public class UploadBlogCoverCommand : IRequest<string>
+{
+    public Stream Content { get; set; } = Stream.Null;
+    public string FileName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = string.Empty;
+
+    public class Handler : IRequestHandler<UploadBlogCoverCommand, string>
+    {
+        private readonly IFileStorage _storage;
+        public Handler(IFileStorage storage) => _storage = storage;
+
+        public async Task<string> Handle(UploadBlogCoverCommand request, CancellationToken cancellationToken)
+        {
+            FileRules.EnsureImage(request.ContentType, request.Content);
+            return (await _storage.SaveAsync(request.Content, request.FileName, request.ContentType, "blog", cancellationToken)).Url;
+        }
     }
 }
 
@@ -387,7 +482,7 @@ public class CreateFeedbackCommand : IRequest<Guid>
             var feedback = new Feedback
             {
                 Id = Guid.NewGuid(), UserId = userId, Name = name, Email = email, Subject = request.Subject?.Trim(), Message = request.Message.Trim(),
-                Type = request.Type, OrderId = request.OrderId, Status = FeedbackStatus.New
+                Type = request.Type, OrderId = request.OrderId, Status = FeedbackStatus.New, Locale = _service.CurrentLocale
             };
             _service.Context.Feedbacks.Add(feedback);
             await _service.Context.SaveChangesAsync(cancellationToken);
@@ -423,6 +518,12 @@ public class GetFeedbacksQuery : PagedRequest, IRequest<PagedResult<FeedbackMode
             var query = _service.Context.Feedbacks.AsNoTracking();
             if (request.Status is { } s) query = query.Where(f => f.Status == s);
             if (request.Type is { } t) query = query.Where(f => f.Type == t);
+            if (!string.IsNullOrWhiteSpace(request.SearchValue))
+            {
+                var term = $"%{request.SearchValue.Trim()}%";
+                query = query.Where(f => EF.Functions.ILike(f.Name, term) || EF.Functions.ILike(f.Email, term)
+                                         || EF.Functions.ILike(f.Subject!, term) || EF.Functions.ILike(f.Message, term));
+            }
             return query.OrderByDescending(f => f.CreatedDateTime).ThenBy(f => f.Id)
                 .Select(f => new FeedbackModel
                 {
@@ -465,8 +566,7 @@ public class RespondFeedbackCommand : IRequest<bool>
             await _service.Context.SaveChangesAsync(cancellationToken);
 
             if (!string.IsNullOrWhiteSpace(request.Response))
-                await _email.SendAsync(new EmailMessage(feedback.Email, $"Re: {feedback.Subject ?? "Your feedback"}",
-                    $"<p>Dear {System.Net.WebUtility.HtmlEncode(feedback.Name)},</p><p>{System.Net.WebUtility.HtmlEncode(feedback.AdminResponse)}</p><p>Organic Option</p>"),
+                await _email.SendAsync(EmailTemplates.FeedbackAnswer(feedback.Locale, feedback.Name, feedback.Subject, feedback.AdminResponse!) with { To = feedback.Email },
                     cancellationToken);
             return true;
         }

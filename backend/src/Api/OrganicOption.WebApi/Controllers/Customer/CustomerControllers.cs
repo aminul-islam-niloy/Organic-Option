@@ -21,9 +21,13 @@ public class CustomerCartController : BaseController
     [HttpGet]
     public async Task<ActionResult<CartModel>> Get(CancellationToken ct) => Ok(await Mediator.Send(new GetMyCartQuery(), ct));
 
-    /// <summary>Set (or with increment=true add) the quantity of a product; 0 removes it.</summary>
+    /// <summary>Set (or with increment=true add) the quantity of a product; 0 removes it. Answers with the new cart.</summary>
     [HttpPost]
-    public async Task<ActionResult<bool>> SetItem(SetCartItemCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+    public async Task<ActionResult<CartModel>> SetItem(SetCartItemCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>BR-82: keeps the goods of the cart for this customer (checkout opened, or "keep again").</summary>
+    [HttpPost]
+    public async Task<ActionResult<CartModel>> Hold(HoldMyCartCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
     [HttpPost]
     public async Task<ActionResult<bool>> Clear(CancellationToken ct) => Ok(await Mediator.Send(new ClearMyCartCommand(), ct));

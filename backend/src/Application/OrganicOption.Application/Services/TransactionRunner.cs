@@ -1,0 +1,76 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using OrganicOption.Application.Common;
+using OrganicOption.Common.Contracts;
+using OrganicOption.Shared.Exceptions;
+
+namespace OrganicOption.Application.Services;
+
+/// <summary>
+/// One database transaction around a piece of work that needs row locks (BR-82). The work may run again after a transient
+/// database error, so it must load everything it changes itself and must not send anything outside before the commit.
+/// </summary>
+public interface ITransactionRunner
+{
+    /// <summary>Runs the work and commits. Inside another run it simply joins that transaction.</summary>
+    Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken);
+
+    /// <summary>Runs the action after the commit of the open transaction, or at once when there is none.</summary>
+    Task AfterCommitAsync(Func<Task> action);
+}
+
+public sealed class TransactionRunner : ITransactionRunner
+{
+    /// <summary>Longest wait for a lock; then the customer is asked to try again instead of the request hanging.</summary>
+    private const string LockTimeoutSql = "SET LOCAL lock_timeout = '5s'";
+    private readonly ICoreDbContext _context;
+    private readonly INotificationService _notifications;
+    private readonly List<Func<Task>> _afterCommit = new();
+
+    public TransactionRunner(ICoreDbContext context, INotificationService notifications)
+    {
+        _context = context;
+        _notifications = notifications;
+    }
+
+    public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+    {
+        if (_context.Database.CurrentTransaction is not null) return await work(cancellationToken);
+
+        var result = await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            // Start clean on every try: rows read before the lock are stale, queued messages of a failed try never happened.
+            _context.ChangeTracker.Clear();
+            _notifications.DiscardPending();
+            _afterCommit.Clear();
+
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+            try
+            {
+                await _context.Database.ExecuteSqlRawAsync(LockTimeoutSql, cancellationToken);
+                var value = await work(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return value;
+            }
+            catch (Exception ex) when (IsLockTimeout(ex))
+            {
+                throw new ConflictException(ErrorMessages.TooBusy);
+            }
+        });
+
+        var actions = _afterCommit.ToList();
+        _afterCommit.Clear();
+        foreach (var action in actions) await action();
+        return result;
+    }
+
+    public Task AfterCommitAsync(Func<Task> action)
+    {
+        if (_context.Database.CurrentTransaction is null) return action();
+        _afterCommit.Add(action);
+        return Task.CompletedTask;
+    }
+
+    private static bool IsLockTimeout(Exception ex) =>
+        (ex as PostgresException ?? ex.InnerException as PostgresException)?.SqlState == PostgresErrorCodes.LockNotAvailable;
+}

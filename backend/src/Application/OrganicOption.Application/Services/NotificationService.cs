@@ -33,6 +33,9 @@ public interface INotificationService
 
     /// <summary>Publishes the notifications queued in this scope (SignalR + push). Never throws.</summary>
     Task DispatchPendingAsync(CancellationToken cancellationToken);
+
+    /// <summary>Forgets what was queued: the transaction it belonged to was rolled back and starts again.</summary>
+    void DiscardPending();
 }
 
 public sealed class NotificationService : INotificationService
@@ -44,13 +47,16 @@ public sealed class NotificationService : INotificationService
     private readonly IAppUrls _urls;
     private readonly ILogger<NotificationService> _logger;
     private readonly List<Notification> _pending = new();
+    /// <summary>Queued notifications of a group the user muted (BR-80): inbox only — no push, no pop-up.</summary>
+    private readonly HashSet<Guid> _muted = new();
 
     /// <summary>Events that are also sent by e-mail (order receipt, delivery, payouts, account decisions).</summary>
     private static readonly HashSet<NotificationType> EmailTypes = new()
     {
         NotificationType.OrderPlaced, NotificationType.PaymentSucceeded, NotificationType.OrderDelivered, NotificationType.OrderCancelled,
-        NotificationType.WithdrawalPaid, NotificationType.WithdrawalRejected, NotificationType.VerificationApproved,
-        NotificationType.VerificationRejected, NotificationType.AccountSuspended
+        NotificationType.OrderNotAccepted, NotificationType.WithdrawalPaid, NotificationType.WithdrawalRejected, NotificationType.VerificationApproved,
+        NotificationType.VerificationRejected, NotificationType.AccountSuspended, NotificationType.AccountSuspendedWithReason,
+        NotificationType.SupportAnswered
     };
 
     public NotificationService(ICoreDbContext context, IRealtimePublisher realtime, IPushSender push, IEmailSender email, IAppUrls urls, ILogger<NotificationService> logger)
@@ -69,14 +75,15 @@ public sealed class NotificationService : INotificationService
         if (list.Count == 0) return;
 
         var userIds = list.Select(r => r.UserId).Distinct().ToList();
-        var locales = await _context.UserProfiles.AsNoTracking()
+        var users = await _context.UserProfiles.AsNoTracking()
             .Where(u => userIds.Contains(u.Id))
-            .ToDictionaryAsync(u => u.Id, u => u.Locale, cancellationToken);
+            .ToDictionaryAsync(u => u.Id, u => new { u.Locale, u.MutedNotificationGroups }, cancellationToken);
 
         var now = DateTimeOffset.UtcNow;
         foreach (var request in list)
         {
-            var locale = locales.GetValueOrDefault(request.UserId, Locales.English);
+            var user = users.GetValueOrDefault(request.UserId);
+            var locale = user?.Locale ?? Locales.English;
             var args = NotificationTexts.ArgStrings(request.Args);
             var (title, body) = NotificationTexts.Render(request.Type, locale, args);
             var notification = new Notification
@@ -95,6 +102,9 @@ public sealed class NotificationService : INotificationService
             };
             _context.Notifications.Add(notification);
             _pending.Add(notification);
+            var group = NotificationGroups.Of(request.Type);
+            if (group != NotificationGroup.None && user is not null && (user.MutedNotificationGroups & group) != 0)
+                _muted.Add(notification.Id);
         }
     }
 
@@ -107,11 +117,18 @@ public sealed class NotificationService : INotificationService
         await QueueAsync(adminIds.Select(id => new NotificationRequest(id, type, args, route, referenceType, referenceId)), cancellationToken);
     }
 
+    public void DiscardPending()
+    {
+        _pending.Clear();
+        _muted.Clear();
+    }
+
     public async Task DispatchPendingAsync(CancellationToken cancellationToken)
     {
         if (_pending.Count == 0) return;
         var batch = _pending.ToList();
         _pending.Clear();
+        var muted = batch.Where(n => _muted.Remove(n.Id)).Select(n => n.Id).ToHashSet();
 
         try
         {
@@ -123,6 +140,8 @@ public sealed class NotificationService : INotificationService
                 await _realtime.PublishToUserAsync(n.UserId, RealtimeEvents.NotificationReceived, new
                 {
                     n.Id, n.Type, n.Title, n.Message, n.Route, n.ReferenceType, n.ReferenceId, n.CreatedDateTime,
+                    // The app adds it to the list and the badge but shows no pop-up.
+                    Muted = muted.Contains(n.Id),
                     Texts = new Dictionary<string, object>
                     {
                         [Locales.English] = new { Title = en.Title, Message = en.Body },
@@ -131,7 +150,7 @@ public sealed class NotificationService : INotificationService
                 }, cancellationToken);
             }
 
-            await PushAsync(batch, cancellationToken);
+            await PushAsync(batch, muted, cancellationToken);
             await EmailAsync(batch, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -140,7 +159,7 @@ public sealed class NotificationService : INotificationService
         }
     }
 
-    private async Task PushAsync(IReadOnlyList<Notification> batch, CancellationToken cancellationToken)
+    private async Task PushAsync(IReadOnlyList<Notification> batch, IReadOnlySet<Guid> muted, CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
         if (!_push.IsConfigured)
@@ -154,7 +173,7 @@ public sealed class NotificationService : INotificationService
             .Where(d => userIds.Contains(d.UserId) && d.RevokedAt == null && d.PushToken != null && d.PushProvider == PushProviders.Fcm)
             .ToListAsync(cancellationToken);
 
-        foreach (var n in batch)
+        foreach (var n in batch.Where(n => !muted.Contains(n.Id)))
         {
             var tokens = devices.Where(d => d.UserId == n.UserId).Select(d => d.PushToken!).ToList();
             if (tokens.Count == 0) continue;
@@ -239,6 +258,7 @@ public static class RoleMap
                 AppRoles.Rider => UserRoles.Rider,
                 AppRoles.Admin => UserRoles.Admin,
                 AppRoles.SuperAdmin => UserRoles.SuperAdmin,
+                AppRoles.Support => UserRoles.Support,
                 _ => UserRoles.None
             };
         }

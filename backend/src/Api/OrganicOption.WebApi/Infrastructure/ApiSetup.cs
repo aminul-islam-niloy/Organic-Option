@@ -73,12 +73,15 @@ public static class ApiSetup
             .AddPolicy(AppPolicies.Farmer, p => p.RequireClaim("roles", AppRoles.Farmer))
             .AddPolicy(AppPolicies.Rider, p => p.RequireClaim("roles", AppRoles.Rider))
             .AddPolicy(AppPolicies.Admin, p => p.RequireClaim("roles", AppRoles.Admin, AppRoles.SuperAdmin))
+            .AddPolicy(AppPolicies.Support, p => p.RequireClaim("roles", AppRoles.Staff))
             .AddPolicy(AppPolicies.SuperAdmin, p => p.RequireClaim("roles", AppRoles.SuperAdmin));
         return services;
     }
 
     public const string PolicyAuth = "auth";
     public const string PolicyAuthCode = "auth-code";
+    /// <summary>Writing to customer service: per person, guests per address.</summary>
+    public const string PolicySupport = "support";
 
     /// <summary>Rate limits (reference RateLimitingConfiguration): global per user/IP, stricter auth policies.</summary>
     public static IServiceCollection AddApiRateLimiting(this IServiceCollection services, IConfiguration configuration)
@@ -97,6 +100,9 @@ public static class ApiSetup
             options.AddPolicy(PolicyAuthCode, context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(10) }));
+            options.AddPolicy(PolicySupport, context => RateLimitPartition.GetFixedWindowLimiter(
+                context.User.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
         });
         return services;
     }
@@ -127,7 +133,7 @@ public static class ApiSetup
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials()
-            .WithExposedHeaders("IS_TOKEN_EXPIRED")
+            .WithExposedHeaders("IS_TOKEN_EXPIRED", "Content-Disposition")
             .SetIsOriginAllowed(origin =>
                 origins.Any(o => string.Equals(o.TrimEnd('/'), origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
                 || (allowLocalhost && Uri.TryCreate(origin, UriKind.Absolute, out var uri) && (uri.IsLoopback || uri.Host == "localhost")))));

@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
+using OrganicOption.Application.ApplicationLogic.ProductLogic;
 using OrganicOption.Application.ApplicationLogic.AdminLogic;
 using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.ContentLogic;
+using OrganicOption.Application.ApplicationLogic.SupportLogic;
 using OrganicOption.Application.ApplicationLogic.EngagementLogic;
 using OrganicOption.Application.ApplicationLogic.OrderLogic;
 using OrganicOption.Application.ApplicationLogic.PaymentLogic;
@@ -43,6 +45,9 @@ public class AdminUserController : BaseController
     public async Task<ActionResult<bool>> SendPasswordReset(Guid userId, CancellationToken ct) => Ok(await Mediator.Send(new SendPasswordResetCommand { UserId = userId }, ct));
 
     [HttpPost, AuthorizeSuperAdmin]
+    public async Task<ActionResult<UserRoles>> SetSupportRole(SetSupportRoleCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost, AuthorizeSuperAdmin]
     public async Task<ActionResult<Guid>> CreateAdmin(CreateAdminCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 }
 
@@ -64,6 +69,9 @@ public class AdminShopController : BaseController
 
     [HttpPost]
     public async Task<ActionResult<bool>> SetStatus(SetShopStatusCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<AdminShopDetailModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetShopForAdminQuery { Id = id }, ct));
 }
 
 [AuthorizeAdmin]
@@ -80,12 +88,6 @@ public class AdminCatalogController : BaseController
 
     [HttpPost]
     public async Task<ActionResult<Guid>> UpsertTag(UpsertTagCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
-
-    [HttpPost]
-    public async Task<ActionResult<PagedResult<ProductCardModel>>> Products(GetProductsForAdminQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
-
-    [HttpPost]
-    public async Task<ActionResult<bool>> SetProductStatus(SetProductStatusCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
     [HttpPost]
     public async Task<ActionResult<PagedResult<AdminReviewModel>>> Reviews(GetReviewsForAdminQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
@@ -137,8 +139,8 @@ public class AdminPaymentController : BaseController
     [HttpPost]
     public async Task<ActionResult<PagedResult<PaymentListItemModel>>> GetAll(GetPaymentsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
 
-    [HttpPost("{paymentId:guid}")]
-    public async Task<ActionResult<bool>> MarkRefunded(Guid paymentId, CancellationToken ct) => Ok(await Mediator.Send(new MarkPaymentRefundedCommand { PaymentId = paymentId }, ct));
+    [HttpPost]
+    public async Task<ActionResult<bool>> MarkRefunded(MarkPaymentRefundedCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 }
 
 [AuthorizeAdmin]
@@ -173,11 +175,17 @@ public class AdminContentController : BaseController
     public async Task<ActionResult<PagedResult<BlogListItemModel>>> Blogs(GetBlogsForAdminQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
 
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<BlogDetailModel>> Blog(Guid id, CancellationToken ct) =>
-        Ok(await Mediator.Send(new GetBlogQuery { IdOrSlug = id.ToString(), IncludeUnpublished = true }, ct));
+    public async Task<ActionResult<AdminBlogModel>> Blog(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetBlogForAdminQuery { Id = id }, ct));
 
     [HttpPost]
     public async Task<ActionResult<Guid>> UpsertBlog(UpsertBlogCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<string>> UploadBlogCover(IFormFile file, CancellationToken ct)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new UploadBlogCoverCommand { Content = stream, FileName = file.FileName, ContentType = file.ContentType }, ct));
+    }
 
     [HttpPost("{id:guid}")]
     public async Task<ActionResult<bool>> DeleteBlog(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteBlogCommand { Id = id }, ct));
@@ -191,11 +199,121 @@ public class AdminContentController : BaseController
     [HttpPost("{id:guid}")]
     public async Task<ActionResult<bool>> DeleteMarketPrice(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteMarketPriceCommand { Id = id }, ct));
 
+    /// <summary>BR-75 information pages (terms, privacy …) of every app, both languages.</summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<AdminContentPageModel>>> Pages(CancellationToken ct) => Ok(await Mediator.Send(new GetContentPagesForAdminQuery(), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<Guid>> UpsertPage(UpsertContentPageCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost("{id:guid}")]
+    public async Task<ActionResult<bool>> DeletePage(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteContentPageCommand { Id = id }, ct));
+
+    /// <summary>BR-75 help-centre questions of every app, both languages.</summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<AdminFaqItemModel>>> FaqItems(CancellationToken ct) => Ok(await Mediator.Send(new GetFaqItemsForAdminQuery(), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<Guid>> UpsertFaq(UpsertFaqItemCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost("{id:guid}")]
+    public async Task<ActionResult<bool>> DeleteFaq(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteFaqItemCommand { Id = id }, ct));
+
+    /// <summary>BR-79 farmer aid: farm input and service prices (both languages, unpublished included).</summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<AdminAgriInputPriceModel>>> InputPrices(CancellationToken ct) => Ok(await Mediator.Send(new GetAgriInputPricesForAdminQuery(), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<Guid>> UpsertInputPrice(UpsertAgriInputPriceCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost("{id:guid}")]
+    public async Task<ActionResult<bool>> DeleteInputPrice(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteAgriInputPriceCommand { Id = id }, ct));
+}
+
+/// <summary>BR-83 customer service: help requests and feedback. The only part of the admin API the role <c>support</c> may use.</summary>
+[AuthorizeSupport]
+public class AdminSupportController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<AdminSupportTicketListItemModel>>> GetAll(GetSupportTicketsForAdminQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpGet]
+    public async Task<ActionResult<SupportCountsModel>> Counts(CancellationToken ct) => Ok(await Mediator.Send(new GetSupportCountsQuery(), ct));
+
+    /// <summary>Conversation with the team's notes, the person and their orders. Marks it as read.</summary>
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<AdminSupportTicketModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetSupportTicketForAdminQuery { Id = id }, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<Guid>> Answer(AnswerSupportTicketCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost("{id:guid}")]
+    public async Task<ActionResult<string>> UploadPhoto(Guid id, IFormFile file, CancellationToken ct)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new AddSupportPhotoCommand { TicketId = id, AsSupport = true, Content = stream, FileName = file.FileName, ContentType = file.ContentType }, ct));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> Update(UpdateSupportTicketCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<SupportAgentModel>>> Agents(CancellationToken ct) => Ok(await Mediator.Send(new GetSupportAgentsQuery(), ct));
+
+    /// <summary>Help-centre answers for a reply, in the language of the person.</summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<SupportAnswerModel>>> Answers([FromQuery] AppType app, [FromQuery] bool bangla, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetSupportAnswersQuery { App = app, Bangla = bangla }, ct));
+
     [HttpPost]
     public async Task<ActionResult<PagedResult<FeedbackModel>>> Feedbacks(GetFeedbacksQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
 
     [HttpPost]
     public async Task<ActionResult<bool>> RespondFeedback(RespondFeedbackCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+/// <summary>BR-77 product moderation: every listing of every shop, review queue, block / unblock, corrections.</summary>
+[AuthorizeAdmin]
+public class AdminProductController : BaseController
+{
+    /// <summary>CSV with the columns the import understands.</summary>
+    [HttpGet, Produces("text/csv"), ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<FileContentResult> ImportSample(CancellationToken ct)
+    {
+        var file = await Mediator.Send(new GetProductImportSampleQuery(), ct);
+        return File(file.Content, file.ContentType, file.FileName);
+    }
+
+    /// <summary>Products of the old site into one shop (BR-85): without <c>save</c> only a check of every line.</summary>
+    [HttpPost("{shopId:guid}"), RequestSizeLimit(3 * 1024 * 1024)]
+    public async Task<ActionResult<ProductImportResult>> Import(Guid shopId, IFormFile file, [FromQuery] bool save, [FromQuery] bool updateExisting, [FromQuery] bool putOnSale,
+        [FromQuery] bool ignoreErrors, [FromQuery] int expiresInDays = 7, CancellationToken ct = default)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new ImportProductsCommand
+        {
+            ShopId = shopId, Content = stream, Save = save, UpdateExisting = updateExisting, PutOnSale = putOnSale, IgnoreErrors = ignoreErrors, ExpiresInDays = expiresInDays
+        }, ct));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<AdminProductModel>>> GetAll(GetAdminProductsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpGet]
+    public async Task<ActionResult<AdminProductCountsModel>> Counts([FromQuery] Guid? shopId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetAdminProductCountsQuery { ShopId = shopId }, ct));
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<AdminProductModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetAdminProductQuery { Id = id }, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> Update(UpdateProductByAdminCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> SetStatus(SetProductBlockedCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<int>> MarkReviewed(MarkProductsReviewedCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 }
 
 [AuthorizeSuperAdmin]
@@ -229,7 +347,10 @@ public class AdminComplaintController : BaseController
     public async Task<ActionResult<bool>> Decide(DecideComplaintCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
     /// <summary>The returned goods reached the shop (when the farmer cannot confirm it): the refund is paid.</summary>
-    [HttpPost("{id:guid}")]
-    public async Task<ActionResult<bool>> ConfirmReturn(Guid id, CancellationToken ct) =>
-        Ok(await Mediator.Send(new ConfirmReturnReceivedCommand { ComplaintId = id, AsAdmin = true }, ct));
+    [HttpPost]
+    public async Task<ActionResult<bool>> ConfirmReturn(ConfirmReturnReceivedCommand command, CancellationToken ct)
+    {
+        command.AsAdmin = true;
+        return Ok(await Mediator.Send(command, ct));
+    }
 }

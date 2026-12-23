@@ -1,3 +1,4 @@
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using OrganicOption.Application.ApplicationLogic.IdentityLogic.Command;
@@ -40,6 +41,9 @@ public class PaymentListItemModel
     public string? ProviderPaymentId { get; set; }
     public DateTimeOffset CreatedDateTime { get; set; }
     public DateTimeOffset? PaidAt { get; set; }
+    public DateTimeOffset? RefundedAt { get; set; }
+    public string? RefundReference { get; set; }
+    public string? RefundNote { get; set; }
 }
 
 /// <summary>
@@ -249,9 +253,13 @@ public class ExpireUnpaidOrdersCommand : IRequest<int>
         private readonly ICoreService _service;
         private readonly IPlatformSettings _settings;
         private readonly IOrderWorkflow _workflow;
+        private readonly ITransactionRunner _transactions;
+        private readonly ILogger<Handler> _logger;
 
-        public Handler(ICoreService service, IPlatformSettings settings, IOrderWorkflow workflow)
+        public Handler(ICoreService service, IPlatformSettings settings, IOrderWorkflow workflow, ITransactionRunner transactions, ILogger<Handler> logger)
         {
+            _transactions = transactions;
+            _logger = logger;
             _service = service;
             _settings = settings;
             _workflow = workflow;
@@ -261,17 +269,34 @@ public class ExpireUnpaidOrdersCommand : IRequest<int>
         {
             var timeout = (await _settings.GetAsync(cancellationToken)).PaymentPendingTimeoutMinutes;
             var before = DateTimeOffset.UtcNow.AddMinutes(-timeout);
-            var orders = await _service.Context.Orders
+            var late = await _service.Context.Orders.AsNoTracking()
                 .Where(o => o.Status == OrderStatus.PendingPayment && o.PlacedAt < before)
-                .OrderBy(o => o.PlacedAt).Take(100).ToListAsync(cancellationToken);
-            foreach (var order in orders)
+                .OrderBy(o => o.PlacedAt).Select(o => o.Id).Take(100).ToListAsync(cancellationToken);
+            // One transaction per order: a payment arriving at this moment only keeps its own order.
+            var cancelled = 0;
+            foreach (var orderId in late)
             {
-                await _workflow.CancelAsync(order, "Payment not completed in time", "system", cancellationToken);
-                await _service.Context.Payments.Where(p => p.OrderId == order.Id && p.Status == PaymentRecordStatus.Pending)
-                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, PaymentRecordStatus.Cancelled), cancellationToken);
+                try
+                {
+                    if (await _transactions.RunAsync(ct => CancelAsync(orderId, ct), cancellationToken)) cancelled++;
+                }
+                catch (Exception ex) when (ex is DbUpdateConcurrencyException or ConflictException)
+                {
+                    _logger.LogInformation("Unpaid order {OrderId} changed while it was being cancelled; the next run looks again", orderId);
+                }
             }
-            if (orders.Count > 0) await _service.Context.SaveChangesAsync(cancellationToken);
-            return orders.Count;
+            return cancelled;
+        }
+
+        private async Task<bool> CancelAsync(Guid orderId, CancellationToken cancellationToken)
+        {
+            var order = await _service.Context.Orders.FirstAsync(o => o.Id == orderId, cancellationToken);
+            if (order.Status != OrderStatus.PendingPayment) return false;
+            await _workflow.CancelAsync(order, "Payment not completed in time", "system", cancellationToken);
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            await _service.Context.Payments.Where(p => p.OrderId == orderId && p.Status == PaymentRecordStatus.Pending)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, PaymentRecordStatus.Cancelled), cancellationToken);
+            return true;
         }
     }
 }
@@ -306,33 +331,71 @@ public class GetPaymentsQuery : PagedRequest, IRequest<PagedResult<PaymentListIt
                 {
                     Id = p.Id, OrderId = p.OrderId, OrderNo = p.Order!.OrderNo, Method = p.Method, Provider = p.Provider, Amount = p.Amount,
                     Status = p.Status, OrderPaymentStatus = p.Order.PaymentStatus, ProviderPaymentId = p.ProviderPaymentId,
-                    CreatedDateTime = p.CreatedDateTime, PaidAt = p.PaidAt
+                    CreatedDateTime = p.CreatedDateTime, PaidAt = p.PaidAt,
+                    RefundedAt = p.RefundedAt, RefundReference = p.RefundReference, RefundNote = p.RefundNote
                 })
                 .ToPagedResultAsync(request, cancellationToken);
         }
     }
 }
 
-/// <summary>Admin records that a refund was made outside the platform (refund flow integration = BE-094).</summary>
+/// <summary>
+/// Admin records that a refund was made outside the platform (refund flow integration = BE-094): keeps the reference
+/// and tells the customer. No money moves here.
+/// </summary>
 public class MarkPaymentRefundedCommand : IRequest<bool>
 {
     public Guid PaymentId { get; set; }
+    /// <summary>Transaction id of the refund (Stripe, bKash, bank …); the customer sees it.</summary>
+    public string Reference { get; set; } = string.Empty;
+    /// <summary>For the admins only.</summary>
+    public string? Note { get; set; }
 
     public class Handler : IRequestHandler<MarkPaymentRefundedCommand, bool>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly INotificationService _notifications;
+
+        public Handler(ICoreService service, INotificationService notifications)
+        {
+            _service = service;
+            _notifications = notifications;
+        }
 
         public async Task<bool> Handle(MarkPaymentRefundedCommand request, CancellationToken cancellationToken)
         {
             var payment = await _service.Context.Payments.Include(p => p.Order).FirstOrDefaultAsync(p => p.Id == request.PaymentId, cancellationToken)
                           ?? throw new NotFoundException(ErrorMessages.PaymentNotFound);
             if (payment.Order!.PaymentStatus != PaymentStatus.RefundPending || payment.Status != PaymentRecordStatus.Succeeded)
-                throw new BadRequestException("This payment is not waiting for a refund.");
+                throw new BadRequestException(ErrorMessages.PaymentNotAwaitingRefund);
             payment.Status = PaymentRecordStatus.Refunded;
+            payment.RefundedAt = DateTimeOffset.UtcNow;
+            payment.RefundReference = request.Reference.Trim();
+            payment.RefundNote = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
             payment.Order.PaymentStatus = PaymentStatus.Refunded;
-            await _service.Context.SaveChangesAsync(cancellationToken);
+            await _notifications.QueueAsync(new NotificationRequest(payment.Order.CustomerId, NotificationType.PaymentRefunded,
+                new object?[] { payment.Order.OrderNo, payment.Amount, payment.RefundReference }, $"/orders/{payment.OrderId}", nameof(Order), payment.OrderId), cancellationToken);
+            try
+            {
+                await _service.Context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw new ConflictException("The order changed meanwhile. Please refresh.");
+            }
+            await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
         }
+    }
+}
+
+public class MarkPaymentRefundedCommandValidator : AbstractValidator<MarkPaymentRefundedCommand>
+{
+    public MarkPaymentRefundedCommandValidator()
+    {
+        RuleFor(x => x.PaymentId).NotEmpty();
+        RuleFor(x => x.Reference).NotEmpty().WithMessage(ErrorMessages.RefundReferenceRequired)
+            .MaximumLength(100).WithMessage(ErrorMessages.RefundReferenceTooLong);
+        RuleFor(x => x.Note).MaximumLength(500).WithMessage(ErrorMessages.RefundNoteTooLong);
     }
 }

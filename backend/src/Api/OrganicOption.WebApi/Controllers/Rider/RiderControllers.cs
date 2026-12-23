@@ -63,6 +63,11 @@ public class RiderDeliveryController : BaseController
     [HttpGet]
     public async Task<ActionResult<ActiveDeliveryModel?>> Active(CancellationToken ct) => Ok(await Mediator.Send(new GetMyActiveDeliveryQuery(), ct));
 
+    /// <summary>BR-78 navigation: shortest road route from the rider (current GPS fix) to the shops still to visit, then the customer.</summary>
+    [HttpGet]
+    public async Task<ActionResult<RiderRouteModel?>> Route([FromQuery] double? latitude, [FromQuery] double? longitude, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetMyDeliveryRouteQuery { Latitude = latitude, Longitude = longitude }, ct));
+
     [HttpPost]
     public async Task<ActionResult<bool>> Confirm(ConfirmDeliveryCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 

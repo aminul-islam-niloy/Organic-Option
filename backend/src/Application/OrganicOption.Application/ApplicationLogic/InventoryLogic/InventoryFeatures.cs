@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.Common;
 using OrganicOption.Common.Contracts;
+using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Mediator;
 using OrganicOption.Shared.Models;
@@ -53,6 +54,22 @@ public class FarmerDashboardModel
     public decimal AverageRating { get; set; }
     public ShopStatus ShopStatus { get; set; }
     public bool ShopIsOpen { get; set; }
+    /// <summary>BR-80: the shop's reminder time (its own, else the platform default).</summary>
+    public int ExpiryReminderHours { get; set; }
+    /// <summary>Products in stock whose selling time ends within <see cref="ExpiryReminderHours"/>, earliest first (max 10).</summary>
+    public IReadOnlyList<ExpiringProductModel> ExpiringSoon { get; set; } = Array.Empty<ExpiringProductModel>();
+}
+
+public class ExpiringProductModel
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? PrimaryImageUrl { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public decimal StockQuantity { get; set; }
+    public ProductUnit Unit { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal DiscountPercent { get; set; }
 }
 
 public class GetStockMovementsQuery : PagedRequest, IRequest<PagedResult<StockMovementModel>>
@@ -70,7 +87,8 @@ public class GetStockMovementsQuery : PagedRequest, IRequest<PagedResult<StockMo
         public async Task<PagedResult<StockMovementModel>> Handle(GetStockMovementsQuery request, CancellationToken cancellationToken)
         {
             var shop = await _service.GetMyShopAsync(cancellationToken);
-            var query = _service.Context.StockMovements.AsNoTracking().Where(m => m.ShopId == shop.Id);
+            // Without the soft-delete filter: moves of a deleted product stay in the history (and in the count).
+            var query = _service.Context.StockMovements.IgnoreQueryFilters().AsNoTracking().Where(m => m.ShopId == shop.Id);
             if (request.ProductId is { } p) query = query.Where(m => m.ProductId == p);
             if (request.Type is { } t) query = query.Where(m => m.Type == t);
             if (request.From is { } from) query = query.Where(m => m.OccurredAt >= from);
@@ -113,7 +131,7 @@ public class GetSoldUnsoldQuery : PagedRequest, IRequest<PagedResult<SoldUnsoldM
     }
 }
 
-/// <summary>Delivered sales grouped by day / week / month (legacy daily/weekly/monthly orders).</summary>
+/// <summary>Delivered sales grouped by Bangladesh day or month (the same days as the dashboard's "today").</summary>
 public class GetSalesReportQuery : IRequest<IReadOnlyList<SalesReportRow>>
 {
     public DateTimeOffset From { get; set; } = DateTimeOffset.UtcNow.AddDays(-30);
@@ -137,9 +155,11 @@ public class GetSalesReportQuery : IRequest<IReadOnlyList<SalesReportRow>>
 
             var monthly = request.GroupBy == "month";
             return rows
-                .GroupBy(r => monthly
-                    ? new DateOnly(r.DeliveredAt!.Value.Year, r.DeliveredAt.Value.Month, 1)
-                    : DateOnly.FromDateTime(r.DeliveredAt!.Value.UtcDateTime))
+                .GroupBy(r =>
+                {
+                    var day = DateOnly.FromDateTime(r.DeliveredAt!.Value.ToOffset(BangladeshTime.Offset).DateTime);
+                    return monthly ? new DateOnly(day.Year, day.Month, 1) : day;
+                })
                 .OrderBy(g => g.Key)
                 .Select(g => new SalesReportRow { Period = g.Key, Orders = g.Count(), Revenue = g.Sum(x => x.FarmerEarning), QuantitySold = g.Sum(x => x.Quantity) })
                 .ToList();
@@ -152,14 +172,24 @@ public class GetFarmerDashboardQuery : IRequest<FarmerDashboardModel>
     public class Handler : IRequestHandler<GetFarmerDashboardQuery, FarmerDashboardModel>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IPlatformSettings _settings;
+
+        public Handler(ICoreService service, IPlatformSettings settings)
+        {
+            _service = service;
+            _settings = settings;
+        }
 
         public async Task<FarmerDashboardModel> Handle(GetFarmerDashboardQuery request, CancellationToken cancellationToken)
         {
             var shop = await _service.GetMyShopAsync(cancellationToken);
             var now = DateTimeOffset.UtcNow;
-            var dayStart = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-            var monthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+            // "Today" and "this month" are Bangladesh days (midnight in Dhaka, not UTC). Npgsql only takes UTC values.
+            var local = now.ToOffset(BangladeshTime.Offset);
+            var dayStart = new DateTimeOffset(local.Date, BangladeshTime.Offset).ToUniversalTime();
+            var monthStart = new DateTimeOffset(local.Year, local.Month, 1, 0, 0, 0, BangladeshTime.Offset).ToUniversalTime();
+            var reminderHours = shop.ExpiryReminderHours ?? (await _settings.GetAsync(cancellationToken)).ExpiryReminderHours;
+            var reminderUntil = now.AddHours(reminderHours);
             var shopOrders = _service.Context.ShopOrders.AsNoTracking().Where(s => s.ShopId == shop.Id);
             var products = _service.Context.Products.AsNoTracking().Where(p => p.ShopId == shop.Id && p.Status == ProductStatus.Active);
 
@@ -187,7 +217,18 @@ public class GetFarmerDashboardQuery : IRequest<FarmerDashboardModel>
                 LowStockProducts = await products.CountAsync(p => p.StockQuantity <= p.MinOrderQuantity * 2, cancellationToken),
                 AverageRating = shop.AverageRating,
                 ShopStatus = shop.Status,
-                ShopIsOpen = shop.IsOpen
+                ShopIsOpen = shop.IsOpen,
+                ExpiryReminderHours = reminderHours,
+                ExpiringSoon = await products
+                    .Where(p => p.StockQuantity > 0 && p.ExpiresAt > now && p.ExpiresAt <= reminderUntil)
+                    .OrderBy(p => p.ExpiresAt).ThenBy(p => p.Id)
+                    .Take(10)
+                    .Select(p => new ExpiringProductModel
+                    {
+                        Id = p.Id, Name = p.Name, PrimaryImageUrl = p.PrimaryImageUrl, ExpiresAt = p.ExpiresAt, StockQuantity = p.StockQuantity,
+                        Unit = p.Unit, UnitPrice = p.UnitPrice, DiscountPercent = p.DiscountPercent
+                    })
+                    .ToListAsync(cancellationToken)
             };
         }
     }

@@ -21,15 +21,24 @@ public class CancelMyOrderCommand : IRequest<bool>
         private readonly ICoreService _service;
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, ITransactionRunner transactions)
         {
+            _transactions = transactions;
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
         }
 
         public async Task<bool> Handle(CancelMyOrderCommand request, CancellationToken cancellationToken)
+        {
+            await _transactions.RunAsync(ct => CancelAsync(request, ct), cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            return true;
+        }
+
+        private async Task<bool> CancelAsync(CancelMyOrderCommand request, CancellationToken cancellationToken)
         {
             var order = await _service.Context.Orders.FirstOrDefaultAsync(o => o.Id == request.OrderId && o.CustomerId == _service.CurrentUserId, cancellationToken)
                         ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
@@ -43,7 +52,6 @@ public class CancelMyOrderCommand : IRequest<bool>
             await _workflow.CancelAsync(order, request.Reason.Trim(), _service.CurrentUser.UserId, cancellationToken);
             await OrderNotifications.QueueCancelledAsync(_service.Context, _notifications, order, cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
-            await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
         }
     }
@@ -69,15 +77,24 @@ public class AdminCancelOrderCommand : IRequest<bool>
         private readonly ICoreService _service;
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, ITransactionRunner transactions)
         {
+            _transactions = transactions;
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
         }
 
         public async Task<bool> Handle(AdminCancelOrderCommand request, CancellationToken cancellationToken)
+        {
+            await _transactions.RunAsync(ct => CancelAsync(request, ct), cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            return true;
+        }
+
+        private async Task<bool> CancelAsync(AdminCancelOrderCommand request, CancellationToken cancellationToken)
         {
             var order = await _service.Context.Orders.FirstOrDefaultAsync(o => o.Id == request.OrderId, cancellationToken)
                         ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
@@ -87,7 +104,6 @@ public class AdminCancelOrderCommand : IRequest<bool>
             await _workflow.CancelAsync(order, request.Reason.Trim(), _service.CurrentUser.UserId, cancellationToken);
             await OrderNotifications.QueueCancelledAsync(_service.Context, _notifications, order, cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
-            await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
         }
     }
@@ -102,7 +118,7 @@ public class AdminCancelOrderCommandValidator : AbstractValidator<AdminCancelOrd
     }
 }
 
-/// <summary>Admin re-dispatches a failed delivery (A12).</summary>
+/// <summary>Admin re-dispatches a failed delivery (A12) or restarts a rider search that stopped (BR-36).</summary>
 public class AdminRedispatchOrderCommand : IRequest<bool>
 {
     public Guid OrderId { get; set; }
@@ -124,14 +140,27 @@ public class AdminRedispatchOrderCommand : IRequest<bool>
         {
             var order = await _service.Context.Orders.FirstOrDefaultAsync(o => o.Id == request.OrderId, cancellationToken)
                         ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
+            if (order.Status == OrderStatus.Placed && order.DispatchStoppedAt is not null)
+            {
+                order.RestartDispatch();
+                // A new "placed" entry starts a new round (BR-35): riders who declined before may be asked again.
+                _service.Context.OrderStatusHistories.Add(new OrderStatusHistory
+                {
+                    Id = Guid.NewGuid(), OrderId = order.Id, FromStatus = OrderStatus.Placed, ToStatus = OrderStatus.Placed,
+                    ChangedBy = _service.CurrentUser.UserId, Note = "Rider search restarted by admin", ChangedAt = DateTimeOffset.UtcNow
+                });
+                await _service.Context.SaveChangesAsync(cancellationToken);
+                await _dispatch.TryDispatchAsync(order.Id, cancellationToken);
+                return true;
+            }
             if (order.Status != OrderStatus.DeliveryFailed)
-                throw new BadRequestException("Only failed deliveries can be re-dispatched.");
+                throw new BadRequestException(ErrorMessages.CannotRedispatch);
 
             await _service.Context.Deliveries.Where(d => d.OrderId == order.Id).ExecuteDeleteAsync(cancellationToken);
             await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id && s.Status != ShopOrderStatus.Cancelled)
                 // Shops already accepted (BR-37): back to preparing, not to "waiting for the shop".
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ShopOrderStatus.Preparing).SetProperty(x => x.ReleasedAt, (DateTimeOffset?)null), cancellationToken);
-            order.DispatchAttempts = 0;
+            order.RestartDispatch();
             _workflow.ChangeStatus(order, OrderStatus.Placed, _service.CurrentUser.UserId, "Re-dispatched by admin");
             await _service.Context.SaveChangesAsync(cancellationToken);
             await _dispatch.TryDispatchAsync(order.Id, cancellationToken);

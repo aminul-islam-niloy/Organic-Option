@@ -44,7 +44,7 @@ public class LoginCommand : IRequest<IdentityResponseModel>
             var roles = TokenRoles(jwt);
             var requiredRole = RoleMap.ToRealmRole(request.AppType);
             var allowed = request.AppType == AppType.Admin
-                ? roles.Contains(AppRoles.Admin) || roles.Contains(AppRoles.SuperAdmin)
+                ? roles.Intersect(AppRoles.Staff).Any()
                 : roles.Contains(requiredRole);
             if (!allowed)
                 throw new ForbiddenException(string.Format(ErrorMessages.AppRoleMissing, EnumCatalogue.Label(request.AppType, "en")));
@@ -262,7 +262,8 @@ public class RegisterCommandValidator : AbstractValidator<RegisterCommand>
     {
         RuleFor(x => x.FirstName).NotEmpty().MaximumLength(100);
         RuleFor(x => x.LastName).NotEmpty().MaximumLength(100);
-        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(256);
+        // EmailAddress() accepts spaces and a host without a dot; Keycloak refuses them.
+        RuleFor(x => x.Email).NotEmpty().MaximumLength(256).Matches(@"^\s*[^\s@]+@[^\s@]+\.[^\s@.]+\s*$").WithMessage("Enter a valid email address.");
         RuleFor(x => x.PhoneNumber).Matches(@"^\+?[0-9]{10,15}$").When(x => !string.IsNullOrWhiteSpace(x.PhoneNumber))
             .WithMessage("Enter a valid phone number.");
         RuleFor(x => x.Password).NotEmpty().MinimumLength(8).MaximumLength(128)
@@ -382,9 +383,19 @@ public class ResetPasswordCommand : IRequest<bool>
         {
             var token = await _accountEmails.ConsumeAsync(request.Token, UserActionPurpose.ResetPassword, cancellationToken)
                         ?? throw new BadRequestException("This reset link is invalid or has expired. Please request a new one.");
-            await _identity.SetPasswordAsync(token.UserId, request.NewPassword, temporary: false, cancellationToken);
             var user = await _service.Context.UserProfiles.FirstAsync(u => u.Id == token.UserId, cancellationToken);
-            user.EmailVerifiedAt ??= DateTimeOffset.UtcNow; // the link proves the address
+            try
+            {
+                await _identity.SetPasswordAsync(token.UserId, request.NewPassword, temporary: false, cancellationToken);
+                // The link proves the address: Keycloak must know it too, or the next sign-in is refused.
+                if (user.EmailVerifiedAt is null) await _identity.SetEmailVerifiedAsync(user.Id, cancellationToken);
+            }
+            catch
+            {
+                await _accountEmails.ReleaseAsync(token.Id, CancellationToken.None); // not changed: the link stays usable
+                throw;
+            }
+            user.EmailVerifiedAt ??= DateTimeOffset.UtcNow;
             await _service.Context.SaveChangesAsync(cancellationToken);
             return true;
         }

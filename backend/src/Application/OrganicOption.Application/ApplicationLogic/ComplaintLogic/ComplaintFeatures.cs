@@ -100,6 +100,12 @@ internal static class ComplaintReader
     {
         if (request.Status is { } status) scope = scope.Where(c => c.Status == status);
         if (request.Kind is { } kind) scope = scope.Where(c => c.Kind == kind);
+        if (!string.IsNullOrWhiteSpace(request.SearchValue))
+        {
+            var term = $"%{request.SearchValue.Trim()}%";
+            scope = scope.Where(c => EF.Functions.ILike(c.Order!.OrderNo, term) || EF.Functions.ILike(c.Order.RecipientName, term)
+                || EF.Functions.ILike(c.Order.RecipientPhone, term) || EF.Functions.ILike(c.ShopOrder!.Shop!.Name, term));
+        }
         return await scope.AsNoTracking().OrderByDescending(c => c.CreatedDateTime).ThenBy(c => c.Id)
             .ToListItems().ToPagedResultAsync(request, cancellationToken);
     }
@@ -182,7 +188,7 @@ public class CreateComplaintCommand : IRequest<Guid>
                 .Where(i => ids.Contains(i.Id) && i.ShopOrderId == shopOrder.Id)
                 .Select(i => new
                 {
-                    i.Id, i.Quantity, i.LineTotal,
+                    i.Id, i.Quantity, Paid = i.LineTotal - i.CouponDiscount,
                     Returnable = _service.Context.Products.IgnoreQueryFilters().Where(p => p.Id == i.ProductId)
                         .Select(p => p.Category!.IsReturnable).FirstOrDefault()
                 })
@@ -198,7 +204,7 @@ public class CreateComplaintCommand : IRequest<Guid>
             var claim = Money.Round(request.Items.Sum(input =>
             {
                 var item = items.First(i => i.Id == input.OrderItemId);
-                return item.LineTotal * input.Quantity / item.Quantity;
+                return item.Paid * input.Quantity / item.Quantity;
             }));
             var complaint = new OrderComplaint
             {
@@ -410,6 +416,9 @@ public class ConfirmReturnReceivedCommand : IRequest<bool>
 {
     public Guid ComplaintId { get; set; }
 
+    /// <summary>Goods that are good enough to sell again: they go back into the stock (BR-82). Empty = none.</summary>
+    public List<RestockLine> Restock { get; set; } = new();
+
     /// <summary>Set by the admin endpoint (any shop); the farmer endpoint leaves it false (own shop only).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool AsAdmin { get; set; }
@@ -419,9 +428,14 @@ public class ConfirmReturnReceivedCommand : IRequest<bool>
         private readonly ICoreService _service;
         private readonly IComplaintSettlement _settlement;
         private readonly INotificationService _notifications;
+        private readonly ITransactionRunner _transactions;
+        private readonly IStockService _stock;
 
-        public Handler(ICoreService service, IComplaintSettlement settlement, INotificationService notifications)
+        public Handler(ICoreService service, IComplaintSettlement settlement, INotificationService notifications,
+            ITransactionRunner transactions, IStockService stock)
         {
+            _transactions = transactions;
+            _stock = stock;
             _service = service;
             _settlement = settlement;
             _notifications = notifications;
@@ -429,7 +443,18 @@ public class ConfirmReturnReceivedCommand : IRequest<bool>
 
         public async Task<bool> Handle(ConfirmReturnReceivedCommand request, CancellationToken cancellationToken)
         {
-            var scope = _service.Context.OrderComplaints.Include(c => c.Order).Where(c => c.Id == request.ComplaintId);
+            await _transactions.RunAsync(ct => ConfirmAsync(request, ct), cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            return true;
+        }
+
+        private async Task<bool> ConfirmAsync(ConfirmReturnReceivedCommand request, CancellationToken cancellationToken)
+        {
+            // Lock first, read after: a second click finds the complaint already resolved.
+            await _stock.LockProductsAsync(await _service.Context.OrderComplaintItems.Where(i => i.ComplaintId == request.ComplaintId)
+                .Select(i => i.OrderItem!.ProductId).ToListAsync(cancellationToken), cancellationToken);
+            var scope = _service.Context.OrderComplaints.Include(c => c.Order).Include(c => c.Items).ThenInclude(i => i.OrderItem)
+                .Where(c => c.Id == request.ComplaintId);
             if (!request.AsAdmin)
             {
                 var shop = await _service.GetMyShopAsync(cancellationToken);
@@ -439,6 +464,7 @@ public class ConfirmReturnReceivedCommand : IRequest<bool>
             if (complaint.Status != ComplaintStatus.AwaitingReturn)
                 throw new BadRequestException("This complaint is not waiting for returned goods.");
 
+            await RestockAsync(complaint, request.Restock, cancellationToken);
             await _settlement.SettleRefundAsync(complaint, _service.CurrentUser.UserId, cancellationToken);
             try
             {
@@ -448,9 +474,41 @@ public class ConfirmReturnReceivedCommand : IRequest<bool>
             {
                 throw new ConflictException("A wallet changed meanwhile. Please try again.");
             }
-            await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
         }
+
+        private async Task RestockAsync(OrderComplaint complaint, IReadOnlyCollection<RestockLine> lines, CancellationToken cancellationToken)
+        {
+            var wanted = lines.GroupBy(l => l.OrderItemId).ToDictionary(g => g.Key, g => Math.Round(g.Sum(l => l.Quantity), 3));
+            var returned = complaint.Items.Where(i => wanted.GetValueOrDefault(i.OrderItemId) > 0).ToList();
+            if (wanted.Any(w => w.Value > complaint.Items.Where(i => i.OrderItemId == w.Key).Sum(i => i.Quantity)))
+                throw new BadRequestException(ErrorMessages.RestockTooMuch);
+            if (returned.Count == 0) return;
+
+            var productIds = returned.Select(i => i.OrderItem!.ProductId).ToList();
+            var products = await _service.Context.Products.IgnoreQueryFilters().Where(p => productIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, cancellationToken);
+            foreach (var item in returned)
+                if (products.TryGetValue(item.OrderItem!.ProductId, out var product))
+                    _stock.Move(product, StockMovementType.Returned, wanted[item.OrderItemId], item.OrderItem.UnitPrice, item.OrderItem.ShopOrderId,
+                        $"Returned, order {complaint.Order!.OrderNo}", _service.CurrentUser.UserId);
+        }
+    }
+}
+
+public class RestockLine
+{
+    public Guid OrderItemId { get; set; }
+    public decimal Quantity { get; set; }
+}
+
+public class ConfirmReturnReceivedCommandValidator : AbstractValidator<ConfirmReturnReceivedCommand>
+{
+    public ConfirmReturnReceivedCommandValidator()
+    {
+        RuleFor(x => x.ComplaintId).NotEmpty();
+        RuleFor(x => x.Restock).NotNull().Must(r => r.Count <= 100);
+        RuleForEach(x => x.Restock).ChildRules(l => l.RuleFor(x => x.Quantity).GreaterThanOrEqualTo(0));
     }
 }
 

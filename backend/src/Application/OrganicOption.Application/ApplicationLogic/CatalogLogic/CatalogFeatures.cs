@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.SaleLogic;
 using OrganicOption.Application.Common;
+using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Domain.Common;
 using OrganicOption.Domain.Entities;
@@ -29,6 +31,8 @@ public class ProductCardModel
     public Guid CategoryId { get; set; }
     public string CategoryName { get; set; } = string.Empty;
     public double? DistanceKm { get; set; }
+    /// <summary>BR-88: the sale that runs now. Then <see cref="EffectiveUnitPrice"/> is the sale price and <see cref="DiscountPercent"/> the whole saving.</summary>
+    public SaleModel? Sale { get; set; }
 }
 
 public class ProductDetailModel : ProductCardModel
@@ -40,6 +44,13 @@ public class ProductDetailModel : ProductCardModel
     public string? TagName { get; set; }
     public decimal ShopRating { get; set; }
     public bool ShopIsOpen { get; set; }
+    /// <summary>Price without the sale (after the product's own discount): for the part above what the sale has left.</summary>
+    public decimal NormalUnitPrice { get; set; }
+    /// <summary>BR-76: the shop's notice for customers.</summary>
+    public string? ShopNotice { get; set; }
+    /// <summary>Kept in other customers' carts right now and not part of <see cref="ProductCardModel.StockQuantity"/> (BR-82).</summary>
+    public decimal HeldByOthers { get; set; }
+    public ProductColor? Color { get; set; }
     public IReadOnlyList<string> Images { get; set; } = Array.Empty<string>();
 }
 
@@ -83,6 +94,22 @@ public static class CatalogQueries
             CategoryId = p.CategoryId,
             CategoryName = bangla && p.Category!.NameBn != null ? p.Category.NameBn : p.Category!.Name
         });
+
+    /// <summary>BR-88: puts running sales on the cards (two small queries for the whole page, one when no sale runs).</summary>
+    /// <param name="customerId">Only for answers that are not cached for everybody: also what this customer can still get.</param>
+    public static async Task<IReadOnlyList<ProductCardModel>> WithSalesAsync(this IReadOnlyList<ProductCardModel> cards, ICoreService service, DateTimeOffset now,
+        CancellationToken cancellationToken, Guid? customerId = null)
+    {
+        var sales = await SaleQueries.RunningAsync(service.Context, cards.Select(c => c.Id).ToList(), customerId, now, service.CurrentLocale == "bn", cancellationToken);
+        foreach (var card in cards)
+        {
+            if (!sales.TryGetValue(card.Id, out var sale) || sale.Price >= card.EffectiveUnitPrice) continue;
+            card.Sale = sale;
+            card.EffectiveUnitPrice = sale.Price;
+            card.DiscountPercent = SaleRules.PercentOff(card.UnitPrice, sale.Price);
+        }
+        return cards;
+    }
 }
 
 // ------------------------------------------------------------------ queries
@@ -102,6 +129,15 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
     /// </summary>
     public List<decimal>? Quantities { get; set; }
     public ProductCampaigns? Campaign { get; set; }
+    /// <summary>Only products added in the last N hours (home row "Fresh today": 24).</summary>
+    public int? AddedWithinHours { get; set; }
+    /// <summary>Only products that expire within N hours (home row "Expiring soon": 48).</summary>
+    public int? ExpiresWithinHours { get; set; }
+    public bool OnlyDiscounted { get; set; }
+    /// <summary>BR-88: only products with a running sale.</summary>
+    public bool OnSale { get; set; }
+    /// <summary>Only products of this running campaign.</summary>
+    public Guid? SaleCampaignId { get; set; }
     /// <summary>With latitude/longitude: only products from shops within this radius (km), sortable by distance.</summary>
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
@@ -115,6 +151,7 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
     public string? Direction { get; set; }
 
     public const int SearchCountCap = 1000;
+    private const int MaxWindowHours = 24 * 366;
 
     public class Handler : IRequestHandler<SearchProductsQuery, PagedResult<ProductCardModel>>
     {
@@ -131,7 +168,8 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
                 var term = $"%{request.SearchValue.Trim()}%";
                 // Shop-name matches first (trigram index on Shops.Name), so the product filter becomes
                 // "Name ILIKE term OR ShopId = ANY(ids)" — both sides indexed (BitmapOr) instead of a full scan.
-                var shopIds = await _service.Context.Shops.AsNoTracking()
+                // Inside one shop only product names count: its own name would match every product.
+                var shopIds = request.ShopId is not null ? new List<Guid>() : await _service.Context.Shops.AsNoTracking()
                     .Where(sh => EF.Functions.ILike(sh.Name, term)).Select(sh => sh.Id).Take(200).ToListAsync(cancellationToken);
                 query = query.Where(p => EF.Functions.ILike(p.Name, term) || shopIds.Contains(p.ShopId));
             }
@@ -145,6 +183,15 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
             if (request.Quantities?.Where(q => q > 0).Distinct().Take(10).ToList() is { Count: > 0 } quantities)
                 query = query.Where(p => quantities.Any(q => p.StockQuantity >= q && p.MinOrderQuantity <= q));
             if (request.Campaign is { } campaign and not ProductCampaigns.None) query = query.Where(p => (p.Campaigns & campaign) != 0);
+            if (request.AddedWithinHours is > 0 and var added) query = query.Where(p => p.CreatedDateTime >= now.AddHours(-Math.Min(added, MaxWindowHours)));
+            if (request.ExpiresWithinHours is > 0 and var expires) query = query.Where(p => p.ExpiresAt <= now.AddHours(Math.Min(expires, MaxWindowHours)));
+            if (request.OnSale || request.OnlyDiscounted || request.SaleCampaignId is not null)
+            {
+                var onSale = await SaleQueries.ProductIdsAsync(_service.Context, request.SaleCampaignId, now, cancellationToken);
+                query = request.OnSale || request.SaleCampaignId is not null
+                    ? query.Where(p => onSale.Contains(p.Id))
+                    : query.Where(p => p.DiscountPercent > 0 || onSale.Contains(p.Id));
+            }
 
             var point = request.Latitude is { } lat && request.Longitude is { } lon ? GeoPoints.Create(lat, lon) : null;
             if (point is not null && request.RadiusKm is { } radius)
@@ -167,6 +214,7 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
             var bangla = _service.CurrentLocale == "bn";
             // Total counted up to 1000 rows past the page (exact counts were a full scan per request under load).
             var page = await query.ToCards(bangla).ToPagedResultAsync(filtered, request, SearchCountCap, cancellationToken);
+            await page.Items.WithSalesAsync(_service, now, cancellationToken);
             if (point is not null && page.Items.Count > 0)
             {
                 var shopIds = page.Items.Select(i => i.ShopId).Distinct().ToList();
@@ -188,7 +236,13 @@ public class GetProductQuery : IRequest<ProductDetailModel>
     public class Handler : IRequestHandler<GetProductQuery, ProductDetailModel>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IStockService _stock;
+
+        public Handler(ICoreService service, IStockService stock)
+        {
+            _service = service;
+            _stock = stock;
+        }
 
         public async Task<ProductDetailModel> Handle(GetProductQuery request, CancellationToken cancellationToken)
         {
@@ -216,6 +270,8 @@ public class GetProductQuery : IRequest<ProductDetailModel>
                     ShopName = p.Shop!.Name,
                     ShopRating = p.Shop.AverageRating,
                     ShopIsOpen = p.Shop.IsOpen,
+                    ShopNotice = p.Shop.Notice,
+                    Color = p.Color,
                     CategoryId = p.CategoryId,
                     CategoryName = bangla && p.Category!.NameBn != null ? p.Category.NameBn : p.Category!.Name,
                     TagName = p.Tag != null ? p.Tag.Name : null,
@@ -223,7 +279,16 @@ public class GetProductQuery : IRequest<ProductDetailModel>
                 })
                 .FirstOrDefaultAsync(cancellationToken);
 
-            return product ?? throw new NotFoundException(ErrorMessages.ProductNotFound);
+            if (product is null) throw new NotFoundException(ErrorMessages.ProductNotFound);
+            product.NormalUnitPrice = product.EffectiveUnitPrice;
+            await new ProductCardModel[] { product }.WithSalesAsync(_service, now, cancellationToken, _service.CurrentUserIdOrNull);
+            if (product.StockQuantity > 0)
+            {
+                var held = await _stock.HeldByOthersAsync(new[] { product.Id }, _service.CurrentUserIdOrNull, now, cancellationToken);
+                product.HeldByOthers = Math.Min(product.StockQuantity, held.GetValueOrDefault(product.Id));
+                product.StockQuantity -= product.HeldByOthers;
+            }
+            return product;
         }
     }
 }
@@ -272,7 +337,7 @@ public class GetHomeQuery : IRequest<HomeModel>
             var bangla = _service.CurrentLocale == "bn";
             var visible = _service.Context.Products.AsNoTracking().Visible(now);
 
-            return new HomeModel
+            var home = new HomeModel
             {
                 Categories = await _mediator.Send(new GetCategoriesQuery(), cancellationToken),
                 FreshToday = await visible.Where(p => p.CreatedDateTime >= now.AddDays(-1))
@@ -282,6 +347,8 @@ public class GetHomeQuery : IRequest<HomeModel>
                 Campaign = await visible.Where(p => p.Campaigns != ProductCampaigns.None)
                     .OrderByDescending(p => p.SoldQuantity).ThenBy(p => p.Id).ToCards(bangla).Take(12).ToListAsync(cancellationToken)
             };
+            await home.FreshToday.Concat(home.ExpiringSoonDeals).Concat(home.Campaign).ToList().WithSalesAsync(_service, now, cancellationToken);
+            return home;
         }
     }
 }

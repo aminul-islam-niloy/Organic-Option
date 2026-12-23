@@ -29,25 +29,28 @@ public class GetMyRiderPerformanceQuery : IRequest<IReadOnlyList<RiderMonthlyPer
         public async Task<IReadOnlyList<RiderMonthlyPerformanceModel>> Handle(GetMyRiderPerformanceQuery request, CancellationToken cancellationToken)
         {
             var rider = await _service.GetMyRiderAsync(cancellationToken, requireApproved: false);
-            var now = DateTimeOffset.UtcNow;
-            var since = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero).AddMonths(-(Math.Clamp(request.Months, 1, 24) - 1));
-
+            // Bangladesh months; a month without deliveries is there with zeros, so the chart has no holes.
+            var today = BangladeshTime.Today;
+            var months = Math.Clamp(request.Months, 1, 24);
+            var first = new DateOnly(today.Year, today.Month, 1).AddMonths(1 - months);
+            var since = BangladeshTime.StartOf(first);
             var rows = await _service.Context.Deliveries.AsNoTracking()
                 .Where(d => d.RiderId == rider.Id && d.AssignedAt >= since
                             && (d.Status == DeliveryStatus.Delivered || d.Status == DeliveryStatus.Failed))
-                .GroupBy(d => new { d.AssignedAt.Year, d.AssignedAt.Month })
-                .Select(g => new RiderMonthlyPerformanceModel
-                {
-                    Year = g.Key.Year,
-                    Month = g.Key.Month,
-                    CompletedDeliveries = g.Count(d => d.Status == DeliveryStatus.Delivered),
-                    FailedDeliveries = g.Count(d => d.Status == DeliveryStatus.Failed),
-                    Earnings = g.Where(d => d.Status == DeliveryStatus.Delivered).Sum(d => d.RiderEarning),
-                    DistanceKm = g.Where(d => d.Status == DeliveryStatus.Delivered).Sum(d => d.DistanceKm)
-                })
+                .Select(d => new { d.AssignedAt, d.Status, d.RiderEarning, d.DistanceKm })
                 .ToListAsync(cancellationToken);
+            var byMonth = rows.ToLookup(d => { var day = BangladeshTime.DayOf(d.AssignedAt); return new DateOnly(day.Year, day.Month, 1); });
 
-            return rows.OrderBy(r => r.Year).ThenBy(r => r.Month).ToList();
+            return Enumerable.Range(0, months).Select(n => first.AddMonths(n)).Select(month =>
+            {
+                var delivered = byMonth[month].Where(d => d.Status == DeliveryStatus.Delivered).ToList();
+                return new RiderMonthlyPerformanceModel
+                {
+                    Year = month.Year, Month = month.Month, CompletedDeliveries = delivered.Count,
+                    FailedDeliveries = byMonth[month].Count() - delivered.Count,
+                    Earnings = delivered.Sum(d => d.RiderEarning), DistanceKm = delivered.Sum(d => d.DistanceKm)
+                };
+            }).ToList();
         }
     }
 }

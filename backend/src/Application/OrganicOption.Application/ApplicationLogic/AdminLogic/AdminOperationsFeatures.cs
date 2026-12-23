@@ -1,11 +1,13 @@
 using OrganicOption.Common.Geo;
 using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.WalletLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
+using OrganicOption.Common.Pricing;
 using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Common;
 using OrganicOption.Domain.Entities;
@@ -44,7 +46,7 @@ public class UpsertCategoryCommand : IRequest<Guid>
             {
                 var slug = Slug.From(request.Name);
                 if (await _service.Context.ProductCategories.AnyAsync(c => c.Slug == slug, cancellationToken))
-                    throw new BadRequestException("A category with this name already exists.");
+                    throw new BadRequestException(ErrorMessages.CategoryNameTaken);
                 category = new ProductCategory { Id = Guid.NewGuid(), Slug = slug };
                 _service.Context.ProductCategories.Add(category);
             }
@@ -86,10 +88,12 @@ public class UpsertTagCommand : IRequest<Guid>
         {
             ProductTag tag;
             if (request.Id is { } id)
-                tag = await _service.Context.ProductTags.FirstOrDefaultAsync(t => t.Id == id, cancellationToken) ?? throw new NotFoundException("Tag not found.");
+                tag = await _service.Context.ProductTags.FirstOrDefaultAsync(t => t.Id == id, cancellationToken) ?? throw new NotFoundException(ErrorMessages.TagNotFound);
             else
             {
-                tag = new ProductTag { Id = Guid.NewGuid(), Slug = Slug.From(request.Name) };
+                var slug = Slug.From(request.Name);
+                if (await _service.Context.ProductTags.AnyAsync(t => t.Slug == slug, cancellationToken)) throw new BadRequestException("There is already a tag with this name.");
+                tag = new ProductTag { Id = Guid.NewGuid(), Slug = slug };
                 _service.Context.ProductTags.Add(tag);
             }
             tag.Name = request.Name.Trim();
@@ -100,47 +104,12 @@ public class UpsertTagCommand : IRequest<Guid>
     }
 }
 
-public class GetProductsForAdminQuery : PagedRequest, IRequest<PagedResult<ProductCardModel>>
+public class UpsertTagCommandValidator : AbstractValidator<UpsertTagCommand>
 {
-    public ProductStatus? Status { get; set; }
-    public Guid? ShopId { get; set; }
-
-    public class Handler : IRequestHandler<GetProductsForAdminQuery, PagedResult<ProductCardModel>>
-    {
-        private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
-
-        public Task<PagedResult<ProductCardModel>> Handle(GetProductsForAdminQuery request, CancellationToken cancellationToken)
-        {
-            var query = _service.Context.Products.AsNoTracking();
-            if (request.Status is { } s) query = query.Where(p => p.Status == s);
-            if (request.ShopId is { } shop) query = query.Where(p => p.ShopId == shop);
-            if (!string.IsNullOrWhiteSpace(request.SearchValue)) query = query.Where(p => EF.Functions.ILike(p.Name, $"%{request.SearchValue.Trim()}%"));
-            return query.OrderByDescending(p => p.CreatedDateTime).ThenBy(p => p.Id).ToCards(false).ToPagedResultAsync(request, cancellationToken);
-        }
-    }
+    public UpsertTagCommandValidator() => RuleFor(x => x.Name).NotEmpty().MaximumLength(100);
 }
 
-public class SetProductStatusCommand : IRequest<bool>
-{
-    public Guid ProductId { get; set; }
-    public bool Blocked { get; set; }
-
-    public class Handler : IRequestHandler<SetProductStatusCommand, bool>
-    {
-        private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
-
-        public async Task<bool> Handle(SetProductStatusCommand request, CancellationToken cancellationToken)
-        {
-            var product = await _service.Context.Products.FirstOrDefaultAsync(p => p.Id == request.ProductId, cancellationToken) ?? throw new NotFoundException(ErrorMessages.ProductNotFound);
-            product.Status = request.Blocked ? ProductStatus.Blocked
-                : product.ExpiresAt <= DateTimeOffset.UtcNow ? ProductStatus.Expired : ProductStatus.Active;
-            await _service.Context.SaveChangesAsync(cancellationToken);
-            return true;
-        }
-    }
-}
+// Product moderation (list, block / unblock, corrections) lives in AdminProductFeatures.cs (BR-77).
 
 // ------------------------------------------------------------------ dispatch monitor (A11)
 
@@ -150,6 +119,8 @@ public class WaitingOrderModel
     public string OrderNo { get; set; } = string.Empty;
     public DateTimeOffset PlacedAt { get; set; }
     public int DispatchAttempts { get; set; }
+    /// <summary>Set when the automatic search gave up: assign a rider or restart it (<c>AdminOrder/Redispatch</c>).</summary>
+    public DateTimeOffset? DispatchStoppedAt { get; set; }
     public decimal Total { get; set; }
     public string PickupShop { get; set; } = string.Empty;
     public string DropOffArea { get; set; } = string.Empty;
@@ -182,7 +153,7 @@ public class GetWaitingOrdersQuery : PagedRequest, IRequest<PagedResult<WaitingO
                 .OrderBy(o => o.PlacedAt).ThenBy(o => o.Id)
                 .Select(o => new WaitingOrderModel
                 {
-                    OrderId = o.Id, OrderNo = o.OrderNo, PlacedAt = o.PlacedAt, DispatchAttempts = o.DispatchAttempts, Total = o.Total,
+                    OrderId = o.Id, OrderNo = o.OrderNo, PlacedAt = o.PlacedAt, DispatchAttempts = o.DispatchAttempts, DispatchStoppedAt = o.DispatchStoppedAt, Total = o.Total,
                     PickupShop = o.ShopOrders.OrderByDescending(s => s.Subtotal).Select(s => s.Shop!.Name).FirstOrDefault() ?? "",
                     DropOffArea = (o.DeliveryAddress.Area ?? "") + ", " + (o.DeliveryAddress.District ?? ""),
                     HasPendingOffer = _service.Context.DeliveryOffers.Any(d => d.OrderId == o.Id && d.Status == DeliveryOfferStatus.Pending)
@@ -237,14 +208,16 @@ public class AssignRiderCommand : IRequest<Guid>
         private readonly ICoreService _service;
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
+        private readonly IAgreements _agreements;
         private readonly IPlatformSettings _settings;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IPlatformSettings settings)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IAgreements agreements, IPlatformSettings settings)
         {
+            _settings = settings;
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
-            _settings = settings;
+            _agreements = agreements;
         }
 
         public async Task<Guid> Handle(AssignRiderCommand request, CancellationToken cancellationToken)
@@ -261,19 +234,27 @@ public class AssignRiderCommand : IRequest<Guid>
                 throw new BadRequestException("The rider must be approved and online.");
             if (await _service.Context.Deliveries.AnyAsync(d => d.RiderId == rider.Id && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp), cancellationToken))
                 throw new BadRequestException("The rider already has an active delivery.");
+            // Everything the automatic search checks (BR-31, BR-38, BR-47); only the distance is the admin's choice.
+            if (!await _service.Context.UserProfiles.AnyAsync(u => u.Id == rider.UserId && u.Status == UserStatus.Active && (u.Roles & UserRoles.Rider) != 0, cancellationToken))
+                throw new BadRequestException("The rider must be approved and online.");
+            if (order.RequiredBag is { } bag && !OrderLoad.BagsThatFit(bag).Contains(rider.BagType) || order.NeedsColdBox && !rider.HasColdBox)
+                throw new BadRequestException("The rider's bag does not fit this order.");
+            var cashLimit = (await _settings.GetAsync(cancellationToken)).RiderCashInHandLimit;
+            if (await _service.Context.Wallets.AnyAsync(w => w.OwnerUserId == rider.UserId && w.OwnerType == WalletOwnerType.Rider && w.CashInHand > cashLimit, cancellationToken))
+                throw new BadRequestException("The rider must first deposit the collected cash.");
 
-            var settings = await _settings.GetAsync(cancellationToken);
             var now = DateTimeOffset.UtcNow;
-            await _service.Context.DeliveryOffers.Where(o => o.OrderId == order.Id && o.Status == DeliveryOfferStatus.Pending)
-                .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, DeliveryOfferStatus.Cancelled).SetProperty(o => o.RespondedAt, now), cancellationToken);
+            var share = await _agreements.PercentAsync(AgreementParty.Rider, rider.Id, now, cancellationToken); // BR-86
+            await _workflow.WithdrawPendingOffersAsync(order.Id, cancellationToken); // tells the rider who has the offer
             var delivery = new Delivery
             {
                 Id = Guid.NewGuid(), OrderId = order.Id, RiderId = rider.Id, Status = DeliveryStatus.Assigned, AssignedAt = now,
                 DistanceKm = await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id).SumAsync(s => s.DistanceKm, cancellationToken),
-                DeliveryFee = order.DeliveryCharge, RiderEarning = OrderMath.RiderEarning(order.DeliveryCharge, settings),
+                DeliveryFee = order.DeliveryCharge, RiderSharePercent = share, RiderEarning = OrderMath.RiderEarning(order.DeliveryCharge, share),
                 CashToCollect = order.PaymentMethod == PaymentMethod.CashOnDelivery ? order.Total : 0
             };
             _service.Context.Deliveries.Add(delivery);
+            order.RestartDispatch(); // if this rider has to stop, the search begins again from zero
             _workflow.ChangeStatus(order, OrderStatus.RiderAssigned, _service.CurrentUser.UserId, "Rider assigned by admin");
 
             var riderName = await _service.Context.UserProfiles.Where(u => u.Id == rider.UserId).Select(u => u.FirstName + " " + u.LastName).FirstAsync(cancellationToken);
@@ -289,6 +270,7 @@ public class AssignRiderCommand : IRequest<Guid>
 
 // ------------------------------------------------------------------ finance (A14 – A16)
 
+/// <summary>Oldest first (the longest waiting is paid first) unless "desc" is asked; search by name, phone, account or payout reference.</summary>
 public class GetWithdrawalsForAdminQuery : PagedRequest, IRequest<PagedResult<WithdrawalModel>>
 {
     public WithdrawalStatus? Status { get; set; }
@@ -304,7 +286,14 @@ public class GetWithdrawalsForAdminQuery : PagedRequest, IRequest<PagedResult<Wi
             var query = _service.Context.WithdrawalRequests.AsNoTracking();
             if (request.Status is { } s) query = query.Where(w => w.Status == s);
             if (request.OwnerType is { } t) query = query.Where(w => w.Wallet!.OwnerType == t);
-            return query.OrderBy(w => w.CreatedDateTime).ThenBy(w => w.Id).ToModels(_service.Context).ToPagedResultAsync(request, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(request.SearchValue))
+            {
+                var term = $"%{request.SearchValue.Trim()}%";
+                query = query.Where(w => EF.Functions.ILike(w.AccountNumber, term) || EF.Functions.ILike(w.AccountName ?? "", term) || EF.Functions.ILike(w.TransactionReference ?? "", term)
+                    || _service.Context.UserProfiles.Any(u => u.Id == w.RequestedBy && (EF.Functions.ILike(u.FirstName + " " + u.LastName, term)
+                        || EF.Functions.ILike(u.Email, term) || EF.Functions.ILike(u.PhoneNumber ?? "", term))));
+            }
+            return (request.IsDescending ? query.OrderByDescending(w => w.CreatedDateTime) : query.OrderBy(w => w.CreatedDateTime)).ThenBy(w => w.Id).ToModels(_service.Context).ToPagedResultAsync(request, cancellationToken);
         }
     }
 }
@@ -377,6 +366,7 @@ public class ReviewWithdrawalCommand : IRequest<bool>
     }
 }
 
+/// <summary>Oldest first unless "desc" is asked; search by rider name, phone or reference.</summary>
 public class GetCashDepositsForAdminQuery : PagedRequest, IRequest<PagedResult<CashDepositModel>>
 {
     public CashDepositStatus? Status { get; set; } = CashDepositStatus.Pending;
@@ -390,11 +380,17 @@ public class GetCashDepositsForAdminQuery : PagedRequest, IRequest<PagedResult<C
         {
             var query = _service.Context.CashDeposits.AsNoTracking();
             if (request.Status is { } s) query = query.Where(d => d.Status == s);
-            return query.OrderBy(d => d.CreatedDateTime).ThenBy(d => d.Id)
+            if (!string.IsNullOrWhiteSpace(request.SearchValue))
+            {
+                var term = $"%{request.SearchValue.Trim()}%";
+                query = query.Where(d => EF.Functions.ILike(d.Reference ?? "", term) || _service.Context.UserProfiles.Any(u => u.Id == d.Wallet!.OwnerUserId
+                    && (EF.Functions.ILike(u.FirstName + " " + u.LastName, term) || EF.Functions.ILike(u.Email, term) || EF.Functions.ILike(u.PhoneNumber ?? "", term))));
+            }
+            return (request.IsDescending ? query.OrderByDescending(d => d.CreatedDateTime) : query.OrderBy(d => d.CreatedDateTime)).ThenBy(d => d.Id)
                 .Select(d => new CashDepositModel
                 {
                     Id = d.Id, Amount = d.Amount, Method = d.Method, Reference = d.Reference, Status = d.Status, Note = d.Note,
-                    CreatedDateTime = d.CreatedDateTime, ConfirmedAt = d.ConfirmedAt,
+                    CreatedDateTime = d.CreatedDateTime, ConfirmedAt = d.ConfirmedAt, RiderUserId = d.Wallet!.OwnerUserId,
                     RiderName = _service.Context.UserProfiles.Where(u => u.Id == d.Wallet!.OwnerUserId).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault() ?? ""
                 })
                 .ToPagedResultAsync(request, cancellationToken);
@@ -491,9 +487,9 @@ public class GetWalletForAdminQuery : PagedRequest, IRequest<PagedResult<WalletT
         public async Task<PagedResult<WalletTransactionModel>> Handle(GetWalletForAdminQuery request, CancellationToken cancellationToken)
         {
             var walletId = await _service.Context.Wallets.AsNoTracking()
-                .Where(w => w.OwnerUserId == request.OwnerUserId && w.OwnerType == request.OwnerType).Select(w => (Guid?)w.Id).FirstOrDefaultAsync(cancellationToken)
-                ?? throw new NotFoundException(ErrorMessages.WalletNotFound);
-            return await WalletQueries.Transactions(_service.Context, walletId, null).ToPagedResultAsync(request, cancellationToken);
+                .Where(w => w.OwnerUserId == request.OwnerUserId && w.OwnerType == request.OwnerType).Select(w => (Guid?)w.Id).FirstOrDefaultAsync(cancellationToken);
+            // The wallet is made with the first posting; until then its ledger is simply empty.
+            return await WalletQueries.Transactions(_service.Context, walletId ?? Guid.Empty, null).ToPagedResultAsync(request, cancellationToken);
         }
     }
 }
@@ -586,17 +582,25 @@ public class UpdateSettingsCommand : IRequest<bool>
         {
             var keys = request.Values.Keys.ToList();
             var settings = await _service.Context.PlatformSettings.Where(s => keys.Contains(s.Key)).ToListAsync(cancellationToken);
+            if (keys.Except(settings.Select(s => s.Key)).FirstOrDefault() is { } unknown) throw new ValidationException(unknown, ErrorMessages.SettingUnknown);
+            var failures = settings.Select(s => new ValidationFailure(s.Key, Check(s, request.Values[s.Key]?.Trim() ?? string.Empty)))
+                .Where(f => f.ErrorMessage is not null).ToList();
+            if (failures.Count > 0) throw new ValidationException(failures);
+
+            // A large bag must carry more than a medium one, whichever of the two is changed.
+            if (settings.Any(s => s.Key is PlatformSettingKeys.BagMediumMaxKg or PlatformSettingKeys.BagLargeMaxKg))
+            {
+                var bags = await _service.Context.PlatformSettings.AsNoTracking()
+                    .Where(s => s.Key == PlatformSettingKeys.BagMediumMaxKg || s.Key == PlatformSettingKeys.BagLargeMaxKg)
+                    .ToDictionaryAsync(s => s.Key, s => s.Value, cancellationToken);
+                decimal? Kg(string key) => Number(request.Values.TryGetValue(key, out var changed) ? changed.Trim() : bags.GetValueOrDefault(key));
+                if (Kg(PlatformSettingKeys.BagLargeMaxKg) <= Kg(PlatformSettingKeys.BagMediumMaxKg))
+                    throw new ValidationException(PlatformSettingKeys.BagLargeMaxKg, ErrorMessages.LargeBagLimitTooSmall);
+            }
+
             foreach (var setting in settings)
             {
                 var value = request.Values[setting.Key].Trim();
-                var ok = setting.ValueType switch
-                {
-                    SettingValueType.Integer => int.TryParse(value, out var i) && i >= 0,
-                    SettingValueType.Decimal => decimal.TryParse(value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var d) && d >= 0,
-                    SettingValueType.Boolean => bool.TryParse(value, out _),
-                    _ => true
-                };
-                if (!ok) throw new ValidationException(setting.Key, $"Invalid value for {setting.Key}.");
                 setting.Value = value;
                 setting.LastModifiedBy = _service.CurrentUser.UserId;
                 setting.LastModifiedDateTime = DateTimeOffset.UtcNow;
@@ -604,6 +608,22 @@ public class UpdateSettingsCommand : IRequest<bool>
             await _service.Context.SaveChangesAsync(cancellationToken);
             _settings.Invalidate();
             return true;
+        }
+
+        private static decimal? Number(string? value) =>
+            decimal.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
+
+        /// <summary>Why the value cannot be saved, or null.</summary>
+        private static string? Check(PlatformSetting setting, string value)
+        {
+            if (setting.ValueType == SettingValueType.Boolean) return bool.TryParse(value, out _) ? null : ErrorMessages.SettingNotBoolean;
+            if (setting.ValueType == SettingValueType.String) return value.Length <= 1000 ? null : ErrorMessages.SettingTooLong;
+            if (Number(value) is not { } number) return ErrorMessages.SettingNotNumber;
+            if (setting.ValueType == SettingValueType.Integer && !int.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign,
+                    System.Globalization.CultureInfo.InvariantCulture, out _)) return ErrorMessages.SettingNotWhole;
+            var (min, max) = PlatformSettingRanges.Of(setting.Key);
+            return number >= min && number <= max ? null : ErrorMessages.SettingOutOfRange(min, max);
         }
     }
 }
@@ -637,15 +657,21 @@ public class UpsertDeliveryChargeRuleCommand : DeliveryChargeRuleModel, IRequest
         public async Task<Guid> Handle(UpsertDeliveryChargeRuleCommand request, CancellationToken cancellationToken)
         {
             if (request.RuleType == DeliveryChargeRuleType.Quantity && request.DeliveryClass is null)
-                throw new ValidationException(nameof(DeliveryClass), "Quantity rules need a delivery class.");
-            var rule = request.Id == Guid.Empty ? null : await _service.Context.DeliveryChargeRules.FirstOrDefaultAsync(r => r.Id == request.Id, cancellationToken);
+                throw new ValidationException(nameof(DeliveryClass), ErrorMessages.ChargeRuleNeedsClass);
+            var deliveryClass = request.RuleType == DeliveryChargeRuleType.Distance ? null : request.DeliveryClass;
+            // Two active steps with the same limit in one table: only the first would ever be used.
+            if (request.IsActive && await _service.Context.DeliveryChargeRules.AnyAsync(r => r.Id != request.Id && r.IsActive
+                    && r.RuleType == request.RuleType && r.DeliveryClass == deliveryClass && r.UpToValue == request.UpToValue, cancellationToken))
+                throw new ValidationException(nameof(UpToValue), ErrorMessages.ChargeRuleDuplicate);
+            var rule = request.Id == Guid.Empty ? null : await _service.Context.DeliveryChargeRules.FirstOrDefaultAsync(r => r.Id == request.Id, cancellationToken)
+                ?? throw new NotFoundException("This delivery charge rule does not exist any more.");
             if (rule is null)
             {
                 rule = new DeliveryChargeRule { Id = Guid.NewGuid() };
                 _service.Context.DeliveryChargeRules.Add(rule);
             }
             rule.RuleType = request.RuleType;
-            rule.DeliveryClass = request.RuleType == DeliveryChargeRuleType.Distance ? null : request.DeliveryClass;
+            rule.DeliveryClass = deliveryClass;
             rule.UpToValue = request.UpToValue;
             rule.Charge = request.Charge;
             rule.IsPerUnit = request.IsPerUnit;
@@ -654,6 +680,18 @@ public class UpsertDeliveryChargeRuleCommand : DeliveryChargeRuleModel, IRequest
             await _service.Context.SaveChangesAsync(cancellationToken);
             return rule.Id;
         }
+    }
+}
+
+public class UpsertDeliveryChargeRuleCommandValidator : AbstractValidator<UpsertDeliveryChargeRuleCommand>
+{
+    public UpsertDeliveryChargeRuleCommandValidator()
+    {
+        RuleFor(x => x.RuleType).IsInEnum();
+        RuleFor(x => x.DeliveryClass).IsInEnum();
+        RuleFor(x => x.Charge).InclusiveBetween(0, 100000).WithMessage(ErrorMessages.ChargeRuleCharge);
+        RuleFor(x => x.UpToValue).Must(v => v is null or (> 0 and <= 100000)).WithMessage(ErrorMessages.ChargeRuleLimit);
+        RuleFor(x => x.SortOrder).GreaterThanOrEqualTo(0).WithMessage(ErrorMessages.ChargeRuleSortOrder);
     }
 }
 
@@ -700,15 +738,15 @@ public class GetAdminDashboardQuery : IRequest<AdminDashboardModel>
         public async Task<AdminDashboardModel> Handle(GetAdminDashboardQuery request, CancellationToken cancellationToken)
         {
             var c = _service.Context;
-            var now = DateTimeOffset.UtcNow;
-            var dayStart = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-            var monthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+            var today = BangladeshTime.Today;
+            var dayStart = BangladeshTime.StartOf(today);
+            var monthStart = BangladeshTime.StartOf(new DateOnly(today.Year, today.Month, 1));
             var since30 = dayStart.AddDays(-29);
             var orders = c.Orders.AsNoTracking();
 
-            // Aggregated in SQL (one row per UTC day) instead of loading a month of orders into memory.
+            // Aggregated in SQL (one row per Bangladesh day) instead of loading a month of orders into memory.
             var daily = await orders.Where(o => o.PlacedAt >= since30 && o.Status != OrderStatus.Cancelled && o.Status != OrderStatus.PendingPayment)
-                .GroupBy(o => DateOnly.FromDateTime(o.PlacedAt.UtcDateTime))
+                .GroupBy(o => DateOnly.FromDateTime(o.PlacedAt.UtcDateTime.AddHours(6)))
                 .Select(g => new { Day = g.Key, Orders = g.Count(), Gmv = g.Sum(x => x.Total) })
                 .ToListAsync(cancellationToken);
 
@@ -721,8 +759,8 @@ public class GetAdminDashboardQuery : IRequest<AdminDashboardModel>
                 PlatformBalance = await c.Wallets.AsNoTracking().Where(w => w.OwnerType == WalletOwnerType.Platform).Select(w => w.Balance).FirstOrDefaultAsync(cancellationToken),
                 RidersOnline = await c.RiderProfiles.CountAsync(r => r.IsOnShift, cancellationToken),
                 OrdersWaitingForRider = await orders.CountAsync(o => o.Status == OrderStatus.Placed, cancellationToken),
-                PendingFarmerVerifications = await c.FarmerProfiles.CountAsync(f => f.VerificationStatus == VerificationStatus.Pending, cancellationToken),
-                PendingRiderVerifications = await c.RiderProfiles.CountAsync(r => r.VerificationStatus == VerificationStatus.Pending, cancellationToken),
+                PendingFarmerVerifications = await c.FarmerProfiles.CountAsync(f => f.VerificationStatus == VerificationStatus.Pending && f.NationalId != null, cancellationToken),
+                PendingRiderVerifications = await c.RiderProfiles.CountAsync(r => r.VerificationStatus == VerificationStatus.Pending && r.NationalId != null, cancellationToken),
                 PendingWithdrawals = await c.WithdrawalRequests.CountAsync(w => w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Approved, cancellationToken),
                 PendingWithdrawalAmount = await c.WithdrawalRequests.Where(w => w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Approved).SumAsync(w => (decimal?)w.Amount, cancellationToken) ?? 0,
                 RiderCashInHandTotal = await c.Wallets.Where(w => w.OwnerType == WalletOwnerType.Rider).SumAsync(w => (decimal?)w.CashInHand, cancellationToken) ?? 0,

@@ -27,7 +27,7 @@ builder.Services.AddIntegrations(builder.Configuration, withSignalRHub: true);
 builder.Services.AddSingleton<IAppUrls, ConfiguredAppUrls>();
 
 // ---- web
-builder.Services.AddControllers().AddJsonOptions(options =>
+builder.Services.AddControllers(o => o.ModelBinderProviders.Insert(0, new SnakeCaseEnumModelBinderProvider())).AddJsonOptions(options =>
 {
     // CodePack-style enums on the wire: snake_case strings, identical to the database values.
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(ApiSetup.EnumNaming));

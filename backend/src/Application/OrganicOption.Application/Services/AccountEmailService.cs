@@ -6,6 +6,7 @@ using OrganicOption.Application.ApplicationLogic.IdentityLogic.Command;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Domain.Entities;
 using OrganicOption.Domain.Enums;
+using OrganicOption.Application.Common;
 
 namespace OrganicOption.Application.Services;
 
@@ -17,8 +18,13 @@ public interface IAccountEmailService
 {
     Task SendVerificationAsync(UserProfile user, AppType appType, CancellationToken cancellationToken);
     Task SendPasswordResetAsync(UserProfile user, AppType appType, CancellationToken cancellationToken);
+    /// <summary>Welcomes a new member of the team with a link to choose a password (BR-83).</summary>
+    Task SendStaffInviteAsync(UserProfile user, CancellationToken cancellationToken);
     /// <summary>Consumes a token; returns the token row or null when invalid, used or expired.</summary>
+    /// <summary>Uses up a link; null when it is unknown, over or used. Of two calls at the same moment one gets it.</summary>
     Task<UserActionToken?> ConsumeAsync(string token, UserActionPurpose purpose, CancellationToken cancellationToken);
+    /// <summary>Gives a link back when what it was used for did not work.</summary>
+    Task ReleaseAsync(Guid tokenId, CancellationToken cancellationToken);
 }
 
 public sealed class AccountEmailService : IAccountEmailService
@@ -43,17 +49,24 @@ public sealed class AccountEmailService : IAccountEmailService
     public Task SendPasswordResetAsync(UserProfile user, AppType appType, CancellationToken cancellationToken) =>
         SendAsync(user, appType, UserActionPurpose.ResetPassword, ResetLifetime, "reset-password", cancellationToken);
 
+    public Task SendStaffInviteAsync(UserProfile user, CancellationToken cancellationToken) =>
+        SendAsync(user, AppType.Admin, UserActionPurpose.ResetPassword, VerifyLifetime, "reset-password", cancellationToken, invite: true);
+
     public async Task<UserActionToken?> ConsumeAsync(string token, UserActionPurpose purpose, CancellationToken cancellationToken)
     {
         var hash = Hash(token);
         var now = DateTimeOffset.UtcNow;
-        var row = await _context.UserActionTokens.FirstOrDefaultAsync(t => t.TokenHash == hash && t.Purpose == purpose, cancellationToken);
-        if (row is null || row.UsedAt is not null || row.ExpiresAt <= now) return null;
-        row.UsedAt = now;
-        return row;
+        var row = await _context.UserActionTokens.AsNoTracking().FirstOrDefaultAsync(t => t.TokenHash == hash && t.Purpose == purpose, cancellationToken);
+        if (row is null) return null;
+        var used = await _context.UserActionTokens.Where(t => t.Id == row.Id && t.UsedAt == null && t.ExpiresAt > now)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, now), cancellationToken);
+        return used == 1 ? row : null;
     }
 
-    private async Task SendAsync(UserProfile user, AppType appType, UserActionPurpose purpose, TimeSpan lifetime, string page, CancellationToken cancellationToken)
+    public Task ReleaseAsync(Guid tokenId, CancellationToken cancellationToken) =>
+        _context.UserActionTokens.Where(t => t.Id == tokenId).ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, (DateTimeOffset?)null), cancellationToken);
+
+    private async Task SendAsync(UserProfile user, AppType appType, UserActionPurpose purpose, TimeSpan lifetime, string page, CancellationToken cancellationToken, bool invite = false)
     {
         var now = DateTimeOffset.UtcNow;
         // Older open links of the same purpose stop working when a new one is sent.
@@ -71,6 +84,7 @@ public sealed class AccountEmailService : IAccountEmailService
         var link = $"{_urls.AppBaseUrl(appType) ?? string.Empty}/auth/{page}?token={Uri.EscapeDataString(token)}";
         var message = purpose == UserActionPurpose.VerifyEmail
             ? EmailTemplates.Verification(user.Locale, user.FirstName, link, lifetime)
+            : invite ? EmailTemplates.StaffInvite(user.Locale, user.FirstName, (user.Roles & (UserRoles.Admin | UserRoles.SuperAdmin)) != 0, link, lifetime)
             : EmailTemplates.PasswordReset(user.Locale, user.FirstName, link, lifetime);
         await _email.SendAsync(message with { To = user.Email }, cancellationToken);
     }
@@ -97,14 +111,38 @@ public static class EmailTemplates
             "We received a request to reset your password. Use the button below to set a new one.", "Set a new password", link,
             $"The link is valid for {Hours(lifetime, false)}. If you did not ask for this, ignore this e-mail.");
 
+    public static EmailMessage StaffInvite(string locale, string firstName, bool admin, string link, TimeSpan lifetime) => locale == "bn"
+        ? Build("অর্গানিক অপশন টিমে স্বাগতম", $"প্রিয় {firstName},",
+            $"আপনার জন্য অর্গানিক অপশন অ্যাডমিন অ্যাপে {(admin ? "অ্যাডমিন" : "কাস্টমার সার্ভিস")} অ্যাকাউন্ট খোলা হয়েছে। শুরু করতে একটি পাসওয়ার্ড বেছে নিন।", "পাসওয়ার্ড বেছে নিন", link,
+            $"লিংকটি {Hours(lifetime, true)} পর্যন্ত কার্যকর। এরপর সাইন ইন পাতায় \"পাসওয়ার্ড ভুলে গেছেন\" ব্যবহার করুন।")
+        : Build("Welcome to the Organic Option team", $"Dear {firstName},",
+            $"{(admin ? "An admin" : "A customer service")} account in the Organic Option admin app was created for you. Choose a password to start.", "Choose a password", link,
+            $"The link is valid for {Hours(lifetime, false)}. After that use \"Forgot password\" on the sign-in page.");
+
+    /// <summary>To a guest who wrote to customer service: the private link to the conversation (BR-83).</summary>
+    public static EmailMessage SupportReceived(string locale, string name, string ticketNo, string subject, string? link) => locale == "bn"
+        ? Build($"[{ticketNo}] আমরা আপনার অনুরোধ পেয়েছি", $"প্রিয় {name},", $"আপনার অনুরোধ \"{subject}\" আমরা পেয়েছি। উত্তর দিলে ই-মেইলে জানাব।",
+            link is null ? null : "কথোপকথন দেখুন", link, "লিংকটি শুধু আপনার জন্য। কাউকে দেবেন না।")
+        : Build($"[{ticketNo}] We received your request", $"Dear {name},", $"We received your request \"{subject}\". We will tell you by e-mail when we have answered.",
+            link is null ? null : "Open the conversation", link, "This link is only for you. Please do not share it.");
+
+    public static EmailMessage SupportAnswer(string locale, string name, string ticketNo, string subject, string answer, string? link) => locale == "bn"
+        ? Build($"[{ticketNo}] {subject}", $"প্রিয় {name},", answer, link is null ? null : "উত্তর লিখুন", link, "অর্গানিক অপশন কাস্টমার সার্ভিস")
+        : Build($"[{ticketNo}] {subject}", $"Dear {name},", answer, link is null ? null : "Write back", link, "Organic Option customer service");
+
+    /// <summary>Answer to a message sent as feedback.</summary>
+    public static EmailMessage FeedbackAnswer(string locale, string name, string? subject, string answer) => locale == "bn"
+        ? Build($"উত্তর: {subject ?? "আপনার মতামত"}", $"প্রিয় {name},", answer, null, null, "অর্গানিক অপশন")
+        : Build($"Re: {subject ?? "Your feedback"}", $"Dear {name},", answer, null, null, "Organic Option");
+
     /// <summary>Generic notification e-mail (order placed, delivered, withdrawal paid …).</summary>
     public static EmailMessage Notification(string locale, string firstName, string title, string message, string? link) => Build(
         title, locale == "bn" ? $"প্রিয় {firstName}," : $"Dear {firstName},", message,
         link is null ? null : locale == "bn" ? "বিস্তারিত দেখুন" : "View details", link, null);
 
     private static string Hours(TimeSpan t, bool bangla) => t.TotalHours >= 1
-        ? bangla ? $"{(int)t.TotalHours} ঘণ্টা" : $"{(int)t.TotalHours} hours"
-        : bangla ? $"{(int)t.TotalMinutes} মিনিট" : $"{(int)t.TotalMinutes} minutes";
+        ? bangla ? $"{BangladeshTime.Digits(((int)t.TotalHours).ToString(), true)} ঘণ্টা" : $"{(int)t.TotalHours} hours"
+        : bangla ? $"{BangladeshTime.Digits(((int)t.TotalMinutes).ToString(), true)} মিনিট" : $"{(int)t.TotalMinutes} minutes";
 
     private static EmailMessage Build(string subject, string greeting, string body, string? button, string? link, string? footer)
     {
@@ -112,7 +150,7 @@ public static class EmailTemplates
         var html = new StringBuilder()
             .Append("<div style=\"font-family:'Hind Siliguri','Noto Sans Bengali',Arial,sans-serif;max-width:560px;margin:auto;color:#1f2d1f\">")
             .Append("<h2 style=\"color:#2e7d32\">Organic Option</h2>")
-            .Append($"<p>{E(greeting)}</p><p>{E(body)}</p>");
+            .Append($"<p>{E(greeting)}</p><p style=\"white-space:pre-line\">{E(body)}</p>");
         if (button is not null && link is not null)
             html.Append($"<p><a href=\"{E(link)}\" style=\"background:#2e7d32;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none\">{E(button)}</a></p>");
         if (footer is not null) html.Append($"<p style=\"color:#666;font-size:13px\">{E(footer)}</p>");

@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
@@ -26,13 +27,16 @@ public class AcceptShopOrderCommand : IRequest<bool>
         private readonly INotificationService _notifications;
         private readonly IDispatchService _dispatch;
         private readonly IPlatformSettings _settings;
+        private readonly IAgreements _agreements;
 
-        public Handler(ICoreService service, INotificationService notifications, IDispatchService dispatch, IPlatformSettings settings)
+        public Handler(ICoreService service, INotificationService notifications, IDispatchService dispatch, IPlatformSettings settings,
+            IAgreements agreements)
         {
             _service = service;
             _notifications = notifications;
             _dispatch = dispatch;
             _settings = settings;
+            _agreements = agreements;
         }
 
         public async Task<bool> Handle(AcceptShopOrderCommand request, CancellationToken cancellationToken)
@@ -44,6 +48,8 @@ public class AcceptShopOrderCommand : IRequest<bool>
             var order = shopOrder.Order!;
             if (shopOrder.Status != ShopOrderStatus.Pending || order.Status != OrderStatus.Placed)
                 throw new BadRequestException("This order is no longer waiting for your confirmation.");
+
+            await _agreements.EnsureSignedAsync(AgreementParty.Farmer, shop.Id, cancellationToken);
 
             shopOrder.Status = ShopOrderStatus.Preparing;
             shopOrder.AcceptedAt = DateTimeOffset.UtcNow;
@@ -82,15 +88,24 @@ public class RejectShopOrderCommand : IRequest<bool>
         private readonly ICoreService _service;
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, ITransactionRunner transactions)
         {
+            _transactions = transactions;
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
         }
 
         public async Task<bool> Handle(RejectShopOrderCommand request, CancellationToken cancellationToken)
+        {
+            await _transactions.RunAsync(ct => RejectAsync(request, ct), cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            return true;
+        }
+
+        private async Task<bool> RejectAsync(RejectShopOrderCommand request, CancellationToken cancellationToken)
         {
             var shop = await _service.GetMyShopAsync(cancellationToken);
             var shopOrder = await _service.Context.ShopOrders.Include(s => s.Order)
@@ -102,7 +117,6 @@ public class RejectShopOrderCommand : IRequest<bool>
             await ShopAcceptance.CancelNotAcceptedAsync(_service.Context, _workflow, _notifications, shopOrder.Order!, shop.Name,
                 request.Reason.Trim(), _service.CurrentUser.UserId, cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
-            await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
         }
     }
@@ -126,9 +140,14 @@ public class ExpireUnacceptedOrdersCommand : IRequest<int>
         private readonly IPlatformSettings _settings;
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
+        private readonly ITransactionRunner _transactions;
+        private readonly ILogger<Handler> _logger;
 
-        public Handler(ICoreService service, IPlatformSettings settings, IOrderWorkflow workflow, INotificationService notifications)
+        public Handler(ICoreService service, IPlatformSettings settings, IOrderWorkflow workflow, INotificationService notifications,
+            ITransactionRunner transactions, ILogger<Handler> logger)
         {
+            _transactions = transactions;
+            _logger = logger;
             _service = service;
             _settings = settings;
             _workflow = workflow;
@@ -151,23 +170,33 @@ public class ExpireUnacceptedOrdersCommand : IRequest<int>
                 .Take(100)
                 .ToListAsync(cancellationToken);
 
+            // One transaction per order: an order that changes at this moment does not stop the others.
             var cancelled = 0;
             foreach (var group in late.GroupBy(l => l.OrderId))
             {
-                var order = await _service.Context.Orders.FirstAsync(o => o.Id == group.Key, cancellationToken);
-                if (order.Status != OrderStatus.Placed) continue;
                 var shops = string.Join(", ", group.Select(g => g.ShopName).Distinct());
-                await ShopAcceptance.CancelNotAcceptedAsync(_service.Context, _workflow, _notifications, order, shops,
-                    reason: null, "system", cancellationToken);
-                cancelled++;
-            }
-
-            if (cancelled > 0)
-            {
-                await _service.Context.SaveChangesAsync(cancellationToken);
-                await _notifications.DispatchPendingAsync(cancellationToken);
+                try
+                {
+                    if (!await _transactions.RunAsync(ct => CancelAsync(group.Key, shops, ct), cancellationToken)) continue;
+                    cancelled++;
+                    await _notifications.DispatchPendingAsync(cancellationToken);
+                }
+                catch (Exception ex) when (ex is DbUpdateConcurrencyException or ConflictException)
+                {
+                    _logger.LogInformation("Order {OrderId} changed while it was being cancelled; the next run looks again", group.Key);
+                }
             }
             return cancelled;
+        }
+
+        private async Task<bool> CancelAsync(Guid orderId, string shops, CancellationToken cancellationToken)
+        {
+            var order = await _service.Context.Orders.FirstAsync(o => o.Id == orderId, cancellationToken);
+            if (order.Status != OrderStatus.Placed) return false;
+            await ShopAcceptance.CancelNotAcceptedAsync(_service.Context, _workflow, _notifications, order, shops,
+                reason: null, "system", cancellationToken);
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            return true;
         }
     }
 }

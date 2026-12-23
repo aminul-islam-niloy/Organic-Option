@@ -8,7 +8,10 @@ using OrganicOption.Domain.Enums;
 
 namespace OrganicOption.Application.Services;
 
-/// <summary>Order status changes with history (BR-01) and stock restore on cancel (BR-03).</summary>
+/// <summary>
+/// Order status changes with history (BR-01) and stock restore on cancel (BR-03). <see cref="CancelAsync"/> must run inside
+/// <see cref="ITransactionRunner"/> together with the caller's save: the stock is locked until then (BR-82).
+/// </summary>
 public interface IOrderWorkflow
 {
     void ChangeStatus(Order order, OrderStatus to, string? changedBy, string? note = null);
@@ -21,11 +24,15 @@ public sealed class OrderWorkflow : IOrderWorkflow
 {
     private readonly ICoreDbContext _context;
     private readonly IRealtimePublisher _realtime;
+    private readonly IStockService _stock;
+    private readonly ITransactionRunner _transactions;
 
-    public OrderWorkflow(ICoreDbContext context, IRealtimePublisher realtime)
+    public OrderWorkflow(ICoreDbContext context, IRealtimePublisher realtime, IStockService stock, ITransactionRunner transactions)
     {
         _context = context;
         _realtime = realtime;
+        _stock = stock;
+        _transactions = transactions;
     }
 
     public void ChangeStatus(Order order, OrderStatus to, string? changedBy, string? note = null)
@@ -51,30 +58,23 @@ public sealed class OrderWorkflow : IOrderWorkflow
         var shopOrders = await _context.ShopOrders.Where(s => s.OrderId == order.Id).ToListAsync(cancellationToken);
         var items = await _context.OrderItems.Where(i => i.OrderId == order.Id).ToListAsync(cancellationToken);
         var productIds = items.Select(i => i.ProductId).Distinct().ToList();
+        await _stock.LockProductsAsync(productIds, cancellationToken);
         var products = await _context.Products.IgnoreQueryFilters().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
 
         foreach (var item in items)
         {
             if (!products.TryGetValue(item.ProductId, out var product)) continue;
-            product.StockQuantity += item.Quantity;
-            product.SoldQuantity = Math.Max(0, product.SoldQuantity - item.Quantity);
-            _context.StockMovements.Add(new StockMovement
-            {
-                Id = Guid.NewGuid(),
-                ProductId = product.Id,
-                ShopId = product.ShopId,
-                Type = StockMovementType.SaleCancelled,
-                Quantity = item.Quantity,
-                UnitPrice = item.UnitPrice,
-                ShopOrderId = item.ShopOrderId,
-                Note = $"Order {order.OrderNo} cancelled",
-                OccurredAt = now,
-                CreatedBy = changedBy
-            });
+            _stock.Move(product, StockMovementType.SaleCancelled, item.Quantity, item.UnitPrice, item.ShopOrderId,
+                $"Order {order.OrderNo} cancelled", changedBy);
         }
 
-        foreach (var shopOrder in shopOrders)
+        foreach (var shopOrder in shopOrders.OrderBy(s => s.ShopId))
+        {
             shopOrder.Status = ShopOrderStatus.Cancelled;
+            var quantity = items.Where(i => i.ShopOrderId == shopOrder.Id).Sum(i => i.Quantity);
+            await _context.Shops.Where(s => s.Id == shopOrder.ShopId).ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.TotalSoldQuantity, x => x.TotalSoldQuantity > quantity ? x.TotalSoldQuantity - quantity : 0), cancellationToken);
+        }
 
         await WithdrawPendingOffersAsync(order.Id, cancellationToken);
 
@@ -84,6 +84,10 @@ public sealed class OrderWorkflow : IOrderWorkflow
 
         if (order.PaymentStatus == PaymentStatus.Paid)
             order.PaymentStatus = PaymentStatus.RefundPending;
+
+        // BR-87: the customer can use the coupon again.
+        foreach (var use in await _context.CouponRedemptions.Where(r => r.OrderId == order.Id && r.ReleasedAt == null).ToListAsync(cancellationToken))
+            use.ReleasedAt = now;
 
         order.CancelledAt = now;
         order.CancelReason = reason;
@@ -101,9 +105,12 @@ public sealed class OrderWorkflow : IOrderWorkflow
         var offerIds = pendingOffers.Select(o => o.Id).ToList();
         await _context.DeliveryOffers.Where(o => offerIds.Contains(o.Id) && o.Status == DeliveryOfferStatus.Pending)
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, DeliveryOfferStatus.Cancelled).SetProperty(o => o.RespondedAt, now), cancellationToken);
-        // ExecuteUpdate is already committed: tell the riders now so the offer leaves their screen.
-        foreach (var offer in pendingOffers)
-            await _realtime.PublishToUserAsync(offer.RiderUserId, RealtimeEvents.OfferWithdrawn, new { OfferId = offer.Id }, cancellationToken);
+        // Once it is committed the riders are told, so the offer leaves their screen.
+        await _transactions.AfterCommitAsync(async () =>
+        {
+            foreach (var offer in pendingOffers)
+                await _realtime.PublishToUserAsync(offer.RiderUserId, RealtimeEvents.OfferWithdrawn, new { OfferId = offer.Id }, cancellationToken);
+        });
     }
 }
 
@@ -129,9 +136,11 @@ public sealed class DeliveryChargeService : IDeliveryChargeService
 /// <summary>Order money split used at delivery (BR-50).</summary>
 public static class OrderMath
 {
-    public static decimal Commission(decimal subtotalAfterDiscount, PlatformSettingsSnapshot settings) =>
-        Money.Round(subtotalAfterDiscount * settings.CommissionFarmerPercent / 100m);
+    /// <param name="percent">The shop's own commission (BR-86, <see cref="IAgreements.PercentAsync"/>).</param>
+    public static decimal Commission(decimal subtotalAfterDiscount, decimal percent) =>
+        Money.Round(subtotalAfterDiscount * percent / 100m);
 
-    public static decimal RiderEarning(decimal deliveryCharge, PlatformSettingsSnapshot settings) =>
-        Money.Round(deliveryCharge * settings.CommissionRiderSharePercent / 100m);
+    /// <param name="percent">The rider's own share of the delivery charge (BR-86).</param>
+    public static decimal RiderEarning(decimal deliveryCharge, decimal percent) =>
+        Money.Round(deliveryCharge * percent / 100m);
 }

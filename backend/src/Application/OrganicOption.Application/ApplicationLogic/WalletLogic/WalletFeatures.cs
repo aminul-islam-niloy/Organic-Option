@@ -21,6 +21,10 @@ public class WalletModel
     public decimal CashInHand { get; set; }
     public decimal PendingWithdrawal { get; set; }
     public decimal Available { get; set; }
+    /// <summary>BR-51: the smallest amount that can be asked for.</summary>
+    public decimal MinWithdrawal { get; set; }
+    /// <summary>BR-53, riders only: above this much collected cash no new offers come.</summary>
+    public decimal? CashInHandLimit { get; set; }
 }
 
 public class WalletTransactionModel
@@ -42,6 +46,7 @@ public class WithdrawalModel
     public Guid Id { get; set; }
     public Guid WalletId { get; set; }
     public WalletOwnerType OwnerType { get; set; }
+    public Guid? RequesterUserId { get; set; }
     public string RequesterName { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public PayoutMethod Method { get; set; }
@@ -58,6 +63,7 @@ public class WithdrawalModel
 public class CashDepositModel
 {
     public Guid Id { get; set; }
+    public Guid? RiderUserId { get; set; }
     public string RiderName { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public PayoutMethod Method { get; set; }
@@ -88,7 +94,7 @@ internal static class WalletAccess
     public static IQueryable<WithdrawalModel> ToModels(this IQueryable<WithdrawalRequest> query, ICoreDbContext context) =>
         query.Select(w => new WithdrawalModel
         {
-            Id = w.Id, WalletId = w.WalletId, OwnerType = w.Wallet!.OwnerType, Amount = w.Amount, Method = w.Method,
+            Id = w.Id, WalletId = w.WalletId, OwnerType = w.Wallet!.OwnerType, RequesterUserId = w.RequestedBy, Amount = w.Amount, Method = w.Method,
             AccountNumber = w.AccountNumber, AccountName = w.AccountName, Status = w.Status, RejectionReason = w.RejectionReason,
             TransactionReference = w.TransactionReference, CreatedDateTime = w.CreatedDateTime, ReviewedAt = w.ReviewedAt, PaidAt = w.PaidAt,
             RequesterName = context.UserProfiles.Where(u => u.Id == w.RequestedBy).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault() ?? ""
@@ -103,11 +109,13 @@ public class GetMyWalletQuery : IRequest<WalletModel>
     {
         private readonly ICoreService _service;
         private readonly IWalletLedger _ledger;
+        private readonly IPlatformSettings _settings;
 
-        public Handler(ICoreService service, IWalletLedger ledger)
+        public Handler(ICoreService service, IWalletLedger ledger, IPlatformSettings settings)
         {
             _service = service;
             _ledger = ledger;
+            _settings = settings;
         }
 
         public async Task<WalletModel> Handle(GetMyWalletQuery request, CancellationToken cancellationToken)
@@ -118,10 +126,12 @@ public class GetMyWalletQuery : IRequest<WalletModel>
             var pending = await _service.Context.WithdrawalRequests.AsNoTracking()
                 .Where(w => w.WalletId == wallet.Id && (w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Approved))
                 .SumAsync(w => (decimal?)w.Amount, cancellationToken) ?? 0;
+            var settings = await _settings.GetAsync(cancellationToken);
             return new WalletModel
             {
                 Id = wallet.Id, OwnerType = wallet.OwnerType, Balance = wallet.Balance, CashInHand = wallet.CashInHand,
-                PendingWithdrawal = pending, Available = Math.Max(0, wallet.Balance - pending)
+                PendingWithdrawal = pending, Available = Math.Max(0, wallet.Balance - pending),
+                MinWithdrawal = settings.WithdrawalMinAmount, CashInHandLimit = wallet.OwnerType == WalletOwnerType.Rider ? settings.RiderCashInHandLimit : null
             };
         }
     }
@@ -196,7 +206,7 @@ public class RequestWithdrawalCommand : IRequest<Guid>
             var wallet = await WalletAccess.MyWalletAsync(_service, _ledger, request.OwnerType, cancellationToken);
             var min = (await _settings.GetAsync(cancellationToken)).WithdrawalMinAmount;
             if (request.Amount < min)
-                throw new ValidationException(nameof(Amount), $"The minimum withdrawal is ৳{min}.");
+                throw new ValidationException(nameof(Amount), ErrorMessages.WithdrawalTooSmall(min));
             if (await _service.Context.WithdrawalRequests.AnyAsync(w => w.WalletId == wallet.Id
                     && (w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Approved), cancellationToken))
                 throw new BadRequestException("You already have a withdrawal request in progress.");

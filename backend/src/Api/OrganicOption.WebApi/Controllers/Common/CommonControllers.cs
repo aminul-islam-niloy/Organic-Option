@@ -8,6 +8,8 @@ using OrganicOption.Application.ApplicationLogic.IdentityLogic.Command;
 using OrganicOption.Application.ApplicationLogic.IdentityLogic.Model;
 using OrganicOption.Application.ApplicationLogic.LookupLogic;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
+using OrganicOption.Application.ApplicationLogic.SupportLogic;
+using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Base;
 using OrganicOption.Shared.Models;
 using OrganicOption.WebApi.Infrastructure;
@@ -71,6 +73,15 @@ public class ProfileController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> UpdateLocation(UpdateMyLocationCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
+    /// <summary>BR-80: groups the user may mute and, for farmers, the shop's expiry reminder time.</summary>
+    [HttpGet]
+    public async Task<ActionResult<NotificationSettingsModel>> NotificationSettings(CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetMyNotificationSettingsQuery(), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> SaveNotificationSettings(SaveMyNotificationSettingsCommand command, CancellationToken ct) =>
+        Ok(await Mediator.Send(command, ct));
+
     [HttpPost, RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ActionResult<string>> UploadAvatar(IFormFile file, CancellationToken ct)
     {
@@ -116,6 +127,10 @@ public class LookupController : BaseController
     [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Catalog)]
     public async Task<ActionResult<IReadOnlyList<LookupItem>>> Categories(CancellationToken ct) => Ok(await Mediator.Send(new GetCategoryOptionsQuery(), ct));
 
+    /// <summary>Platform switches the apps read at start (product colour on/off, reminder defaults …).</summary>
+    [HttpGet, AllowAnonymous]
+    public async Task<ActionResult<AppConfigModel>> AppConfig(CancellationToken ct) => Ok(await Mediator.Send(new GetAppConfigQuery(), ct));
+
     [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Catalog)]
     public async Task<ActionResult<IReadOnlyList<LookupItem>>> Tags(CancellationToken ct) => Ok(await Mediator.Send(new GetTagOptionsQuery(), ct));
 
@@ -141,4 +156,37 @@ public class FeedbackController : BaseController
 {
     [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
     public async Task<ActionResult<Guid>> Create(CreateFeedbackCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+/// <summary>
+/// BR-83 help centre: requests to customer service of any app. Guests may write too; they open their request with the
+/// access key they got when they created it.
+/// </summary>
+public class SupportController : BaseController
+{
+    /// <summary>Hours, phone and e-mail of customer service; unread answers of the signed-in person.</summary>
+    [HttpGet, AllowAnonymous]
+    public async Task<ActionResult<SupportInfoModel>> Info([FromQuery] AppType app, CancellationToken ct) => Ok(await Mediator.Send(new GetSupportInfoQuery { App = app }, ct));
+
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicySupport)]
+    public async Task<ActionResult<SupportTicketCreatedModel>> Create(CreateSupportTicketCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<SupportTicketListItemModel>>> Mine(GetMySupportTicketsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpPost, AllowAnonymous]
+    public async Task<ActionResult<SupportTicketModel>> Get(GetSupportTicketQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicySupport)]
+    public async Task<ActionResult<Guid>> Reply(ReplySupportTicketCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost("{id:guid}"), EnableRateLimiting(ApiSetup.PolicySupport)]
+    public async Task<ActionResult<string>> UploadPhoto(Guid id, IFormFile file, CancellationToken ct)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new AddSupportPhotoCommand { TicketId = id, Content = stream, FileName = file.FileName, ContentType = file.ContentType }, ct));
+    }
+
+    [HttpPost, AllowAnonymous]
+    public async Task<ActionResult<bool>> Resolve(ResolveSupportTicketCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 }
