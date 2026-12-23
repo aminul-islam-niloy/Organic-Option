@@ -113,5 +113,5 @@ Entities: `ApplicationUser`, `Address`, `FarmerShop`, `Products`, `ProductTypes`
   apps use Ionic + Capacitor for mobile; admin is a desktop web app. UI: ng-zorro-antd (Ant Design) + Bootstrap grid.
 - **Auth**: Keycloak realm with roles `customer`, `farmer`, `rider`, `admin`, `super-admin`
   (`02-auth-keycloak.md`).
-- **Data**: new PostgreSQL schema (`03-database-design.md`); legacy SQL Server data migrated by an ETL tool
-  (`06-migration-plan.md`).
+- **Data**: new PostgreSQL schema (`03-database-design.md`) that starts empty — new development, there is no old
+  site and no legacy data to migrate (owner, 2026-12-22).

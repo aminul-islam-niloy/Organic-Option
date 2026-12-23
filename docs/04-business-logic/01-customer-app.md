@@ -16,6 +16,7 @@ Role: `customer`. Guest browsing is allowed; login is required for cart, checkou
 | C6 | Product detail | Images, price, discount, unit, stock, freshness (harvested/expires), shop link, add to cart with quantity | `PublicCatalog/GetProduct`, `CustomerCart/Add` | BR-11, BR-12 |
 | C7 | Cart | Items grouped by shop, change quantity, remove, see per-shop subtotal; invalid items flagged | `CustomerCart/Get`, `Update`, `Remove`, `Clear` | BR-10, BR-11 |
 | C8 | Checkout | Choose/add address (map pin), see delivery charge quote per shop, choose COD or Card, note, place order | `CustomerAddress/*`, `CustomerCheckout/Quote`, `CustomerCheckout/PlaceOrder` | BR-12–BR-17, BR-20/21 |
+| C8a | Coupon | Type a code or choose from the coupons for the cart, with the saving or the reason why not; coupons on the shop page and (platform) on the home page can be chosen before; code and saving on the order, slip and e-mail | `CustomerCoupon/ForMyCart`, `PublicCoupon/GetAll`, `couponCode` in `Quote` and `PlaceOrder` | BR-87 |
 | C9 | Payment | Redirect to Stripe Checkout (in-app browser on mobile); return page polls payment status | `CustomerPayment/CreateSession`, `CustomerPayment/Status` | BR-21 |
 | C10 | My orders | List with status chips; filter active/completed/cancelled | `CustomerOrder/GetAll` | |
 | C11 | Order detail & tracking | Timeline (status history), shop orders, items, charges, rider name/phone/vehicle once assigned, live rider location on map while on delivery, delivery OTP, cancel button when allowed | `CustomerOrder/Get`, `CustomerOrder/Track`, `CustomerOrder/Cancel` | BR-02, BR-17, BR-43 |
@@ -24,10 +25,12 @@ Role: `customer`. Guest browsing is allowed; login is required for cart, checkou
 | C14 | Notifications | Inbox, unread badge, mark read/all read | `Notification/*` + SignalR | BR-74 |
 | C15 | Blog & tips | Published posts for customers (health, news), market price list | `PublicContent/Blogs`, `PublicContent/Blog`, `PublicContent/MarketPrices` | BR-72/73 |
 | C16 | Profile | Name, phone, avatar, language (en/bn), addresses, change password, logout, delete account request | `Profile/*`, `CustomerAddress/*`, `Authentication/ChangePassword` | |
-| C17 | Help & feedback | Send feedback/complaint (optionally about an order) | `Feedback/Create` | |
+| C17 | Help centre (`/help`, `/help/tickets`, `/help/tickets/:id`; help icon in the top bar) | Search the questions, write to us (also from an order), chat with customer service with photos, my requests, mark as solved + stars; guests with name + e-mail and the link from the e-mail; feedback | `Support/Info`, `Create`, `Mine`, `Get`, `Reply`, `UploadPhoto`, `Resolve`; `PublicContent/Faq`, `Page`, `Feedback/Create` | BR-83 |
 | C18 | Become a seller / rider | Shortcut that opens the farmer/rider app store link or calls onboarding | `Onboarding/Apply` | auth §4.4 |
 | C20 | Request order (planned, RQ-09) | Own list without picking products: rows of name (category suggestion), quantity, unit, expected price; address; "any shop nearby" or a chosen shop; live estimate (subtotal, delivery ৳min–max, total); my requests with the shops' quotes side by side → accept → payment → normal order page. Entry: top bar, home card, empty search ("Can't find it? Request it"), shop page | `CustomerOrderRequest/Estimate`, `Create`, `GetAll`, `Get`, `Cancel`, `AcceptQuote` | BR-46, BR-14 |
 | C19 | Auth | Login, register, verify email notice, forgot password | `Authentication/*` with `appType = Customer` | auth §4 |
+| C21 | Reports (`/reports`) | Orders, spending and wallet for a period: print, CSV, PDF; slip of one order on its page | `CustomerReport/Get`, `Csv`, `Pdf` | BR-84 |
+| C22 | Flash sale (`/sales`, `?campaign=`) | All products in a flash sale, nearest first, campaigns on top with countdown; row and campaigns on Home; countdown and quantity left on cards and the product page; split price in cart and checkout | `PublicSale/Campaigns`, `PublicCatalog/SearchProducts` (`onSale`, `saleCampaignId`) | public (BR-88) |
 
 ## Key flows
 

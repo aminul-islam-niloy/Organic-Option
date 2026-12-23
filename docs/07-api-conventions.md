@@ -56,6 +56,7 @@
 | `OfferWithdrawn` | `{ offerId }` — expired, cancelled with the order, or taken | rider |
 | `OrderStatusChanged` | `{ orderId, status }` — sent after **every** saved status change (`OrderStatusRealtimeInterceptor` reads the new `OrderStatusHistory` rows) | customer, farmers of the order, assigned rider |
 | `RiderLocation` | `{ orderId, latitude, longitude, at }` | customer of the order |
+| `SupportMessage` | `{ ticketId }` — new line or new status of a help request; the client reads the request again | the person, the assigned member or the customer service team |
 
 Events raised in the worker (offer expiry / re-dispatch, unpaid-order expiry, notifications) reach the clients through
 the PostgreSQL `LISTEN/NOTIFY` relay (ADR-17). Realtime is best effort: clients refetch after a reconnect and keep a

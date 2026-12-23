@@ -4,7 +4,8 @@
 
 Rebuild, don't refactor in place: the legacy MVC app stays read-only in `legacy/OrganicOption.Mvc` as the
 functional reference. Business rules are ported feature by feature into commands/queries with unit tests, the
-schema is redesigned for PostgreSQL, and legacy data is moved once by an ETL tool at cut-over.
+schema is redesigned for PostgreSQL. **No data migration** (owner, 2026-12-22): Organic Option is new development —
+there is no live old site and no data to move; the database starts empty (seed data, demo data only for local tests).
 
 ## 2. Phases
 
@@ -15,7 +16,7 @@ schema is redesigned for PostgreSQL, and legacy data is moved once by an ETL too
 | **P2 Delivery & money** | Rider onboarding, shifts, location, dispatch offers + worker expiry, delivery confirm, wallet ledger, withdrawals, cash deposits, Stripe card payments + webhook | Full order lifecycle including wallet postings verified by integration tests |
 | **P3 Admin & content** | Admin endpoints (users, verification, orders, dispatch monitor, payments, finance), blog, market prices, feedback, reviews, dashboards, settings | Every legacy admin feature has an API equivalent |
 | **P4 Frontend** | Angular workspace, shared libs, four apps (customer → farmer → rider → admin) | Apps run separately against the API |
-| **P5 Data migration & cut-over** | ETL legacy SQL Server → PostgreSQL + Keycloak, rehearsal, go-live | Row counts and balances reconciled; legacy switched off |
+| **P5 Data migration** | **Dropped** (owner, 2026-12-22): new development — no old site, no data to move | — |
 | **P6 Enhancements** | SSLCommerz (bKash/Nagad), FCM push, Google Maps routing, PostGIS, refunds, multi-order batching, recommendations | per ticket |
 
 ## 3. Legacy feature → new module checklist
@@ -53,37 +54,18 @@ schema is redesigned for PostgreSQL, and legacy data is moved once by an ETL too
 | User/Deshboard (charts, revenue, rider dues, farmers, riders, lockout) | `AdminDashboard/*`, `AdminRider/CashDues`, `AdminUser/SetStatus`, `FarmerDashboard`, `RiderDashboard` | BE-087 |
 | Identity pages (register/login/confirm email/2FA/external login) | Keycloak + `Authentication/*` | BE-020, BE-021 |
 
-## 4. Data migration (P5)
+## 4. Data migration (P5) — not needed
 
-Tool: `tools/OrganicOption.LegacyMigrator` (console, .NET 10) reading SQL Server with `Microsoft.Data.SqlClient`
-and writing PostgreSQL through the new `CoreDbContext`.
-
-1. **Users** → export AspNetUsers with roles → create Keycloak users via Admin API (`emailVerified` kept, no
-   password: `requiredActions = [UPDATE_PASSWORD]`, email sent at go-live) → insert `UserProfiles` with the new
-   Keycloak id; keep a `LegacyIdMap` table (legacy key → new uuid) for all entities during the run.
-2. **Lookups** → ProductTypes → ProductCategories (DeliveryClass mapping), SpecialTag → ProductTags.
-3. **Shops** → FarmerShop → Shops + FarmerProfiles (Approved); upload `CoverPhoto` bytes as files.
-4. **Products** → Products + ProductImages (copy files from legacy `wwwroot/Images`).
-5. **Riders** → RiderModel → RiderProfiles (Approved), Shifts → RiderShifts.
-6. **Orders** → Orders + ShopOrders + OrderItems (split by product shop), Delivery → Deliveries, statuses
-   mapped (`Onlist → Placed`, `OrderTaken → RiderAssigned`, `Processing → RiderAssigned`, `OnDelivary →
-   OnDelivery`, `Delivered → Delivered`).
-7. **Money** → opening balances: Wallet per farmer (`ShopRevenue`) and rider (`Revenue` → Balance, `RiderDue`
-   → CashInHand) with one `Adjustment` transaction "Legacy opening balance"; withdrawals history imported.
-8. **Content** → BlogPosts, ProductPrices → MarketPrices, FeedBack, Notifications (last 90 days), ShopReview,
-   Favorite.
-9. **Reconcile**: row counts per table, sum of balances, sum of order totals per month; report written to
-   `tools/OrganicOption.LegacyMigrator/reports/`.
-
-Rehearse on a copy at least twice; cut-over = freeze legacy, final run, DNS switch, send "set your password"
-emails.
+Owner decision 2026-12-22: Organic Option is new development. There is no live old site and no legacy data to move,
+so there is no migrator, rehearsal or cut-over. The database starts empty: reference data comes from the seed
+(`SeedData*.cs`); local testing uses `backend/tests/e2e/seed_dev_users.py` and `seed_demo_shops.py`. The legacy code
+is only a feature reference (§3). The earlier ETL plan is in git history.
 
 ## 5. Risks
 
 | Risk | Mitigation |
 |---|---|
 | Keycloak not reachable from mobile networks | Backend-mediated login (only API is public); health checks |
-| Legacy data inconsistencies (orders without shop, negative revenue) | Migrator logs and skips with report; manual fix list |
 | Dispatch logic under real load | Advisory locks, unique delivery per order, load test with k6 (BE-099) |
 | Payment webhook missed | Reconciliation job polling Stripe for sessions `PendingPayment` > 10 min |
 | Leaked legacy secrets | Rotate before any deployment |

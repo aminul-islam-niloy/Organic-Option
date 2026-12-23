@@ -23,12 +23,17 @@ no Ionic. Roles: `admin` (operations) and `super-admin` (admins, settings, destr
 | A14 | Withdrawals | Queue (pending/approved), approve, reject (reason), mark paid (reference); history with monthly totals | `AdminWithdrawal/GetAll`, `Approve`, `Reject`, `MarkPaid` | admin |
 | A15 | Cash deposits | Rider COD deposits: confirm/reject; netting settlement | `AdminCashDeposit/GetAll`, `Confirm`, `Reject`, `SettleByNetting` | admin |
 | A16 | Wallets | Any wallet ledger; manual adjustment with reason | `AdminWallet/Get`, `AdminWallet/Adjust` | super-admin |
-| A17 | Blog / farmer aid | Create/edit/publish/archive posts, audience, category, cover image | `AdminBlog/*` | admin |
+| A17 | Blog / farmer aid | Create/edit/publish/archive posts in English and Bangla (one is enough), audience, category, branch, cover image upload; pages (terms, privacy …) and questions | `AdminContent/*` | admin |
 | A18 | Market prices | Daily price list per product/unit/market; copy yesterday's list | `AdminMarketPrice/*` | admin |
 | A19 | Reviews | Hide/unhide reviews | `AdminReview/GetAll`, `SetHidden` | admin |
-| A20 | Feedback | Inbox, change status, respond | `AdminFeedback/*` | admin |
+| A20 | Feedback | Inbox with search, change status, respond (the e-mail is in the language of the person) | `AdminSupport/Feedbacks`, `RespondFeedback` | support, admin |
+| A23 | Customer service (`/support`) | Queue by status with counts, mine / nobody yet, search and filters; conversation with photos, team notes, answers taken from the help centre, assign, priority, topic, solve; the person, their orders and other requests beside it | `AdminSupport/GetAll`, `Counts`, `Get`, `Answer`, `UploadPhoto`, `Update`, `Agents`, `Answers` | support, admin |
 | A21 | Settings | Platform settings (commission, rider share, dispatch timeout/radius, cash limit, min withdrawal, OTP) and delivery-charge rules | `AdminSettings/*` | super-admin |
 | A22 | Audit | Login logs, order status history search | `AdminAudit/*` | super-admin |
+| A24 | Coupons (`/coupons`) | Coupons paid by the platform (all shops or one, also free delivery); coupons of the shops to look at, stop or start | `AdminCoupon/GetAll`, `Save`, `Change` | admin (BR-87) |
+| A25 | Reports (`/reports`) | All reports, for the whole marketplace or one shop: print, CSV, PDF; product import for a shop on `/products` | `AdminReport/Get`, `Csv`, `Pdf`, `AdminProduct/Import/{shopId}` | admin (BR-84, BR-85) |
+| A26 | Commission and agreements | Percent and signed agreements on the shop and rider sheet (new percent from a day), percent at the approval, texts with versions under Content → Agreements | `AdminAgreement/*` | admin (BR-86) |
+| A27 | Flash sales (`/sales`) | Campaigns: make, change, stop, start, delete; all flash sales of the shops to look at or stop, filter by shop | `AdminSale/Campaigns`, `SaveCampaign`, `ChangeCampaign`, `GetAll`, `Change` | admin (BR-88) |
 
 ## Rules specific to admins
 

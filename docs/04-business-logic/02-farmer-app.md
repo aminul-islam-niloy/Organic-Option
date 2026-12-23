@@ -32,7 +32,11 @@ expected: large buttons, Bangla by default, few steps per task, voice-friendly l
 | F16 | Reviews | Shop reviews and rating | `FarmerShop/Reviews` | |
 | F17 | Farmer aid & prices | Blog posts with audience Farmer (crop disease, best practices), daily market prices | `PublicContent/*` | BR-72/73 |
 | F18 | Notifications | New order, rider assigned, expiring product, withdrawal status | `Notification/*` + SignalR | BR-74 |
-| F19 | Profile & help | Profile, language, password, feedback | `Profile/*`, `Feedback/Create` | |
+| F19 | Profile & help | Profile, language, password; help centre with chat (same pages as C17, topics for shops), feedback | `Profile/*`, `Support/Info`, `Create`, `Mine`, `Get`, `Reply`, `UploadPhoto`, `Resolve`; `PublicContent/Faq`, `Page`, `Feedback/Create` | BR-83 |
+| F20 | Coupons (`/coupons`) | List by state with uses and money given, make and change (percent or taka, highest amount, smallest order, own products, first order, days, limits, shown or only with the code), stop, start, delete unused ones | `FarmerCoupon/GetAll`, `Save`, `Change` | BR-87 |
+| F21 | Agreement (`/agreement`) | Read the text with the own commission %, sign with name and drawn signature, signed copies as PDF; banner while it is not signed | `FarmerAgreement/Get`, `Sign`, `Signed`, `Pdf` | BR-86 |
+| F22 | Reports to print and save (`/reports/export`) | Orders, sales, products, stock, withdrawals, wallet … for a period (up to 366 days): print, CSV, PDF; order slip on the orders board (area only, no phone or street); product import from CSV on the products page | `FarmerReport/Get`, `Csv`, `Pdf`, `FarmerProduct/Import`, `ImportSample` | BR-84, BR-85 |
+| F23 | Flash sale (`/sales`, `?id=`, `?product=`) | Campaigns to join; own sales by state with sold quantity and amount; make and change (product, price with the allowed range, limits, times), stop, delete | `FarmerSale/GetAll`, `PriceGuide`, `Save`, `Change`, `Campaigns` | farmer (BR-88) |
 
 ## Key flows
 

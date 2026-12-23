@@ -12,7 +12,7 @@ four apps and inside Capacitor.
 | Realm | `organic-option-dev` (`organic-option-stg`, `organic-option` for staging/prod) | `communitrader-dev` |
 | API client | `organic-option-api`: confidential, **Direct access grants ON**, Standard flow OFF, secret → `Keycloak:ClientSecret` | `communitrader-api` |
 | Admin client | `backend-admin`: confidential, **Service accounts ON**, service-account roles `realm-management: manage-users, view-users, query-users`, secret → `Keycloak:AdminSecret` | `backend-admin` |
-| Realm roles | `customer`, `farmer`, `rider`, `admin`, `super-admin` | role/user-type in DB |
+| Realm roles | `customer`, `farmer`, `rider`, `support`, `admin`, `super-admin` | role/user-type in DB |
 | Default role | `customer` is **not** a default role; the API assigns roles explicitly at registration | — |
 | Protocol mappers (client scope `organic-option-api-scope`, added to `organic-option-api`) | `realm roles` → claim `roles` (multivalued, access token); audience mapper → `organic-option-api` | `RoleClaimType = "roles"` |
 | Login settings | Login with email ON, duplicate emails OFF, verify email ON, brute-force detection ON | same |
@@ -71,6 +71,7 @@ JWT bearer validation (`Program.cs → AddKeycloakAuthentication`), mirroring th
 | `customer` | customer-app | `[AuthorizeCustomer]` | Given at customer registration |
 | `farmer` | farmer-app | `[AuthorizeFarmer]` | Given at farmer registration; selling needs an **approved** `FarmerProfile` (checked in handlers) |
 | `rider` | rider-app | `[AuthorizeRider]` | Given at rider registration; receiving offers needs an **approved** `RiderProfile` |
+| `support` | admin-app | `[AuthorizeSupport]` (support, admin or super-admin) | Customer service: help requests and feedback only (BR-83). A realm made before 2026-12-23 gets the role with `python realm/sync_roles.py` (Keycloak repo) |
 | `admin` | admin-app | `[AuthorizeAdmin]` (admin or super-admin) | Created by a super-admin only |
 | `super-admin` | admin-app | `[AuthorizeSuperAdmin]` | Seeded; manages admins and platform settings |
 
@@ -97,8 +98,13 @@ API → App   { access_token, refresh_token, expires_in, loginInfo { userId, ema
 
 The Angular `IdentityService` stores tokens (Capacitor Preferences on mobile, localStorage on web), adds
 `Authorization: Bearer` in an interceptor, refreshes 5 minutes before expiry and on a 401 (single in-flight
-refresh), and logs out after 30 minutes of inactivity — the same behaviour as the reference
-`identity.service.ts` / `identity.interceptor.ts`.
+refresh) — the same behaviour as the reference `identity.service.ts` / `identity.interceptor.ts`. A refresh that
+cannot reach the API is tried again after 15 seconds; only a refused one ends the session.
+
+**Idle log-out** (`IdleLogoutService`, FE-003b): a signed-in user is logged out after 30 minutes without activity in any
+tab of the app; a dialog asks one minute before. The login page then says why and returns to the same page. Off for the
+customer app on a phone, never while a rider is on shift or has a delivery; guests are not affected. Settings per app:
+`provideOrganicCore(environment, { idleLogout: { minutes, onDevice, asksForWork } })`.
 
 ### 4.2 Refresh / logout
 

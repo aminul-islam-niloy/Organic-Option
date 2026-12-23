@@ -147,7 +147,8 @@ used by login/refresh and by the role guard.
   the onboarding slice.
 - Silent refresh 5 min before expiry (at most 20 % of the token lifetime for short Keycloak tokens); a 401 triggers
   one shared refresh and a retry; a failed refresh logs out with `?reason=session_expired`.
-- Idle logout after 30 min (not on device for the customer app) — not built yet.
+- Idle logout after 30 min (`IdleLogoutService` + `oo-idle-dialog`; not on device for the customer app, never for a rider
+  on shift or with a delivery): see `02-auth-keycloak.md` 4.1.
 
 ## 5. Conventions
 

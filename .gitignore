@@ -375,3 +375,9 @@ backend/**/logs/
 
 # local server logs from scripts/start-all.ps1
 logs/
+
+# OSRM road data (built by infra/routing/prepare.ps1)
+infra/routing/data/
+
+# Photos of the demo shops (downloaded by seed_demo_shops.py, list in demo_photos.json)
+backend/tests/e2e/.photo-cache/

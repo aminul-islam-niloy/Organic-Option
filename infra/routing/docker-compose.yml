@@ -1,0 +1,17 @@
+# Local road router for Organic Option (OSRM, BSD-2; data © OpenStreetMap contributors, ODbL).
+# Live order tracking and rider navigation ask the API, the API asks this router (RoutingSettings in appsettings);
+# clients never call it directly, so customer locations stay on our servers. Algorithm: MLD (multi-level Dijkstra),
+# shortest routes in milliseconds. Build the data first: powershell -File infra/routing/prepare.ps1
+#
+#   cd infra/routing && docker compose up -d
+#   test: http://localhost:5005/route/v1/driving/90.3760,23.7465;90.4125,23.8103?overview=false
+services:
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    container_name: organic-osrm
+    restart: unless-stopped
+    command: osrm-routed --algorithm mld --max-table-size 500 /data/bangladesh-roads.osrm
+    volumes:
+      - ./data:/data:ro
+    ports:
+      - "5005:5000"

@@ -1,7 +1,8 @@
 # Organic Option — repository guide
 
-Farmer-to-customer marketplace with its own rider network. Being rebuilt from a legacy ASP.NET Core 6 MVC app
-(`legacy/OrganicOption.Mvc`, reference only — do not modify) into:
+Farmer-to-customer marketplace with its own rider network. New development: there is no live old site and no data to
+migrate (owner). The old ASP.NET Core 6 MVC code in `legacy/OrganicOption.Mvc` is a feature reference only — do not
+modify. Parts:
 
 - `backend/` — ASP.NET Core 10 Web API + worker, clean architecture (Communitrader patterns), PostgreSQL + PostGIS, Keycloak.
 - Keycloak lives in its own repo: `D:\Web Application\keycloak` (realm builder + render script + docker compose; official image, no theme).
@@ -41,10 +42,12 @@ dotnet run --project src/Worker/OrganicOption.Worker
 # Keycloak (separate repo): cd "D:/Web Application/keycloak" && python realm/render_realm.py organic-option .env && docker compose up -d
 # Object storage (S3-compatible, SeaweedFS): cd infra/object-storage && docker compose up -d   # :8333
 # Mail catcher (Mailpit, all local e-mails): cd infra/mail && docker compose up -d   # SMTP :1025, inbox http://localhost:8025
+# Road router (OSRM, BR-78; Bangladesh graph built once by prepare.ps1, ~1.3 GB, gitignored): cd infra/routing && docker compose up -d   # :5005; without it the API draws straight lines
 # Stripe test keys: dotnet user-secrets (WebApi); card payments complete via CustomerPayment/Confirm without the Stripe CLI
 # Local login accounts (customer@/farmer@/rider@organicoption.local, list in D:/Web Application/LOCAL_LOGINS.md): python tests/e2e/seed_dev_users.py "D:/Web Application/keycloak/.env"
 # Demo shops around Dhaka (0.3–41 km, for /shops, distance filter, map): python tests/e2e/seed_demo_shops.py "D:/Web Application/keycloak/.env"
-# E2E (API + worker running): python tests/e2e/e2e_flow.py "D:/Web Application/keycloak/.env"; same for tests/e2e/e2e_scenarios.py
+# E2E (API + worker running): python tests/e2e/e2e_flow.py "D:/Web Application/keycloak/.env"; same for tests/e2e/e2e_scenarios.py, e2e_help_moderation.py, e2e_tracking_reminders.py (up to 6 min), e2e_support.py, e2e_complaints.py, e2e_cart_rush.py (100 customers at once, ~40 s), e2e_reports.py, e2e_agreement.py, e2e_coupons.py, e2e_sales.py, e2e_gaps.py, e2e_accounts.py <links|password|apply|close|users>, e2e_admin_ops.py <dispatch|payments|charges|mails>; wait ~45 s between scripts (sign-in limit), afterwards hide_test_shops.py
+# What is still open: python scripts/tracker_status.py [--short | --area rq | --status todo | --priority P1 | --md | --json]
 ```
 
 Use the skill `.claude/skills/organic-option-backend` for any backend change and

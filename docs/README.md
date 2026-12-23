@@ -8,7 +8,7 @@
 | 03 | [Database design](03-database-design.md) | Schemas, tables, conventions (PostGIS, enums, indexes), legacy mapping |
 | 04 | [Business logic](04-business-logic/) | Shared rules (BR-xx) + customer, farmer, rider and admin apps |
 | 05 | [Frontend architecture](05-frontend-architecture.md) | Angular monorepo, Ionic/ng-zorro/Bootstrap, auth, push, i18n |
-| 06 | [Migration plan](06-migration-plan.md) | Phases, legacy feature map, data migration |
+| 06 | [Migration plan](06-migration-plan.md) | Phases, legacy feature map (no data migration — new development) |
 | 07 | [API conventions](07-api-conventions.md) | Routes, responses, errors, realtime events |
 | — | [Task tracker](TASK_TRACKER.md) | Tasks, priorities, status |
 | — | [Business guide (বাংলা)](business/organic-option-business-guide-bn.md) | How to run the business in a local area: profitability, funding, 90-day plan, student riders, shop partners, drones (also as .docx) |

@@ -43,7 +43,8 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
   reject with a note, or approve with who is at fault (platform / shop / rider / customer), the refund (≤ the items'
   value) and an action on the shop (none / warning / fine). The fine is taken from the farmer wallet at once; this many
   fines (`Complaint.FinesBeforeSuspension`, 3) within `Complaint.FineWindowDays` (90) suspend the shop. A complaint is
-  refunded at once; a return waits until the shop (or an admin) confirms the goods are back. Refund → customer wallet;
+  refunded at once; a return waits until the shop (or an admin) confirms the goods are back and says how much of each
+  item is good enough to sell again (`Restock`, `StockMovement Returned`; not more than was returned). Refund → customer wallet;
   it is paid by whoever is at fault (farmer / rider wallet, else the platform). Return delivery charge: paid by the
   farmer when the shop is at fault, otherwise kept from the customer's refund. Rider pickup of returns: later (part I).
   A fine, refund or return charge may take a farmer / rider wallet below zero — a debt paid off by later earnings;
@@ -65,18 +66,36 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
   accepted at once (BR-37 — the quote is the shop's yes), payment and dispatch as usual (BR-38 with the line weights);
   the other quotes close. The expected price is only a guide (OD-8). Unanswered requests and quotes expire (worker
   `sales.order_request_expiry`); the customer may cancel an open request at any time.
-- **BR-03** Cancelling restores stock (`StockMovement SaleCancelled`) and cancels pending offers and the delivery.
+- **BR-03** Cancelling restores stock (`StockMovement SaleCancelled`) and cancels pending offers and the delivery. The
+  products are locked first, so many cancels at the same moment all count, and a second cancel changes nothing (BR-82).
 
 ## 2. Checkout and pricing
 
 - **BR-10** The cart may contain products from several shops; the order is split into one `ShopOrder` per shop.
 - **BR-11** A product is orderable only if: product `Active` and `IsAvailable`, not expired (`ExpiresAt > now`),
-  shop `Active` and `IsOpen`, quantity ≥ `MinOrderQuantity` and ≤ `StockQuantity`.
+  shop `Active` and `IsOpen`, quantity ≥ `MinOrderQuantity` and ≤ what is free for this customer (`StockQuantity` minus
+  what is kept in other customers' carts, BR-82).
 - **BR-12** Unit price at checkout = `UnitPrice × (1 − DiscountPercent/100)`, rounded to 2 decimals; prices are
   snapshotted into `OrderItems` (later product edits do not change existing orders).
-- **BR-13** Stock is reserved at checkout: `StockQuantity −= qty`, `SoldQuantity += qty`, `StockMovement Sale`,
-  all in the same transaction as the order; a concurrent update (xmin conflict) is retried once, then the
-  customer gets "stock changed, please review your cart".
+- **BR-13** Stock leaves the shop when the order is placed: `StockQuantity −= qty`, `SoldQuantity += qty`,
+  `StockMovement Sale`, all in the same transaction as the order, with the products locked (BR-82). Before that the cart
+  only keeps goods for a time. `PlaceOrder` carries a `ClientRequestId`: the same id again returns the first order.
+- **BR-82 Cart holds (owner 2026-12-23)** Goods in a cart are kept for the customer for `Cart.HoldMinutes` (15; 0 = off),
+  from opening the checkout for `Cart.CheckoutHoldMinutes` (10), never longer than both together without a new "keep for
+  me again".
+  1. A hold is only a time on the cart line (`CartItems.HeldUntil`). It is **never** taken from `StockQuantity`, so it
+     ends by itself: no job has to give anything back and nothing can get lost. Free for a customer = stock − running
+     holds of the others.
+  2. First come, first served: with 10, 5 or 1 left and 100 customers at once exactly 10, 5 or 1 get the goods. The
+     others get 409 with the reason (`CartProblemType`: sold out, only N left, in other customers' carts …).
+  3. Changing the quantity does not start the time again; taking less is always possible. When the time is over the line
+     stays in the cart and may be kept again if the goods are still there.
+  4. Every stock change (order, cancel, return, farmer) goes through `IStockService` inside one transaction
+     (`ITransactionRunner`). Lock order: the customer's cart → products sorted by id → shops, so checkouts with the same
+     products in another order cannot block each other for ever. Waiting longer than 5 s → 409 "please try again".
+  5. The farmer's stock always wins: if the farmer lowers it, the newest holds that no longer fit end first.
+  6. A line shows its price of today, the price when it was added if it changed, and what the discount saves.
+  7. Cart lines nobody touched for `Cart.KeepDays` (30) are removed (worker `sales.cart_cleanup`).
 - **BR-14 Delivery charge** (legacy-compatible, rules from `config.DeliveryChargeRules`):
   1. For each shop: `d = haversine(delivery location, shop location)` in km.
   2. `base(d)`: ≤5 → 50, ≤10 → 100, ≤20 → 150, ≤50 → 200, >50 → 300.
@@ -125,7 +144,8 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
   index on `Deliveries.OrderId` guarantees one rider per order.
 - **BR-35** Decline or expiry (worker every 10 s): offer `Declined/Expired`, next rider is tried immediately.
 - **BR-36** No eligible rider: retry every 60 s; after `Dispatch.MaxAttempts` offers or 30 minutes the admins
-  get an alert; admin can assign a rider manually or cancel.
+  get an alert; admin can assign a rider manually or cancel. After `Dispatch.StopAfterAttempts` tries the automatic
+  search stops (the order stays `Placed`) and the admins are told once; assigning or re-dispatching starts it again.
 - **BR-37** Shop acceptance (standard flow, 2026-12-06): a new order (after payment for card orders) waits for
   every shop in it — ShopOrder `Pending` ("waiting for the shop"), the farmer gets "new order". Accept →
   `Preparing`, `AcceptedAt` set, customer notified "shop confirmed"; the rider search (BR-30…) starts only when
@@ -183,7 +203,7 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
 
 - **BR-50 Postings on `Delivered`** (single transaction, `WalletTransactions` row per movement):
   - Farmer wallet (per ShopOrder): `+ FarmerEarning` where `FarmerEarning = Subtotal − Discount − Commission`,
-    `Commission = Subtotal × Commission.FarmerPercent / 100`.
+    `Commission = (Subtotal − Discount) × the shop's own % / 100` (BR-86).
   - Platform wallet: `+ Commission` and `+ (DeliveryCharge − RiderEarning)`.
   - Rider wallet: `+ RiderEarning` to `Balance`; for COD also `CashInHand += Order.Total` (`CashCollected`).
 - **BR-51** Withdrawals only from `Balance` (never `CashInHand`). Amount ≥ `Withdrawal.MinAmount` and
@@ -218,6 +238,126 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
 - **BR-74** Notifications: stored in DB (text rendered in the recipient's language), pushed via SignalR group
   `user:{sub}` and FCM to the user's registered devices (offers are data-only high-priority pushes so the rider app can
   show the 60 s offer screen).
+- **BR-75 Information pages and help centre (owner 2026-12-22)** Terms, privacy policy, refund policy, about and the
+  FAQ are admin-managed per app (`Audience` flags customer / farmer / rider), English + Bangla, markdown. For one
+  address (slug) the page written for fewer apps wins (rider terms over shared terms). Unpublished pages and questions
+  are hidden. The seeded texts are a starting point — the owner (and a lawyer) must review them before launch.
+- **BR-76 Shop notice** A shop may show one notice (≤ 1000 characters: delivery days, minimum quantities, packing …) on
+  its shop page, product pages and its group in the cart. No phone numbers for selling outside the app.
+- **BR-77 Product moderation** Every new listing, every change of name / description / category and every new photo
+  puts the product in the admin's review queue (`ReviewedAt` empty). Names and descriptions are checked against the
+  setting `Catalog.BannedTerms` (English: whole words, plural allowed; Bangla: start of a word, suffixes allowed);
+  hits only flag the product — an admin decides. Admins can correct name, description and category (the farmer gets
+  the note), block with a reason (hidden from customers; the farmer cannot edit it) and unblock; the farmer is notified
+  each time. Editing a product sends it back to the queue.
+- **BR-78 Live tracking (backend BE-126; app maps next)** After pickup the customer sees the rider on the road route from the
+  shop to the address (passed part coloured); the rider gets the shortest road route to the shop and on to the
+  customer, re-planned when they leave it. Routes come from our own router (OSRM on OpenStreetMap data) through the
+  API, so locations never go to third parties. When the rider is within `Delivery.NearbyNotifyMeters` (400 m) of the
+  address the customer gets one `rider_nearby` notification per delivery. The rider can call the customer from the
+  delivery screen. Shops still to visit are taken in the order with the least total travel time (all orders tried up
+  to 7 shops); a rider more than 75 m from the planned road gets a new route from where they are. Arrival times use
+  the router's time but never a speed above `Dispatch.AverageSpeedKmh`, plus `Dispatch.HandlingMinutes` per shop.
+- **BR-79 Farmer aid, rider tips, news & offers** Admin-written posts per app: farmers get categories such as
+  diseases & remedies, seeds / medicine / tools, farming tips and farmer aid, tagged with a branch of agriculture
+  (rice & crops, vegetables, fruits, fisheries, livestock, poultry, dairy, beekeeping); riders get delivery tips and
+  ways to earn more; customers get news and offers. Admins also publish price ranges of farm inputs and services
+  (`AgriInputPrices`: crop medicine, fertilizer, seed, feed, animal medicine, tools, machine rent, services). Feedback
+  can be sent by guests and signed-in users.
+- **BR-80 Expiry reminders and notification settings** A farmer is reminded once per expiry time
+  (`Product.ExpiryReminderSentAt`, reset when the expiry changes) a number of hours before a product expires: the
+  shop's own `ExpiryReminderHours`, else the setting `Catalog.ExpiryReminderHours` (24). Users may mute groups of
+  notifications (product alerts, money, reviews, news); orders, rider offers and account notices are never muted.
+- **BR-83 Help centre and customer service (owner 2026-12-23)** Every app has a help icon in its top bar: questions and
+  answers, news / tips, terms and privacy (all edited by the admin, English + Bangla), and **Write to us**.
+  1. A request gets a number `HC-000001` and is a chat. Status: `open` (we must answer) → `answered` → `resolved` →
+     `closed`. When the person writes again it is open again; a closed one takes no more messages (409).
+  2. Guests of the customer app write with name and e-mail. The link in the e-mail carries a key that opens only this
+     request (`AccessKey`, stored encrypted); the app keeps the key and takes it out of the address. No photos for guests.
+  3. Topic "Safety & rules" starts with high priority. The queue shows urgent, then high, then the oldest message first.
+  4. New line from the person: the assigned member is told; nobody assigned → everybody in customer service; nobody
+     there → the admins. A notification comes for the first unread line only; the chat itself is live
+     (`SupportMessage`). Guests get the answer by e-mail.
+  5. Team notes are never sent to the person. The person may mark a request as solved and give 1–5 stars.
+  6. At most 10 open requests per person or guest e-mail, 20 photos per request.
+  7. After `Support.AutoCloseDays` (7) quiet days an answered request counts as solved and a solved one is closed
+     (worker `content.support_auto_close`, every hour).
+  8. Role `support` (customer service) signs in to the admin app and sees requests and feedback only; everything else
+     answers 403. A super-admin gives and takes the role or invites a new member (link to set the password by e-mail).
+  9. Opening hours, phone and e-mail are settings; an empty phone or e-mail is not shown.
+- **BR-84 Reports on screen, on paper and as files (owner 2026-12-23)** Every app has the same report page: choose a report
+  and a period, look at it, print it, save it as CSV or PDF. One table (`ReportModel`) is the source of all four.
+  1. Farmer: orders, sales by day, sales by product, wallet statement, withdrawals, product list, stock changes. Rider:
+     deliveries, wallet, withdrawals, cash deposits. Customer: orders, bought products, wallet. Admin: orders, sales by
+     day / shop / product, products, rider earnings, payments, withdrawals, cash deposits; some for one shop only.
+     Everybody else's report: 422 or 403. The owner of the data always comes from the login, never from the request.
+  2. Days are Bangladesh days, first and last included, at most 366. Without days: the last 30.
+  3. Orders count by the day they were placed, sales by the day they were delivered. Cancelled orders are listed without
+     amounts, so they are in no total.
+  4. Account numbers show only the last four digits.
+  5. At most 5,000 rows on the screen and in the PDF (then "choose a shorter period"), 50,000 in the CSV.
+  6. CSV: UTF-8 with BOM (Excel shows Bangla), plain numbers and ISO days; a text that begins like a formula gets a `'`.
+  7. Order slip: one order on paper. The farmer's slip has only the goods of the own shop.
+- **BR-85 Product import (owner 2026-12-23)** A farmer (own shop) or an admin (any shop) brings products in from a CSV file:
+  the sample file, a product list saved from this app, or a table of the old site (English or Bangla column names, comma,
+  semicolon or tab, Bangla digits). Needed columns: name, category, unit, price.
+  1. First a check of every line: new, update, left as it is, or mistake with the reason and the line number. Nothing is saved.
+  2. Then everything is written in one transaction, or nothing. Lines with mistakes stop it unless "only the correct lines"
+     is chosen. A product with the same name is changed only when "update" is chosen.
+  3. New products are not on sale until the farmer says so (or chooses "put on sale at once") and wait for the admin's check
+     (BR-77). Missing or past best-before dates become today + N days (7).
+  4. At most 1,000 products and 2 MB per file. Photos are not imported; Excel files are saved as CSV first.
+- **BR-86 Commission and agreement (owner 2026-12-23)** Every shop has its own commission % (on the goods after discount) and
+  every rider an own share % of the delivery charge.
+  1. The first value comes from the settings; the admin can set another one at the approval and change it later from a chosen
+     day. The history is kept. A change that is worse for the person starts at least `Agreement.NoticeDays` (7) days later and
+     is announced; a better one may start at once.
+  2. The shop's percent at the delivery and the rider's percent when the order is taken are stored on the order; finished
+     orders never change. It is taken at the delivery, so every later withdrawal already has the right amount.
+  3. Farmer and rider sign an agreement (full name, drawn signature, consent). It is stored with version, percent, time, IP
+     address and a frozen copy of the text; only the person and admins can open it or save it as PDF. A new percent or a new
+     version of the text needs a new signature.
+  4. With `Agreement.Required` on, no valid signature means: the shop is closed, no order can be accepted, no product goes on
+     sale, the rider cannot go online. A running delivery is not interrupted. Signing opens the shop again.
+  5. Not multi-tenant: one marketplace; everybody reads only the data of the own shop or rider id.
+- **BR-87 Coupons (owner 2026-12-23)** One coupon per order, always priced by the server (quote and order).
+  1. Kinds: percent (1–90 %, optional highest amount), fixed amount (the smallest order must be at least that high), free
+     delivery (platform only, optional highest amount).
+  2. **Who pays.** A farmer's coupon counts for the own shop and lowers what the shop gets; the commission is taken from the
+     lower price. An admin's coupon (all shops or one) is paid by the platform: farmer and rider earn as without it, and the
+     platform wallet gets a `coupon_cost` row at the delivery.
+  3. Conditions: smallest amount of the goods it counts for (after product discounts), chosen products, first order only,
+     first and last day (Bangladesh), uses in total and per customer. At most one year long.
+  4. Uses are counted from the orders, under a lock on the coupon: the last use goes to exactly one customer. A cancelled
+     order gives its use back.
+  5. A coupon that cannot be used shows the reason ("Add ৳100 more to use it"). An order never goes through at a higher
+     price than shown: if the coupon stopped in the meantime, the order is refused (409) and the customer sees the new price.
+  6. The saving is kept per product line, so a refund (BR-44) is at most what the customer paid.
+  7. "Shown to customers" puts it on the shop page (platform coupons: home page); hidden ones work only with the code.
+     A used coupon cannot be deleted, only stopped. An admin can stop, start or delete any coupon.
+  8. When nothing is left to pay, only cash on delivery can be chosen.
+- **BR-88 Flash sale and campaigns (RQ-12, 2026-12-24)** A lower price for a product for a short time.
+  1. The price is worked out in one place (`SaleRules.Price`) for lists, product page, cart, quote and order. A sale does not
+     add up with the product's own discount: the lower price counts. A coupon (BR-87) counts on top of the sale price.
+  2. Optional limits: quantity for this price, and quantity per customer. More can be bought; the part above the limit costs
+     the normal price (one line, "4 kg at ৳60, 2 kg at ৳90"). What is sold is counted from the orders under the product
+     lock, so it cannot be oversold; a cancelled order gives its part back.
+  3. A real saving: at least 5 % (campaign: its own smallest percent) under the lowest normal price of the last 7 days, at
+     most 90 % off the list price.
+  4. 15 minutes to 31 days, start within 90 days. Two sales of a product never overlap (409).
+  5. While it runs the price only goes down and the limits only go up. Stopping is final; deleting only while nobody bought.
+  6. Campaigns are made by an admin (en + bn, smallest percent, last time to join, start, end). Shops join with their own
+     products and pay the lower price themselves; the joined sales follow the times of the campaign.
+  7. Starting, ending and selling out need no job. The worker (`catalog.sale_upkeep`, every minute) only sends messages:
+     to customers who saved the product (`sale_started`), to the shop when it is over (`sale_ended`), to shops when a
+     campaign can be joined (`sale_campaign_open`).
+  8. An order never goes through at a higher price than shown: 409 and the new price, as with coupons.
+- **BR-81 Farmer insights** Statistics on the shop's own delivered orders, no ML / AI model (owner). Bangladesh days.
+  Forecast: needs 5 days with sales; from 4 weeks of history exponential smoothing with a weekly season, before that the
+  mean of the last 2 weeks; range about 80 %. At risk: selling time ends within 72 h and at least 20 % would be left at
+  the last 14 days' sales; suggested discount 10–50 % by that share. Restock: under 3 days of stock and it runs out
+  before its selling time ends. Best sellers: A = first 80 % of sales, B = to 95 %, C = rest. Shop score (90 days, from
+  5 orders): rating 35, accepted orders 30, no complaints 20, time to accept 15; parts without data are left out.
 
 | Event | Customer | Farmer | Rider | Admin |
 |---|---|---|---|---|
