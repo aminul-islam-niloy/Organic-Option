@@ -228,7 +228,9 @@ public enum PaymentMethod
 {
     [EnumLabel("Cash on delivery", "ক্যাশ অন ডেলিভারি")] CashOnDelivery = 1,
     [EnumLabel("Card", "কার্ড")] Card = 2,
-    [EnumLabel("Mobile banking", "মোবাইল ব্যাংকিং")] MobileBanking = 3
+    [EnumLabel("Mobile banking", "মোবাইল ব্যাংকিং")] MobileBanking = 3,
+    /// <summary>BR-92: set by the API when the wallet pays everything; never chosen by the app.</summary>
+    [EnumLabel("Wallet", "ওয়ালেট")] Wallet = 4
 }
 
 [OptionSet]
@@ -238,7 +240,9 @@ public enum PaymentStatus
     [EnumLabel("Paid", "পরিশোধিত")] Paid = 2,
     [EnumLabel("Refunded", "ফেরত দেওয়া হয়েছে")] Refunded = 3,
     [EnumLabel("Failed", "ব্যর্থ")] Failed = 4,
-    [EnumLabel("Refund pending", "ফেরত অপেক্ষমাণ")] RefundPending = 5
+    [EnumLabel("Refund pending", "ফেরত অপেক্ষমাণ")] RefundPending = 5,
+    /// <summary>BR-95: the customer sent the transaction ID of a bKash payment, a person of the platform has not checked it yet.</summary>
+    [EnumLabel("Being checked", "যাচাই করা হচ্ছে")] Checking = 6
 }
 
 [OptionSet]
@@ -246,8 +250,21 @@ public enum PaymentProvider
 {
     [EnumLabel("Cash", "নগদ")] Cash = 1,
     [EnumLabel("Stripe", "স্ট্রাইপ")] Stripe = 2,
-    [EnumLabel("SSLCommerz", "এসএসএলকমার্জ")] SslCommerz = 3
+    [EnumLabel("SSLCommerz", "এসএসএলকমার্জ")] SslCommerz = 3,
+    /// <summary>BR-95: paid by hand in the bKash app and checked by an admin. A second service (Nagad) gets its own member.</summary>
+    [EnumLabel("bKash", "বিকাশ")] Bkash = 4
 }
+
+/// <summary>BR-95: kind of the platform's bKash account; the customer finds the payment under another button for each.</summary>
+[OptionSet]
+public enum MobileAccountKind
+{
+    [EnumLabel("Personal (Send Money)", "পার্সোনাল (সেন্ড মানি)")] Personal = 1,
+    [EnumLabel("Merchant (Payment)", "মার্চেন্ট (পেমেন্ট)")] Merchant = 2
+}
+
+/// <summary>BR-95: how "mobile banking" works today: not at all, on the page of SSLCommerz, or by hand with a transaction ID.</summary>
+public enum MobileBankingWay { Off = 1, Online = 2, Manual = 3 }
 
 [OptionSet]
 public enum PaymentRecordStatus
@@ -257,6 +274,16 @@ public enum PaymentRecordStatus
     [EnumLabel("Failed", "ব্যর্থ")] Failed = 3,
     [EnumLabel("Cancelled", "বাতিল")] Cancelled = 4,
     [EnumLabel("Refunded", "ফেরত")] Refunded = 5
+}
+
+/// <summary>BR-106: how far a refund through the payment gateway is.</summary>
+[OptionSet]
+public enum GatewayRefundStep
+{
+    /// <summary>Sent, and no clear answer yet. It may have been paid: only a person decides whether it is sent again.</summary>
+    [EnumLabel("Sent, no answer", "পাঠানো হয়েছে, উত্তর আসেনি")] Sent = 1,
+    [EnumLabel("On its way", "ফেরত যাচ্ছে")] Processing = 2,
+    [EnumLabel("Refused", "গ্রহণ করা হয়নি")] Refused = 3
 }
 
 [OptionSet]
@@ -322,7 +349,20 @@ public enum WalletTransactionType
     [EnumLabel("Adjustment", "সমন্বয়")] Adjustment = 9,
     [EnumLabel("Fine", "জরিমানা")] Fine = 10,
     [EnumLabel("Return delivery charge", "ফেরত ডেলিভারি চার্জ")] ReturnCharge = 11,
-    [EnumLabel("Coupon", "কুপন")] CouponCost = 12
+    [EnumLabel("Coupon", "কুপন")] CouponCost = 12,
+    [EnumLabel("Paid for an order", "অর্ডারের পেমেন্ট")] WalletPayment = 13,
+    [EnumLabel("Bonus", "বোনাস")] Bonus = 14,
+    /// <summary>BR-105: cash a shop took at the door and keeps; it is taken off its balance.</summary>
+    [EnumLabel("Cash you kept", "নিজের কাছে রাখা নগদ")] CashKept = 15
+}
+
+/// <summary>How the goods of a shop get to the customer: BR-40, BR-96, BR-105.</summary>
+[OptionSet]
+public enum DeliveryWay
+{
+    [EnumLabel("The rider comes to the shop", "রাইডার দোকানে আসবেন")] RiderPicksUp = 1,
+    [EnumLabel("The shop brings it to the hub", "দোকান হাবে পৌঁছে দেবে")] BringToHub = 2,
+    [EnumLabel("The shop delivers it itself", "দোকান নিজে ডেলিভারি দেবে")] ShopDelivers = 3
 }
 
 [OptionSet]
@@ -597,14 +637,150 @@ public enum NotificationType
     AgreementPaused = 69,
     SupportAnswered = 70,
     SupportWaiting = 71,
-    SupportAssigned = 72
+    SupportAssigned = 72,
+    OrderRequestNew = 80,
+    OrderRequestQuoted = 81,
+    OrderRequestAccepted = 82,
+    OrderRequestQuoteLost = 83,
+    OrderRequestExpired = 84,
+    OrderRequestCancelled = 85,
+    OrderScheduledForShop = 86,
+    OrderPackNow = 87,
+    ComplaintDecidedForShop = 88,
+    InviteBonus = 89,
+    WelcomeBonus = 90,
+    LoyaltyBonus = 91,
+    PaymentToCheck = 92,
+    PaymentCheckDue = 93,
+    PaymentRejected = 94,
+    /// <summary>BR-96: tells the farmer that the rider took the goods at the hub.</summary>
+    OrderTakenFromHub = 95,
+    /// <summary>BR-105: the shop itself is on the way to the customer.</summary>
+    ShopOnTheWay = 96,
+    /// <summary>BR-105: the chosen shop took the list at the customer's prices, so it is an order now.</summary>
+    OrderRequestOrdered = 97,
+    /// <summary>BR-101: the rider took the goods at the shop while the farmer was offline.</summary>
+    OrderTakenFromShop = 98,
+    /// <summary>BR-102: a delivery was confirmed with a photo, or too late: an admin should look at it.</summary>
+    DeliveryProofToCheck = 99,
+    /// <summary>BR-100: a waiting order that fits on the way the rider is on.</summary>
+    SameWayOffer = 100,
+    /// <summary>BR-102: delivered with a photo; the customer is asked to confirm the goods.</summary>
+    ConfirmGoodsReceived = 101,
+    /// <summary>BR-102: the customer typed the rider's code; the rider hears that the delivery is done.</summary>
+    DeliveryConfirmedByCustomer = 102,
+    /// <summary>BR-106: SSLCommerz does not trust a payment; an admin decides.</summary>
+    PaymentRisky = 103,
+    /// <summary>BR-106: a refund that was on its way was refused; an admin sends the money back another way.</summary>
+    RefundRefused = 104,
+    /// <summary>BR-108: one of the best shops now: less commission.</summary>
+    TopShopWon = 110,
+    TopShopEnded = 111,
+    /// <summary>BR-108: one of the best riders now: more orders at once, longer working time.</summary>
+    TopRiderWon = 112,
+    TopRiderEnded = 113,
+    /// <summary>BR-107: tells a person that they run the shop of a hub now.</summary>
+    HubShopManager = 120,
+    /// <summary>BR-107: somebody else runs the shop of the hub now.</summary>
+    HubShopManagerEnded = 121
+}
+
+/// <summary>BR-101: changes a phone may send later. The first four are the farmer's, then the rider's, then the customer's.</summary>
+[OptionSet]
+public enum SyncOperationKind
+{
+    [EnumLabel("New product", "নতুন পণ্য")] ProductCreate = 1,
+    [EnumLabel("Product changed", "পণ্য পরিবর্তন")] ProductUpdate = 2,
+    [EnumLabel("Stock changed", "স্টক পরিবর্তন")] ProductStock = 3,
+    [EnumLabel("Product deleted", "পণ্য মুছে ফেলা")] ProductDelete = 4,
+    [EnumLabel("Goods taken", "পণ্য নেওয়া হয়েছে")] PickupConfirm = 5,
+    [EnumLabel("Delivered", "ডেলিভারি সম্পন্ন")] DeliveryConfirm = 6,
+    [EnumLabel("Delivery problem", "ডেলিভারিতে সমস্যা")] DeliveryFailed = 7,
+    [EnumLabel("Goods received", "পণ্য পেয়েছি")] OrderReceived = 8
+}
+
+/// <summary>BR-101: the answer to one change. <see cref="AlreadyApplied"/> is only sent, never stored.</summary>
+[OptionSet]
+public enum SyncOperationStatus
+{
+    [EnumLabel("Done", "সম্পন্ন")] Applied = 1,
+    [EnumLabel("Already received", "আগেই পাওয়া গেছে")] AlreadyApplied = 2,
+    [EnumLabel("Changed on both sides", "দুই জায়গায় পরিবর্তন")] Conflict = 3,
+    [EnumLabel("Not possible", "সম্ভব নয়")] Rejected = 4
+}
+
+/// <summary>BR-102: what a rider needs to confirm a delivery (setting <c>Delivery.ProofMode</c>).</summary>
+[OptionSet]
+public enum DeliveryProofMode
+{
+    [EnumLabel("Nothing", "কিছু লাগবে না")] None = 1,
+    [EnumLabel("Code or photo", "কোড অথবা ছবি")] CodeOrPhoto = 2,
+    [EnumLabel("Only the code", "শুধু কোড")] Code = 3
+}
+
+[OptionSet]
+public enum DeliveryProofStage
+{
+    [EnumLabel("Goods taken", "পণ্য নেওয়া")] Pickup = 1,
+    [EnumLabel("Given to the customer", "ক্রেতাকে দেওয়া")] HandOver = 2
+}
+
+/// <summary>BR-102: why an admin should look at a confirmation.</summary>
+[OptionSet]
+public enum ProofCheckReason
+{
+    [EnumLabel("Photo instead of the code", "কোডের বদলে ছবি")] PhotoOnly = 1,
+    [EnumLabel("Wrong code, with a photo", "ভুল কোড, সাথে ছবি")] WrongCode = 2,
+    [EnumLabel("The order was cancelled meanwhile", "এর মধ্যে অর্ডারটি বাতিল হয়েছে")] OrderCancelled = 3,
+    [EnumLabel("Another rider has the order now", "অর্ডারটি এখন অন্য রাইডারের কাছে")] OtherRider = 4,
+    [EnumLabel("The delivery was closed meanwhile", "এর মধ্যে ডেলিভারিটি বন্ধ হয়েছে")] DeliveryClosed = 5
+}
+
+/// <summary>BR-46: a customer's own list that shops answer with a price.</summary>
+[OptionSet]
+public enum OrderRequestStatus
+{
+    [EnumLabel("Waiting for shops", "দোকানের উত্তরের অপেক্ষায়")] Open = 1,
+    [EnumLabel("Offers received", "অফার এসেছে")] Quoted = 2,
+    [EnumLabel("Ordered", "অর্ডার হয়েছে")] Accepted = 3,
+    [EnumLabel("Time over", "সময় শেষ")] Expired = 4,
+    [EnumLabel("Cancelled", "বাতিল")] Cancelled = 5
+}
+
+[OptionSet]
+public enum OrderRequestQuoteStatus
+{
+    [EnumLabel("Sent", "পাঠানো হয়েছে")] Sent = 1,
+    [EnumLabel("Accepted", "গৃহীত")] Accepted = 2,
+    [EnumLabel("Not chosen", "বেছে নেওয়া হয়নি")] Lost = 3,
+    [EnumLabel("Time over", "সময় শেষ")] Expired = 4,
+    [EnumLabel("Declined", "দেওয়া যাবে না")] Declined = 5
 }
 
 [OptionSet]
 public enum DeliveryChargeRuleType
 {
     [EnumLabel("Distance", "দূরত্ব")] Distance = 1,
-    [EnumLabel("Quantity", "পরিমাণ")] Quantity = 2
+    [EnumLabel("Quantity", "পরিমাণ")] Quantity = 2,
+    /// <summary>BR-98: a further shop in the same delivery, by its distance to the first one.</summary>
+    [EnumLabel("Further shop", "আরেকটি দোকান")] ExtraStop = 3
+}
+
+/// <summary>BR-99: why a shop of the cart does not go with the first delivery.</summary>
+[OptionSet]
+public enum DeliverySplitReason
+{
+    [EnumLabel("The shops are too far apart", "দোকানগুলো একে অপরের থেকে দূরে")] TooFar = 1,
+    [EnumLabel("Too heavy for one rider", "একজন রাইডারের জন্য বেশি ভারী")] TooHeavy = 2,
+    [EnumLabel("Too many shops for one rider", "একজন রাইডারের জন্য বেশি দোকান")] TooManyShops = 3
+}
+
+/// <summary>BR-98: why a product is suggested as cheap to deliver with the cart.</summary>
+[OptionSet]
+public enum SuggestionReason
+{
+    [EnumLabel("From a shop in your cart", "আপনার কার্টের দোকান থেকে")] SameShop = 1,
+    [EnumLabel("From a shop on the same way", "একই পথের দোকান থেকে")] SameWay = 2
 }
 
 /// <summary>BR-86: who the agreement is with. The farmer's belongs to the shop, the rider's to the rider profile.</summary>
@@ -634,7 +810,26 @@ public enum ReportKind
     [EnumLabel("Order slip", "অর্ডার স্লিপ")] OrderSlip = 11,
     [EnumLabel("Payments", "পেমেন্ট")] Payments = 12,
     [EnumLabel("Sales by shop", "দোকান অনুযায়ী বিক্রি")] ShopSales = 13,
-    [EnumLabel("Rider earnings", "রাইডারদের আয়")] RiderEarnings = 14
+    [EnumLabel("Rider earnings", "রাইডারদের আয়")] RiderEarnings = 14,
+    [EnumLabel("Complaints and returns", "অভিযোগ ও ফেরত")] Complaints = 15
 }
 
 public enum ReportColumnType { Text = 1, Date = 2, DateTime = 3, Money = 4, Quantity = 5, Number = 6 }
+
+/// <summary>Weather of an hour or a day (BR-104).</summary>
+[OptionSet]
+public enum WeatherCondition
+{
+    [EnumLabel("Clear", "পরিষ্কার আকাশ")] Clear = 1,
+    [EnumLabel("Mostly clear", "প্রায় পরিষ্কার")] Fair = 2,
+    [EnumLabel("Partly cloudy", "আংশিক মেঘলা")] PartlyCloudy = 3,
+    [EnumLabel("Cloudy", "মেঘলা")] Cloudy = 4,
+    [EnumLabel("Fog", "কুয়াশা")] Fog = 5,
+    [EnumLabel("Light rain", "হালকা বৃষ্টি")] LightRain = 6,
+    [EnumLabel("Rain", "বৃষ্টি")] Rain = 7,
+    [EnumLabel("Heavy rain", "ভারী বৃষ্টি")] HeavyRain = 8,
+    [EnumLabel("Thunderstorm", "বজ্রসহ বৃষ্টি")] Thunder = 9
+}
+
+/// <summary>How much an advice matters: good news, be careful, or danger for goods and people.</summary>
+public enum WeatherAdviceLevel { Good = 1, Watch = 2, Warning = 3 }

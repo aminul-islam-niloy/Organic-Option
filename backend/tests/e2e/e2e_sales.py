@@ -114,7 +114,7 @@ try:
     offer = wait_for(lambda: offer_of(R), 60)
     check("rider got the offer", offer is not None)
     delivery = call("POST", f"RiderOffer/Accept/{offer['offerId']}", token=R)
-    call("POST", f"FarmerOrder/Release/{part}", token=F); call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery}, token=R)
+    call("POST", f"FarmerOrder/Release/{part}", token=F); call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery, "otp": code_of(delivery)}, token=R)
     earned = [num(x) for x in sql(f"""select "FarmerEarning", "CommissionAmount" from sales."ShopOrders" where "Id"='{part}'""").split("|")]
     check("commission of what was paid: 10 % of 420", earned == [378, 42], earned)
 

@@ -308,6 +308,7 @@ paket-files/
 
 # FAKE - F# Make
 .fake/
+secure/
 
 # CodeRush personal settings
 .cr/personal

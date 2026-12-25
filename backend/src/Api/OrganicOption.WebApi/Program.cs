@@ -8,6 +8,7 @@ using OrganicOption.Application;
 using OrganicOption.Application.ApplicationLogic.IdentityLogic.Command;
 using OrganicOption.Infrastructure.Integrations;
 using OrganicOption.Infrastructure.Integrations.Realtime;
+using OrganicOption.Infrastructure.Integrations.Redis;
 using OrganicOption.Infrastructure.Persistence;
 using OrganicOption.Shared.Middlewares;
 using OrganicOption.WebApi.Infrastructure;
@@ -38,8 +39,9 @@ builder.Services.AddKeycloakAuthentication(builder.Configuration, builder.Enviro
 builder.Services.AddApiRateLimiting(builder.Configuration);
 builder.Services.AddApiCors(builder.Configuration);
 builder.Services.AddApiDocumentation();
-builder.Services.AddResponsePerformance();
-builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: new[] { "ready" });
+builder.Services.AddResponsePerformance(builder.Configuration);
+var healthChecks = builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: new[] { "ready" });
+if (RedisConnection.IsConfigured(builder.Configuration)) healthChecks.AddCheck<RedisHealthCheck>("redis", tags: new[] { "ready" });
 // Scheduled jobs (dispatch, expiry, retention) run in the separate OrganicOption.Worker process.
 
 var app = builder.Build();
@@ -59,6 +61,8 @@ if (app.Configuration.GetValue("Database:MigrateOnStartup", false) && !isNSwagGe
 
 app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto });
 app.UseResponseCompression();
+// Outside the error handler, so that the log shows the status the caller got (401, 409, 499), not 500.
+app.UseSerilogRequestLogging();
 app.UseCustomExceptionHandler();
 // en / bn request culture from X-Locale or Accept-Language (FluentValidation built-in messages follow it).
 var cultures = new[] { "en", "bn" };
@@ -70,13 +74,15 @@ localization.RequestCultureProviders.Insert(0, new CustomRequestCultureProvider(
         : new ProviderCultureResult(requested.StartsWith("bn", StringComparison.OrdinalIgnoreCase) ? "bn" : "en"));
 }));
 app.UseRequestLocalization(localization);
-app.UseSerilogRequestLogging();
 
 app.UseOpenApi();
 app.UseSwaggerUi(settings => settings.Path = "/api");
 
 var uploadsRoot = Path.Combine(app.Environment.ContentRootPath, builder.Configuration["AwsSettings:LocalRootPath"] ?? "wwwroot/uploads");
 Directory.CreateDirectory(uploadsRoot);
+// Signatures and photos of a hand-over (BR-102) are private: only their own endpoints give them out.
+app.UseWhen(ctx => OrganicOption.Common.Contracts.PrivateFolders.All.Any(folder => ctx.Request.Path.StartsWithSegments($"/uploads/{folder}")),
+    branch => branch.Run(ctx => { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return Task.CompletedTask; }));
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(uploadsRoot), RequestPath = "/uploads" });
 
 app.UseCors("CorsPolicy");

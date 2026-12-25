@@ -27,8 +27,11 @@ public sealed record OrderEmailSummary(
     decimal CouponDiscount,
     string? CouponCode,
     decimal Total,
+    decimal WalletPaid,
     string? CancelReason,
-    IReadOnlyList<OrderEmailShop> Shops);
+    IReadOnlyList<OrderEmailShop> Shops,
+    int PartNumber = 1,
+    int PartCount = 1);
 
 public sealed record OrderEmailShop(string ShopName, IReadOnlyList<OrderEmailItem> Items);
 
@@ -39,7 +42,8 @@ public static class OrderEmails
     /// <summary>Order notifications that get the full order e-mail (when they go to the order's customer).</summary>
     public static readonly HashSet<NotificationType> Types = new()
     {
-        NotificationType.OrderPlaced, NotificationType.PaymentSucceeded, NotificationType.OrderDelivered, NotificationType.OrderCancelled, NotificationType.OrderNotAccepted
+        NotificationType.OrderPlaced, NotificationType.PaymentSucceeded, NotificationType.OrderDelivered, NotificationType.OrderCancelled, NotificationType.OrderNotAccepted,
+        NotificationType.PaymentRejected
     };
 
     /// <summary>Loads the summaries of the given orders in one query.</summary>
@@ -52,7 +56,7 @@ public static class OrderEmails
             .Select(o => new
             {
                 o.Id, o.CustomerId, o.OrderNo, o.PlacedAt, o.PaymentMethod, o.PaymentStatus, o.RecipientName, o.RecipientPhone,
-                o.DeliveryAddress, o.Subtotal, o.DiscountTotal, o.DeliveryCharge, o.CouponDiscount, o.CouponCode, o.Total, o.CancelReason,
+                o.DeliveryAddress, o.Subtotal, o.DiscountTotal, o.DeliveryCharge, o.CouponDiscount, o.CouponCode, o.Total, o.WalletPaid, o.CancelReason, o.PartNumber, o.PartCount,
                 Shops = o.ShopOrders.Select(s => new
                 {
                     ShopName = s.Shop!.Name,
@@ -64,8 +68,8 @@ public static class OrderEmails
 
         return orders.ToDictionary(o => o.Id, o => new OrderEmailSummary(
             o.Id, o.CustomerId, o.OrderNo, o.PlacedAt, o.PaymentMethod, o.PaymentStatus, o.RecipientName, o.RecipientPhone,
-            o.DeliveryAddress.ToString(), o.Subtotal, o.DiscountTotal, o.DeliveryCharge, o.CouponDiscount, o.CouponCode, o.Total, o.CancelReason,
-            o.Shops.Select(s => new OrderEmailShop(s.ShopName, s.Items)).ToList()));
+            o.DeliveryAddress.ToString(), o.Subtotal, o.DiscountTotal, o.DeliveryCharge, o.CouponDiscount, o.CouponCode, o.Total, o.WalletPaid, o.CancelReason,
+            o.Shops.Select(s => new OrderEmailShop(s.ShopName, s.Items)).ToList(), o.PartNumber, o.PartCount));
     }
 
     /// <summary>The order e-mail in the customer's language: headline, items per shop, totals, payment, address, a link.</summary>
@@ -92,6 +96,8 @@ public static class OrderEmails
 
         html.Append("<table role=\"presentation\" style=\"width:100%;border-collapse:collapse;font-size:14px;margin-bottom:14px\">")
             .Append($"<tr><td style=\"color:#5f6b5f\">{E(T("Order", "অর্ডার"))}</td><td style=\"text-align:right;font-weight:700\">{E(order.OrderNo)}</td></tr>")
+            .Append(order.PartCount == 1 ? string.Empty // BR-99: the other goods come with an order (and an e-mail) of their own
+                : $"<tr><td style=\"color:#5f6b5f\">{E(T("Delivery", "ডেলিভারি"))}</td><td style=\"text-align:right\">{E(T($"Part {order.PartNumber} of {order.PartCount}", $"{Digits(order.PartCount.ToString(CultureInfo.InvariantCulture), bn)}টির মধ্যে {Digits(order.PartNumber.ToString(CultureInfo.InvariantCulture), bn)} নম্বর"))}</td></tr>")
             .Append($"<tr><td style=\"color:#5f6b5f\">{E(T("Placed", "অর্ডারের সময়"))}</td><td style=\"text-align:right\">{E(BangladeshTime.Format(order.PlacedAt, bn))}</td></tr>")
             .Append($"<tr><td style=\"color:#5f6b5f\">{E(T("Payment", "পেমেন্ট"))}</td><td style=\"text-align:right\">{E(EnumCatalogue.Label(order.PaymentMethod, locale))} · {E(EnumCatalogue.Label(order.PaymentStatus, locale))}</td></tr>")
             .Append("</table>");
@@ -120,6 +126,11 @@ public static class OrderEmails
         Line(T("Delivery", "ডেলিভারি চার্জ"), order.DeliveryCharge == 0 ? T("Free", "ফ্রি") : Money(order.DeliveryCharge));
         if (order.CouponDiscount > 0) Line(T("Coupon", "কুপন") + $" {order.CouponCode}", "−" + Money(order.CouponDiscount));
         Line(T("Total", "সর্বমোট"), Money(order.Total), strong: true);
+        if (order.WalletPaid > 0)
+        {
+            Line(T("Paid from the wallet", "ওয়ালেট থেকে দেওয়া"), "−" + Money(order.WalletPaid));
+            Line(T("Left to pay", "বাকি দিতে হবে"), Money(order.Total - order.WalletPaid));
+        }
         html.Append("</table>");
 
         html.Append("<div style=\"margin-top:16px;padding:12px 14px;background:#f6faf6;border-radius:10px;font-size:14px\">")
@@ -141,6 +152,7 @@ public static class OrderEmails
         foreach (var item in order.Shops.SelectMany(s => s.Items))
             text.AppendLine($"- {item.Name}: {Qty(item.Quantity)} {EnumCatalogue.Label(item.Unit, locale)} = {Money(item.LineTotal)}");
         text.AppendLine($"{T("Total", "সর্বমোট")}: {Money(order.Total)}");
+        if (order.WalletPaid > 0) text.AppendLine($"{T("Paid from the wallet", "ওয়ালেট থেকে দেওয়া")}: {Money(order.WalletPaid)}, {T("left to pay", "বাকি দিতে হবে")}: {Money(order.Total - order.WalletPaid)}");
         if (link is not null) text.AppendLine().AppendLine(link);
 
         return new EmailMessage(string.Empty, $"{title} — {order.OrderNo}", html.ToString(), text.ToString());

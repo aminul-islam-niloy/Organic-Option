@@ -51,7 +51,8 @@ public class WithdrawalRequestConfiguration : IEntityTypeConfiguration<Withdrawa
         entity.ToTable("WithdrawalRequests", Schemas.Finance, t => t.HasCheckConstraint("CK_WithdrawalRequests_Amount", "\"Amount\" > 0"));
         entity.HasGuidKey();
         entity.ConfigureAudit();
-        entity.Property(e => e.AccountNumber).IsRequired().HasMaxLength(50);
+        entity.Property(e => e.AccountNumber).IsRequired(); // [Encrypted] sets the length
+        entity.Property(e => e.AccountNumberEnding).IsRequired().HasMaxLength(4);
         entity.Property(e => e.AccountName).HasMaxLength(150);
         entity.Property(e => e.TransactionReference).HasMaxLength(100);
         entity.Property(e => e.RejectionReason).HasMaxLength(500);

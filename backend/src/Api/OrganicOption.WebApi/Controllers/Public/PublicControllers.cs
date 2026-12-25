@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using OrganicOption.Application.ApplicationLogic.CatalogLogic;
+using OrganicOption.Application.ApplicationLogic.CheckoutLogic;
 using OrganicOption.Application.ApplicationLogic.ContentLogic;
 using OrganicOption.Application.ApplicationLogic.PaymentLogic;
 using OrganicOption.Application.ApplicationLogic.ShopLogic;
+using OrganicOption.Application.ApplicationLogic.WeatherLogic;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Base;
 using OrganicOption.Shared.Models;
@@ -27,12 +29,24 @@ public class PublicCatalogController : BaseController
 
     [HttpGet("{id:guid}"), AllowAnonymous]
     public async Task<ActionResult<ProductDetailModel>> GetProduct(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetProductQuery { Id = id }, ct));
+
+    /// <summary>BR-89: the delivery charge of a cart, and of one more product, before the checkout.</summary>
+    [HttpPost, AllowAnonymous]
+    public async Task<ActionResult<DeliveryEstimateModel>> DeliveryEstimate(GetDeliveryEstimateQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    /// <summary>BR-98: products that add little to the delivery of a cart, in place of one that adds more or to go with the cart.</summary>
+    [HttpPost, AllowAnonymous]
+    public async Task<ActionResult<IReadOnlyList<SameWayProductModel>>> SameWay(GetSameWayProductsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
 }
 
 public class PublicShopController : BaseController
 {
     [HttpPost, AllowAnonymous]
     public async Task<ActionResult<PagedResult<ShopCardModel>>> Nearby(GetNearbyShopsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    /// <summary>BR-90: shops the admin team features today, for the home page. Works without a position.</summary>
+    [HttpPost, AllowAnonymous]
+    public async Task<ActionResult<PagedResult<ShopCardModel>>> Featured(GetFeaturedShopsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
 
     [HttpGet("{id:guid}"), AllowAnonymous]
     public async Task<ActionResult<ShopDetailModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetShopQuery { Id = id }, ct));
@@ -81,6 +95,15 @@ public class PublicContentController : BaseController
     [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Content)]
     public async Task<ActionResult<IReadOnlyList<AgriInputPriceModel>>> InputPrices([FromQuery] AgriInputType? type, [FromQuery] AgriBranch? branch, CancellationToken ct) =>
         Ok(await Mediator.Send(new GetAgriInputPricesQuery { Type = type, Branch = branch }, ct));
+}
+
+/// <summary>BR-104: weather at a position, for the three apps. Data: Norwegian Meteorological Institute, CC BY 4.0.</summary>
+public class PublicWeatherController : BaseController
+{
+    /// <summary>Send the position rounded to one decimal: enough for weather, and many people share one cached answer.</summary>
+    [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Weather)]
+    public async Task<ActionResult<WeatherModel>> Forecast([FromQuery] double latitude, [FromQuery] double longitude, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetWeatherQuery { Latitude = latitude, Longitude = longitude }, ct));
 }
 
 /// <summary>Payment provider callbacks (anonymous, signature verified).</summary>

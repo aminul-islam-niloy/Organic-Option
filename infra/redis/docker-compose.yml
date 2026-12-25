@@ -1,0 +1,21 @@
+# Optional Redis for Organic Option (BE-103): shared output cache, rate limits, realtime events and settings changes when
+# the API runs on more than one instance. One instance (local development) does not need it.
+#
+#   cd infra/redis && docker compose up -d
+#   switch on:  "ConnectionStrings": { "Redis": "127.0.0.1:6379" } in the API and the worker
+#               (or the environment variable ConnectionStrings__Redis), then restart both.
+#               Not "localhost": Windows tries IPv6 first and needs 2 seconds to find out that nobody is there.
+#   look:       docker exec organic-redis redis-cli --scan
+# Everything in it can be lost: nothing is written to disk. volatile-lru removes only entries that expire anyway and
+# keeps the lists of cache tags, which the eviction after an admin change needs.
+# Published on this computer only, because it has no password. Shared environments: password + TLS in the connection
+# string, e.g. "redis.internal:6380,password=...,ssl=true".
+services:
+  redis:
+    image: redis:8.12.2-alpine3.23
+    container_name: organic-redis
+    restart: unless-stopped
+    command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy volatile-lru
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1:6379:6379"

@@ -108,7 +108,7 @@ def mail_to(address, subject_part):
             if subject_part in m["Subject"]:
                 with urllib.request.urlopen(f"{MAIL}/message/{m['ID']}") as one:
                     return m["Subject"], html.unescape(json.loads(one.read())["HTML"])
-    found = wait_for(find, 15)
+    found = wait_for(find, 45)  # the worker sends mails in the background
     if not found: raise SystemExit(f"FAIL no mail to {address} with '{subject_part}': {[m['Subject'] for m in mails(address)]}")
     return found
 

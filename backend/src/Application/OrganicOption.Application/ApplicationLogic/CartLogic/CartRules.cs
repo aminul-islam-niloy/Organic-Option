@@ -14,12 +14,13 @@ internal static class CartRules
 {
     /// <summary>Why a cart line cannot be ordered (BR-11, BR-82) in the customer's language, or null.</summary>
     /// <param name="heldByOthers">Quantity kept for other customers at this moment.</param>
-    public static CartProblem? Check(Product p, decimal quantity, decimal heldByOthers, DateTimeOffset now, bool shopOrderable, bool bangla)
+    /// <param name="shopShown">False = customers cannot see the shop (BR-107): its goods are like goods that are not on sale.</param>
+    public static CartProblem? Check(Product p, decimal quantity, decimal heldByOthers, DateTimeOffset now, bool shopOrderable, bool bangla, bool shopShown = true)
     {
         CartProblem Problem(CartProblemType type, string en, string bn) => new(type, bangla ? bn : en);
         string N(decimal value) => BangladeshTime.Digits(value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), bangla);
 
-        if (p.IsDeleted || p.Status is not (ProductStatus.Active or ProductStatus.Expired) || !p.IsAvailable)
+        if (p.IsDeleted || p.Status is not (ProductStatus.Active or ProductStatus.Expired) || !p.IsAvailable || !shopShown)
             return Problem(CartProblemType.Unavailable, "No longer available", "আর পাওয়া যাচ্ছে না");
         if (p.Status == ProductStatus.Expired || p.ExpiresAt <= now) return Problem(CartProblemType.Expired, "Expired", "মেয়াদোত্তীর্ণ");
         if (!shopOrderable) return Problem(CartProblemType.ShopClosed, "Shop is closed", "দোকান বন্ধ");

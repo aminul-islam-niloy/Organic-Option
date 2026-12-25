@@ -30,13 +30,31 @@ public static class NotificationTexts
         [NotificationType.ComplaintRejected] = ("Complaint not accepted", "Your complaint about order {0} was not accepted: {1}", "অভিযোগ গৃহীত হয়নি", "অর্ডার {0}-এর অভিযোগ গৃহীত হয়নি: {1}"),
         [NotificationType.ReturnApproved] = ("Return approved", "The return for order {0} is approved. The goods go back to {1}.", "ফেরত অনুমোদিত", "অর্ডার {0}-এর ফেরত অনুমোদিত। পণ্য {1}-এ ফেরত যাবে।"),
         [NotificationType.ShopFined] = ("Fine", "Your shop was fined ৳{1} for order {0}: {2}", "জরিমানা", "অর্ডার {0}-এর জন্য আপনার দোকানকে ৳{1} জরিমানা করা হয়েছে: {2}"),
-        [NotificationType.HandOverDue] = ("Hand over now — fresh goods", "Order {0} has fresh or cold goods: please pack it and hand it to the rider now.", "এখনই হস্তান্তর করুন — তাজা পণ্য", "অর্ডার {0}-এ তাজা বা ঠান্ডা পণ্য আছে: দয়া করে এখনই প্যাক করে রাইডারকে দিন।"),
+        [NotificationType.HandOverDue] = ("Hand over now — fresh goods", "Order {0} has fresh or cold goods: please pack it and hand it over now.", "এখনই হস্তান্তর করুন — তাজা পণ্য", "অর্ডার {0}-এ তাজা বা ঠান্ডা পণ্য আছে: দয়া করে এখনই প্যাক করে পাঠিয়ে দিন।"),
         [NotificationType.ShopSuspended] = ("Shop suspended", "{0} is suspended after repeated complaints. Contact us.", "দোকান স্থগিত", "বারবার অভিযোগের কারণে {0} স্থগিত করা হয়েছে। আমাদের সাথে যোগাযোগ করুন।"),
         [NotificationType.OrderNoRiderFound] = ("Finding a rider", "We are still looking for a rider for order {0}.", "রাইডার খোঁজা হচ্ছে", "অর্ডার {0}-এর জন্য রাইডার খোঁজা হচ্ছে।"),
         [NotificationType.PaymentRefunded] = ("Money sent back", "৳{1} for order {0} was sent back to you. Reference: {2}", "টাকা ফেরত পাঠানো হয়েছে", "অর্ডার {0}-এর ৳{1} আপনাকে ফেরত পাঠানো হয়েছে। রেফারেন্স: {2}"),
         [NotificationType.RiderSearchStopped] = ("Rider search stopped", "No rider was found for order {0} after {1} tries. Assign a rider or start the search again.", "রাইডার খোঁজা বন্ধ হয়েছে", "{1} বার চেষ্টার পরেও অর্ডার {0}-এর জন্য রাইডার পাওয়া যায়নি। রাইডার নির্ধারণ করুন বা আবার খোঁজা শুরু করুন।"),
         [NotificationType.PaymentSucceeded] = ("Payment received", "Payment for order {0} was successful.", "পেমেন্ট সম্পন্ন", "অর্ডার {0}-এর পেমেন্ট সফল হয়েছে।"),
+        [NotificationType.PaymentToCheck] = ("Check a bKash payment", "৳{1} for order {0}, transaction ID {2}. Look it up in the bKash app, then confirm or reject it.", "বিকাশ পেমেন্ট যাচাই করুন", "অর্ডার {0}-এর জন্য ৳{1}, ট্রানজ্যাকশন আইডি {2}। বিকাশ অ্যাপে মিলিয়ে দেখে নিশ্চিত বা বাতিল করুন।"),
+        [NotificationType.PaymentCheckDue] = ("Payments wait for a check", "{0} bKash payment(s) wait for more than {1} hour(s). These orders cannot start before you check them.", "পেমেন্ট যাচাই বাকি", "{0}টি বিকাশ পেমেন্ট {1} ঘণ্টার বেশি সময় ধরে অপেক্ষায় আছে। যাচাই না করলে অর্ডারগুলো শুরু হবে না।"),
+        [NotificationType.PaymentRisky] = ("Risky payment", "SSLCommerz marked the payment of ৳{1} for order {0} as risky. Call the customer, then confirm or reject it.", "ঝুঁকিপূর্ণ পেমেন্ট", "এসএসএলকমার্জ অর্ডার {0}-এর ৳{1} পেমেন্টটি ঝুঁকিপূর্ণ বলে চিহ্নিত করেছে। ক্রেতাকে ফোন করে নিশ্চিত বা বাতিল করুন।"),
+        [NotificationType.RefundRefused] = ("A refund did not arrive", "SSLCommerz stopped the refund of ৳{1} for order {0}. Send it again or pay it back by hand.", "টাকা ফেরত যায়নি", "এসএসএলকমার্জ অর্ডার {0}-এর ৳{1} ফেরত বন্ধ করেছে। আবার পাঠান অথবা হাতে ফেরত দিন।"),
+        [NotificationType.PaymentRejected] = ("We could not confirm your payment", "Order {0}: please check your bKash payment and send the transaction ID again. Reason: {1}", "আপনার পেমেন্ট নিশ্চিত করা যায়নি", "অর্ডার {0}: বিকাশ পেমেন্ট মিলিয়ে দেখে ট্রানজ্যাকশন আইডি আবার পাঠান। কারণ: {1}"),
+        [NotificationType.ShopOnTheWay] = ("The shop is on the way", "{1} is bringing your order {0} itself. Tell the delivery code from the order page only when you have the goods.", "দোকান রওনা হয়েছে", "{1} নিজেই আপনার অর্ডার {0} নিয়ে আসছে। পণ্য হাতে পেয়ে তবেই অর্ডারের পাতায় থাকা ডেলিভারি কোডটি বলুন।"),
+        [NotificationType.OrderTakenFromHub] = ("Taken from the hub", "The rider took your goods for order {0} at the hub {1}.", "হাব থেকে নেওয়া হয়েছে", "অর্ডার {0}-এর জন্য আপনার পণ্য রাইডার {1} হাব থেকে নিয়েছেন।"),
+        [NotificationType.OrderTakenFromShop] = ("Taken by the rider", "The rider confirmed taking your goods for order {0}.", "রাইডার পণ্য নিয়েছেন", "অর্ডার {0}-এর জন্য আপনার পণ্য রাইডার নিয়েছেন বলে জানিয়েছেন।"),
+        [NotificationType.DeliveryProofToCheck] = ("Delivery to look at", "Please look at the confirmation of order {0}.", "ডেলিভারি যাচাই করুন", "অর্ডার {0}-এর ডেলিভারির নিশ্চিতকরণ দেখে নিন।"),
+        [NotificationType.ConfirmGoodsReceived] = ("Did you get your order?", "Order {0} was confirmed with a photo. Please confirm that you have the goods. If you do not have them, report a problem on the order page.", "অর্ডারটি পেয়েছেন?", "অর্ডার {0} ছবি দিয়ে নিশ্চিত করা হয়েছে। পণ্য পেয়ে থাকলে নিশ্চিত করুন। না পেলে অর্ডারের পাতা থেকে সমস্যা জানান।"),
+        [NotificationType.DeliveryConfirmedByCustomer] = ("Delivery done", "The customer confirmed order {0} with your code. Cash to collect: ৳{1}.", "ডেলিভারি সম্পন্ন", "ক্রেতা আপনার কোড দিয়ে অর্ডার {0} নিশ্চিত করেছেন। সংগ্রহের টাকা: ৳{1}।"),
+        [NotificationType.TopShopWon] = ("You are one of our best shops", "Thank you for your good work! Your commission is {0} percentage points lower until {1}, and longer while you stay this good.", "আপনি আমাদের সেরা দোকানগুলোর একটি", "ভালো কাজের জন্য ধন্যবাদ! {1} পর্যন্ত আপনার কমিশন {0} শতাংশ পয়েন্ট কম। এমন ভালো থাকলে আরও বেশি দিন।"),
+        [NotificationType.TopShopEnded] = ("Lower commission is over", "Your agreed commission counts again. Your shop page shows what is missing to be one of the best shops again.", "কম কমিশনের সময় শেষ", "এখন আবার চুক্তির কমিশন চলবে। আবার সেরা দোকান হতে কী বাকি, তা দোকানের পাতায় দেখুন।"),
+        [NotificationType.TopRiderWon] = ("You are one of our best riders", "Thank you for your good work! Until {0} you have extra advantages, and longer while you stay this good. Your profile shows them.", "আপনি আমাদের সেরা রাইডারদের একজন", "ভালো কাজের জন্য ধন্যবাদ! {0} পর্যন্ত আপনি বাড়তি সুবিধা পাবেন। এমন ভালো থাকলে আরও বেশি দিন। সুবিধাগুলো প্রোফাইলে দেখুন।"),
+        [NotificationType.TopRiderEnded] = ("Extra advantages are over", "Your profile shows what is missing to be one of the best riders again.", "বাড়তি সুবিধার সময় শেষ", "আবার সেরা রাইডার হতে কী বাকি, তা প্রোফাইলে দেখুন।"),
+        [NotificationType.HubShopManager] = ("You run a hub shop", "You run the shop of the hub {0} now. Sign in to the farmer app to see customers' lists and orders.", "আপনি হাবের দোকান চালাবেন", "এখন থেকে {0} হাবের দোকানটি আপনি চালাবেন। ক্রেতাদের তালিকা ও অর্ডার দেখতে কৃষক অ্যাপে সাইন ইন করুন।"),
+        [NotificationType.HubShopManagerEnded] = ("Hub shop handed over", "Somebody else runs the shop of the hub {0} now. Thank you for your work.", "হাবের দোকান হস্তান্তর হয়েছে", "এখন থেকে {0} হাবের দোকানটি অন্য একজন চালাবেন। আপনার কাজের জন্য ধন্যবাদ।"),
         [NotificationType.OfferCreated] = ("New delivery offer", "Pickup at {0}, earn ৳{1}. Respond within {2} seconds.", "নতুন ডেলিভারি অফার", "{0} থেকে পিকআপ, আয় ৳{1}। {2} সেকেন্ডের মধ্যে সাড়া দিন।"),
+        [NotificationType.SameWayOffer] = ("An order on your way", "+৳{0} · {1} m from your way · {2} kg. Take it along within {3} seconds, or simply ride on.", "আপনার পথে একটি অর্ডার", "+৳{0} · আপনার পথ থেকে {1} মিটার · {2} কেজি। {3} সেকেন্ডের মধ্যে সাথে নিন, না হলে এগিয়ে যান।"),
         [NotificationType.OfferWithdrawn] = ("Offer closed", "The delivery offer is no longer available.", "অফার বন্ধ", "ডেলিভারি অফারটি আর পাওয়া যাচ্ছে না।"),
         [NotificationType.ProductExpiring] = ("Selling time ends soon", "{0} stops selling at {1}. Sell it, add a discount or extend the time.", "বিক্রির সময় শেষ হয়ে আসছে", "{0} বিক্রি বন্ধ হবে {1}। বিক্রি করুন, ছাড় দিন বা সময় বাড়ান।"),
         [NotificationType.ProductBlocked] = ("Product blocked", "Our team blocked {0}: {1}", "পণ্য ব্লক করা হয়েছে", "আমাদের টিম {0} ব্লক করেছে: {1}"),
@@ -60,6 +78,9 @@ public static class NotificationTexts
         [NotificationType.CashDepositSubmitted] = ("Cash deposit", "A rider submitted a cash deposit of ৳{0}.", "নগদ জমা", "একজন রাইডার ৳{0} নগদ জমা দিয়েছেন।"),
         [NotificationType.CashDepositConfirmed] = ("Deposit confirmed", "Your cash deposit of ৳{0} was confirmed.", "জমা নিশ্চিত", "আপনার ৳{0} নগদ জমা নিশ্চিত হয়েছে।"),
         [NotificationType.CashDepositRejected] = ("Deposit rejected", "Your cash deposit of ৳{0} was rejected.", "জমা প্রত্যাখ্যাত", "আপনার ৳{0} নগদ জমা প্রত্যাখ্যাত হয়েছে।"),
+        [NotificationType.InviteBonus] = ("Bonus for your invitation", "Your friend's first order is done. ৳{0} is in your wallet for your next order.", "আমন্ত্রণের বোনাস", "আপনার বন্ধুর প্রথম অর্ডার শেষ হয়েছে। পরের অর্ডারের জন্য আপনার ওয়ালেটে ৳{0} যোগ হয়েছে।"),
+        [NotificationType.WelcomeBonus] = ("Your welcome bonus", "Thank you for your first order. ৳{0} is in your wallet for the next one.", "আপনার স্বাগত বোনাস", "প্রথম অর্ডারের জন্য ধন্যবাদ। পরের অর্ডারের জন্য আপনার ওয়ালেটে ৳{0} যোগ হয়েছে।"),
+        [NotificationType.LoyaltyBonus] = ("Bonus for your orders", "You order often, thank you. ৳{0} is in your wallet for your next order.", "নিয়মিত অর্ডারের বোনাস", "নিয়মিত অর্ডার করার জন্য ধন্যবাদ। পরের অর্ডারের জন্য আপনার ওয়ালেটে ৳{0} যোগ হয়েছে।"),
         [NotificationType.WalletCredited] = ("Wallet credited", "৳{0} was added to your wallet for order {1}.", "ওয়ালেটে জমা", "অর্ডার {1}-এর জন্য আপনার ওয়ালেটে ৳{0} যোগ হয়েছে।"),
         [NotificationType.VerificationApproved] = ("Account approved", "Your {0} account has been approved.", "অ্যাকাউন্ট অনুমোদিত", "আপনার {0} অ্যাকাউন্ট অনুমোদিত হয়েছে।"),
         [NotificationType.VerificationRejected] = ("Account not approved", "Your {0} account was not approved: {1}", "অ্যাকাউন্ট অনুমোদিত হয়নি", "আপনার {0} অ্যাকাউন্ট অনুমোদিত হয়নি: {1}"),
@@ -71,6 +92,16 @@ public static class NotificationTexts
         [NotificationType.AgreementToSign] = ("New agreement", "There is a new version of the agreement. Read and sign it before {0}.", "নতুন চুক্তিপত্র", "চুক্তিপত্রের নতুন সংস্করণ এসেছে। {0}-এর আগে পড়ে স্বাক্ষর করুন।"),
         [NotificationType.AgreementSigned] = ("Agreement signed", "You signed version {0} of the agreement with {1}%. You can open it at any time.", "চুক্তিপত্রে স্বাক্ষর হয়েছে", "আপনি চুক্তিপত্রের সংস্করণ {0}-এ {1}% হারে স্বাক্ষর করেছেন। যেকোনো সময় এটি খুলে দেখতে পারবেন।"),
         [NotificationType.AgreementPaused] = ("Sign the agreement to go on", "{0} is paused because the agreement is not signed. It goes on as soon as you sign.", "চালু রাখতে চুক্তিপত্রে স্বাক্ষর করুন", "চুক্তিপত্রে স্বাক্ষর না থাকায় {0} এখন বন্ধ আছে। স্বাক্ষর করলেই আবার চালু হবে।"),
+        [NotificationType.ComplaintDecidedForShop] = ("Decision on order {0}", "Our team decided about the customer's complaint: {1}", "অর্ডার {0} নিয়ে সিদ্ধান্ত", "ক্রেতার অভিযোগ নিয়ে আমাদের টিমের সিদ্ধান্ত: {1}"),
+        [NotificationType.OrderScheduledForShop] = ("New order for later", "Order {0} with {1} item(s) is to be delivered from {2}. Accept it now, pack it later.", "পরের জন্য নতুন অর্ডার", "অর্ডার {0}, পণ্য {1}টি, ডেলিভারি {2} থেকে। এখন গ্রহণ করুন, পরে প্যাক করুন।"),
+        [NotificationType.OrderPackNow] = ("Pack order {0} now", "The delivery starts at {1}. We are looking for a rider.", "অর্ডার {0} এখন প্যাক করুন", "ডেলিভারি শুরু {1}। আমরা রাইডার খুঁজছি।"),
+        [NotificationType.OrderRequestNew] = ("New request", "A customer near you is looking for {0}. Send your price before {1}.", "নতুন অনুরোধ", "কাছের একজন ক্রেতা {0} খুঁজছেন। {1}-এর আগে আপনার দাম পাঠান।"),
+        [NotificationType.OrderRequestQuoted] = ("New offer", "{0} offers your list {1} for ৳{2} with delivery.", "নতুন অফার", "{0} আপনার তালিকা {1} ডেলিভারিসহ ৳{2} টাকায় দিতে চায়।"),
+        [NotificationType.OrderRequestOrdered] = ("Your list is ordered", "{0} gives everything on your list {1} at your prices. It is order {2} now.", "আপনার তালিকা অর্ডার হয়েছে", "{0} আপনার তালিকা {1}-এর সব পণ্য আপনার দামেই দিচ্ছে। এটি এখন অর্ডার {2}।"),
+        [NotificationType.OrderRequestAccepted] = ("Offer accepted", "The customer accepted your offer for {0}. Pack order {1}.", "অফার গৃহীত", "ক্রেতা {0}-এর জন্য আপনার অফার নিয়েছেন। অর্ডার {1} প্যাক করুন।"),
+        [NotificationType.OrderRequestQuoteLost] = ("Offer not chosen", "The customer chose another shop for {0}.", "অফার বেছে নেওয়া হয়নি", "ক্রেতা {0}-এর জন্য অন্য দোকান বেছে নিয়েছেন।"),
+        [NotificationType.OrderRequestExpired] = ("Request ended", "The time for your list {0} is over. You can send it again.", "অনুরোধের সময় শেষ", "আপনার তালিকা {0}-এর সময় শেষ। আবার পাঠাতে পারেন।"),
+        [NotificationType.OrderRequestCancelled] = ("Request cancelled", "The request {0} was cancelled. {1}", "অনুরোধ বাতিল", "অনুরোধ {0} বাতিল করা হয়েছে। {1}"),
         [NotificationType.General] = ("{0}", "{1}", "{0}", "{1}")
     };
 
@@ -108,12 +139,20 @@ public static class NotificationTexts
         if (!Texts.TryGetValue(type, out var t))
             t = Texts[NotificationType.General];
         var bangla = locale == "bn";
-        var a = args.Select((x, i) => type == NotificationType.PaymentRefunded && i == 2
-            ? x?.ToString() ?? string.Empty // a payment reference stays exactly as written, also when it is only digits
-            : (object)Localize(x?.ToString() ?? string.Empty, bangla)).ToArray();
+        var a = args.Select((x, i) => (type, i) switch
+        {
+            (NotificationType.PaymentRefunded or NotificationType.PaymentToCheck, 2) => (object)(x?.ToString() ?? string.Empty), // a payment reference stays exactly as written, also when it is only digits
+            (NotificationType.VerificationApproved or NotificationType.VerificationRejected, 0) => AccountName(x?.ToString() ?? string.Empty, bangla),
+            (NotificationType.ComplaintDecidedForShop, 1) => ComplaintDecisionText.Render(x?.ToString() ?? string.Empty, bangla),
+            _ => Localize(x?.ToString() ?? string.Empty, bangla)
+        }).ToArray();
         string F(string format) => a.Length == 0 ? format : string.Format(System.Globalization.CultureInfo.InvariantCulture, format, a);
         return bangla ? (F(t.TitleBn), F(t.BodyBn)) : (F(t.TitleEn), F(t.BodyEn));
     }
+
+    /// <summary>"farmer" / "rider" as stored → the word in the reader's language.</summary>
+    private static string AccountName(string value, bool bangla) =>
+        bangla && Enum.TryParse<AppType>(value, ignoreCase: true, out var app) ? Shared.Enums.EnumCatalogue.Label(app, "bn") : value;
 
     /// <summary>ISO times → Dhaka time in the reader's language; ISO days → written days; plain numbers → Bangla digits in bn. Other text
     /// (names, order numbers) stays as written.</summary>

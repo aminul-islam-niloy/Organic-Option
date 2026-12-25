@@ -63,10 +63,43 @@ public class DeliveryConfiguration : IEntityTypeConfiguration<Delivery>
         entity.ConfigureAudit();
         entity.Property(e => e.RiderSharePercent).HasPrecision(5, 2);
         entity.Property(e => e.FailureReason).HasMaxLength(500);
+        entity.Property(e => e.RiderCode).HasMaxLength(6);
         entity.HasOne(e => e.Order).WithOne(o => o.Delivery).HasForeignKey<Delivery>(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
         entity.HasOne(e => e.Rider).WithMany().HasForeignKey(e => e.RiderId).OnDelete(DeleteBehavior.Restrict);
         // One rider per order (BR-34).
         entity.HasIndex(e => e.OrderId).IsUnique();
         entity.HasIndex(e => new { e.RiderId, e.Status, e.AssignedAt });
+    }
+}
+
+public class PastDeliveryConfiguration : IEntityTypeConfiguration<PastDelivery>
+{
+    public void Configure(EntityTypeBuilder<PastDelivery> entity)
+    {
+        entity.ToTable("PastDeliveries", Schemas.Delivery);
+        entity.HasGuidKey();
+        entity.HasOne(e => e.Order).WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne<RiderProfile>().WithMany().HasForeignKey(e => e.RiderId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class DeliveryProofConfiguration : IEntityTypeConfiguration<DeliveryProof>
+{
+    public void Configure(EntityTypeBuilder<DeliveryProof> entity)
+    {
+        entity.ToTable("DeliveryProofs", Schemas.Delivery);
+        entity.HasGuidKey();
+        entity.Property(e => e.Code).HasMaxLength(20);
+        entity.Property(e => e.PhotoUrl).HasMaxLength(1000);
+        entity.Property(e => e.CheckNote).HasMaxLength(500);
+        entity.Property(e => e.Location).HasColumnType(ConfigurationExtensions.GeographyPoint);
+        entity.HasOne(e => e.Order).WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne(e => e.Rider).WithMany().HasForeignKey(e => e.RiderId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasIndex(e => e.OrderId);
+        entity.HasIndex(e => new { e.DeliveryId, e.Stage });
+        entity.HasIndex(e => e.OperationId).IsUnique().HasFilter("\"OperationId\" IS NOT NULL");
+        // The admin's list "to look at" and the worker that deletes old photos.
+        entity.HasIndex(e => e.OrderId, "IX_DeliveryProofs_OrderId_ToCheck").HasFilter("\"CheckReason\" IS NOT NULL AND \"CheckedAt\" IS NULL");
+        entity.HasIndex(e => e.ReceivedAt).HasFilter("\"PhotoUrl\" IS NOT NULL");
     }
 }

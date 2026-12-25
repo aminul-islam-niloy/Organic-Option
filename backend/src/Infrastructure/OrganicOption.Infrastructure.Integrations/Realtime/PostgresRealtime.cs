@@ -30,6 +30,25 @@ public static class RealtimeChannel
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower));
         return options;
     }
+
+    /// <summary>Sends an envelope that came from another process to the clients connected to this one.</summary>
+    internal static void Forward(IHubContext<NotificationHub> hub, string payload, ILogger logger)
+    {
+        RealtimeEnvelope? envelope;
+        try { envelope = JsonSerializer.Deserialize<RealtimeEnvelope>(payload, Json); }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(ex, "Ignored a malformed realtime envelope");
+            return;
+        }
+        if (envelope is null || envelope.UserIds.Length == 0 || string.IsNullOrWhiteSpace(envelope.Event)) return;
+
+        var groups = envelope.UserIds.Select(NotificationHub.UserGroup).ToList();
+        // Fire and forget: the notification callback runs on the listener; a slow client must not block it.
+        _ = hub.Clients.Groups(groups).SendAsync(envelope.Event, envelope.Payload).ContinueWith(
+            t => logger.LogWarning(t.Exception, "Realtime event {Event} could not be sent", envelope.Event),
+            TaskContinuationOptions.OnlyOnFaulted);
+    }
 }
 
 /// <summary>One event for one or more users; <see cref="Payload"/> is forwarded to the clients unchanged.</summary>
@@ -108,7 +127,7 @@ public sealed class PostgresRealtimeRelay : BackgroundService
                 var builder = new NpgsqlConnectionStringBuilder(_connectionString) { KeepAlive = 30, Pooling = false };
                 await using var connection = new NpgsqlConnection(builder.ConnectionString);
                 await connection.OpenAsync(stoppingToken);
-                connection.Notification += (_, e) => Forward(e.Payload);
+                connection.Notification += (_, e) => RealtimeChannel.Forward(_hub, e.Payload, _logger);
 
                 await using (var listen = new NpgsqlCommand($"LISTEN {RealtimeChannel.Name}", connection))
                     await listen.ExecuteNonQueryAsync(stoppingToken);
@@ -129,23 +148,5 @@ public sealed class PostgresRealtimeRelay : BackgroundService
                 delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 30));
             }
         }
-    }
-
-    private void Forward(string payload)
-    {
-        RealtimeEnvelope? envelope;
-        try { envelope = JsonSerializer.Deserialize<RealtimeEnvelope>(payload, RealtimeChannel.Json); }
-        catch (JsonException ex)
-        {
-            _logger.LogWarning(ex, "Ignored a malformed realtime envelope");
-            return;
-        }
-        if (envelope is null || envelope.UserIds.Length == 0 || string.IsNullOrWhiteSpace(envelope.Event)) return;
-
-        var groups = envelope.UserIds.Select(NotificationHub.UserGroup).ToList();
-        // Fire and forget: the notification callback runs on the listener; a slow client must not block it.
-        _ = _hub.Clients.Groups(groups).SendAsync(envelope.Event, envelope.Payload).ContinueWith(
-            t => _logger.LogWarning(t.Exception, "Realtime event {Event} could not be sent", envelope.Event),
-            TaskContinuationOptions.OnlyOnFaulted);
     }
 }

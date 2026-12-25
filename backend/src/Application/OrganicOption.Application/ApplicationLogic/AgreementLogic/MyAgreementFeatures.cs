@@ -53,6 +53,8 @@ public class MyAgreementModel
     public DateTimeOffset? SignBy { get; set; }
     /// <summary>Commission of the shop, or the rider's share of the delivery charge.</summary>
     public decimal Percent { get; set; }
+    /// <summary>BR-107: the shop of a hub: its sales belong to the platform, there is no agreement to read or sign (title and body are empty).</summary>
+    public bool IsFixed { get; set; }
     public decimal? PlannedPercent { get; set; }
     public DateTimeOffset? PlannedFrom { get; set; }
     /// <summary>What a signature now stands for; sent back with it.</summary>
@@ -141,9 +143,10 @@ public class GetMyAgreementQuery : IRequest<MyAgreementModel?>
                 Party = owner.Party, OwnerId = owner.Id, BusinessName = owner.BusinessName.Trim(), SignerName = owner.PersonName.Trim(),
                 State = standing.State, SignBy = standing.SignBy,
                 IsBlocked = standing.State == AgreementState.Unsigned && (await _settings.GetAsync(cancellationToken)).AgreementRequired,
-                Percent = standing.Percent, PlannedPercent = standing.Planned?.Percent, PlannedFrom = standing.Planned?.ValidFrom,
-                PercentToSign = standing.PercentToSign, Version = standing.Text.Version, Title = AgreementRules.Title(standing.Text, bangla),
-                Body = AgreementRules.Body(standing.Text, bangla, owner.PersonName.Trim(), owner.BusinessName.Trim(), standing.PercentToSign),
+                Percent = standing.Percent, IsFixed = standing.IsFixed, PlannedPercent = standing.Planned?.Percent, PlannedFrom = standing.Planned?.ValidFrom,
+                PercentToSign = standing.PercentToSign, Version = standing.Text.Version, Title = standing.IsFixed ? string.Empty : AgreementRules.Title(standing.Text, bangla),
+                Body = standing.IsFixed ? string.Empty
+                    : AgreementRules.Body(standing.Text, bangla, owner.PersonName.Trim(), owner.BusinessName.Trim(), standing.PercentToSign),
                 Signed = await AgreementRules.SignedBy(_service, owner.Party, owner.Id).OrderByDescending(s => s.SignedAt)
                     .Select(AgreementRules.ToListItem).ToListAsync(cancellationToken)
             };
@@ -271,6 +274,7 @@ public class SignAgreementCommand : IRequest<Guid>
             var owner = await AgreementRules.MineAsync(_service, request.Party, cancellationToken)
                         ?? throw new BadRequestException(request.Party == AgreementParty.Farmer ? ErrorMessages.AgreementNeedsShop : ErrorMessages.RiderProfileRequired);
             var standing = await _agreements.StandingAsync(owner.Party, owner.Id, cancellationToken);
+            if (standing.IsFixed) throw new BadRequestException(ErrorMessages.HubShopNoAgreement);
             if (request.Version != standing.Text.Version || request.Percent != standing.PercentToSign)
                 throw new ConflictException(ErrorMessages.AgreementChanged);
             if (standing.State == AgreementState.Signed) return standing.LastSignedId!.Value; // pressed twice
@@ -280,7 +284,7 @@ public class SignAgreementCommand : IRequest<Guid>
             var bangla = _service.CurrentLocale == "bn";
             var name = request.FullName.Trim();
             using var picture = new MemoryStream(request.Signature);
-            var file = await _files.SaveAsync(picture, "signature.png", "image/png", "signatures", cancellationToken);
+            var file = await _files.SaveAsync(picture, "signature.png", "image/png", PrivateFolders.Signatures, cancellationToken);
             var signed = new SignedAgreement
             {
                 Id = Guid.NewGuid(), ShopId = owner.Party == AgreementParty.Farmer ? owner.Id : null, RiderId = owner.Party == AgreementParty.Rider ? owner.Id : null,

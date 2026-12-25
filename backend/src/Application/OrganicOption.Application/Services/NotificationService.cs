@@ -1,6 +1,7 @@
 using OrganicOption.Application.ApplicationLogic.IdentityLogic.Command;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Domain.Entities;
@@ -31,7 +32,10 @@ public interface INotificationService
     /// <summary>Queues the same notification for every admin.</summary>
     Task QueueForAdminsAsync(NotificationType type, IReadOnlyList<object?> args, string? route, string? referenceType, Guid? referenceId, CancellationToken cancellationToken);
 
-    /// <summary>Publishes the notifications queued in this scope (SignalR + push). Never throws.</summary>
+    /// <summary>
+    /// Publishes the notifications queued in this scope: to open apps at once, push and e-mails in the background, so nobody waits for
+    /// Google or the mail server. Never throws.
+    /// </summary>
     Task DispatchPendingAsync(CancellationToken cancellationToken);
 
     /// <summary>Forgets what was queued: the transaction it belonged to was rolled back and starts again.</summary>
@@ -42,30 +46,17 @@ public sealed class NotificationService : INotificationService
 {
     private readonly ICoreDbContext _context;
     private readonly IRealtimePublisher _realtime;
-    private readonly IPushSender _push;
-    private readonly IEmailSender _email;
-    private readonly IAppUrls _urls;
+    private readonly IBackgroundQueue _background;
     private readonly ILogger<NotificationService> _logger;
     private readonly List<Notification> _pending = new();
     /// <summary>Queued notifications of a group the user muted (BR-80): inbox only — no push, no pop-up.</summary>
     private readonly HashSet<Guid> _muted = new();
 
-    /// <summary>Events that are also sent by e-mail (order receipt, delivery, payouts, account decisions).</summary>
-    private static readonly HashSet<NotificationType> EmailTypes = new()
-    {
-        NotificationType.OrderPlaced, NotificationType.PaymentSucceeded, NotificationType.OrderDelivered, NotificationType.OrderCancelled,
-        NotificationType.OrderNotAccepted, NotificationType.WithdrawalPaid, NotificationType.WithdrawalRejected, NotificationType.VerificationApproved,
-        NotificationType.VerificationRejected, NotificationType.AccountSuspended, NotificationType.AccountSuspendedWithReason,
-        NotificationType.SupportAnswered
-    };
-
-    public NotificationService(ICoreDbContext context, IRealtimePublisher realtime, IPushSender push, IEmailSender email, IAppUrls urls, ILogger<NotificationService> logger)
+    public NotificationService(ICoreDbContext context, IRealtimePublisher realtime, IBackgroundQueue background, ILogger<NotificationService> logger)
     {
         _context = context;
         _realtime = realtime;
-        _push = push;
-        _email = email;
-        _urls = urls;
+        _background = background;
         _logger = logger;
     }
 
@@ -126,9 +117,18 @@ public sealed class NotificationService : INotificationService
     public async Task DispatchPendingAsync(CancellationToken cancellationToken)
     {
         if (_pending.Count == 0) return;
+        // Inside a transaction nothing is certain yet: ITransactionRunner sends the messages after the commit.
+        if (_context.Database.CurrentTransaction is not null) return;
         var batch = _pending.ToList();
         _pending.Clear();
         var muted = batch.Where(n => _muted.Remove(n.Id)).Select(n => n.Id).ToHashSet();
+
+        // Person by person: the news of one person arrive in order, a slow address holds up nobody else.
+        foreach (var person in batch.GroupBy(n => n.UserId))
+        {
+            var news = person.ToList();
+            _background.Add(person.Key, (services, stopping) => services.GetRequiredService<NotificationDelivery>().SendAsync(news, muted, stopping));
+        }
 
         try
         {
@@ -150,13 +150,52 @@ public sealed class NotificationService : INotificationService
                 }, cancellationToken);
             }
 
-            await PushAsync(batch, muted, cancellationToken);
-            await EmailAsync(batch, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Notification dispatch failed; notifications stay in the inbox");
+            _logger.LogWarning(ex, "Realtime messages failed; push and e-mails are still sent");
         }
+    }
+}
+
+/// <summary>Sends notifications to the outside: push to the devices of the person, and e-mail for the events that have one.</summary>
+public sealed class NotificationDelivery
+{
+    private readonly ICoreDbContext _context;
+    private readonly IPushSender _push;
+    private readonly IEmailSender _email;
+    private readonly IAppUrls _urls;
+    private readonly ILogger<NotificationDelivery> _logger;
+
+    /// <summary>Events that are also sent by e-mail (order receipt, delivery, payouts, account decisions).</summary>
+    private static readonly HashSet<NotificationType> EmailTypes = new()
+    {
+        NotificationType.OrderPlaced, NotificationType.PaymentSucceeded, NotificationType.OrderDelivered, NotificationType.OrderCancelled,
+        NotificationType.OrderNotAccepted, NotificationType.WithdrawalPaid, NotificationType.WithdrawalRejected, NotificationType.VerificationApproved,
+        NotificationType.VerificationRejected, NotificationType.AccountSuspended, NotificationType.AccountSuspendedWithReason,
+        NotificationType.AccountReactivated, NotificationType.PaymentRejected, NotificationType.SupportAnswered
+    };
+
+    public NotificationDelivery(ICoreDbContext context, IPushSender push, IEmailSender email, IAppUrls urls, ILogger<NotificationDelivery> logger)
+    {
+        _context = context;
+        _push = push;
+        _email = email;
+        _urls = urls;
+        _logger = logger;
+    }
+
+    public async Task SendAsync(IReadOnlyList<Notification> batch, IReadOnlySet<Guid> muted, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await PushAsync(batch, muted, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Push messages failed; the e-mails are still sent");
+        }
+        await EmailAsync(batch, cancellationToken);
     }
 
     private async Task PushAsync(IReadOnlyList<Notification> batch, IReadOnlySet<Guid> muted, CancellationToken cancellationToken)
@@ -175,7 +214,9 @@ public sealed class NotificationService : INotificationService
 
         foreach (var n in batch.Where(n => !muted.Contains(n.Id)))
         {
-            var tokens = devices.Where(d => d.UserId == n.UserId).Select(d => d.PushToken!).ToList();
+            // An offer opens a page only the rider app has; the same person may use the customer app as well.
+            var tokens = devices.Where(d => d.UserId == n.UserId && (n.Type is not (NotificationType.OfferCreated or NotificationType.SameWayOffer) || d.AppType == AppType.Rider))
+                .Select(d => d.PushToken!).ToList();
             if (tokens.Count == 0) continue;
 
             var data = new Dictionary<string, string>
@@ -187,7 +228,7 @@ public sealed class NotificationService : INotificationService
             if (n.ReferenceType is { } refType) data["referenceType"] = refType;
 
             var invalid = await _push.SendAsync(tokens, new PushMessage(n.Title, n.Message, n.Route ?? "/notifications", data,
-                Tag: n.ReferenceId?.ToString(), DataOnly: n.Type == NotificationType.OfferCreated), cancellationToken);
+                Tag: n.ReferenceId?.ToString(), DataOnly: n.Type is NotificationType.OfferCreated or NotificationType.SameWayOffer), cancellationToken);
 
             foreach (var device in devices.Where(d => invalid.Contains(d.PushToken!)))
                 device.Revoke(now);

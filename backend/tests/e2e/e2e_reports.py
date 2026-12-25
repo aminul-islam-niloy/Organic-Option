@@ -58,7 +58,7 @@ check("wallet: opening + in - out = closing = balance now", abs(number(w["facts"
       and float(w["facts"][1]["value"]) == float(balance), [f["value"] for f in w["facts"]])
 bn = report("Farmer", "orders", F, locale="bn")
 check("Bangla titles and labels", bn["title"] == "অর্ডার" and bn["columns"][-1]["label"] == "আপনার আয়" and bn["rows"][0][6] == r["rows"][0][6], bn["rows"][-1][4])
-for kind in ("withdrawals", "products", "stock_movements"): step(kind, len(report("Farmer", kind, F)["rows"]))
+for kind in ("withdrawals", "products", "stock_movements", "complaints"): step(kind, len(report("Farmer", kind, F)["rows"]))
 slip = report("Farmer", "order_slip", F, orderId=order)
 check("slip of one order", slip.get("from") is None and slip["rows"] and any(f["value"].startswith("OO-") for f in slip["facts"]), [f["value"] for f in slip["facts"]][:3])
 mine = report("Customer", "order_slip", C, orderId=order)
@@ -67,7 +67,7 @@ check("the shop's slip has the area, not the customer's phone", any(f["label"] =
 
 print("== 3. customer, rider, admin")
 for app, token, kinds in (("Customer", C, ("orders", "purchases", "wallet")), ("Rider", R, ("deliveries", "wallet", "withdrawals", "cash_deposits")),
-                          ("Admin", A, ("orders", "sales", "shop_sales", "product_sales", "products", "rider_earnings", "payments", "withdrawals", "cash_deposits"))):
+                          ("Admin", A, ("orders", "sales", "shop_sales", "product_sales", "products", "rider_earnings", "payments", "withdrawals", "cash_deposits", "complaints"))):
     sizes = {k: len(report(app, k, token)["rows"]) for k in kinds}
     step(f"{app.lower()} reports", sizes)
 ds, ss = report("Admin", "sales", A), report("Admin", "shop_sales", A)
@@ -76,6 +76,15 @@ earned = sql("""select coalesce(sum("Amount"),0) from finance."WalletTransaction
 step("platform earns by the report / posted as commission", (ds["totals"][7], earned))
 one = report("Admin", "orders", A, shopId=shop)
 check("admin: only one shop", len(one["rows"]) == int(count), one["owner"])
+k = report("Admin", "complaints", A)
+posted = sql(f"""select coalesce(sum("Amount") filter (where w."OwnerType"='customer' and t."Type"='refund'),0), coalesce(sum("Amount") filter (where w."OwnerType"='platform' and t."Type"='fine'),0)
+  from finance."WalletTransactions" t join finance."Wallets" w on w."Id"=t."WalletId" join sales."OrderComplaints" c on c."Id"=t."ReferenceId" and t."ReferenceType"='OrderComplaint'
+  where c."CreatedDateTime" >= '{PERIOD["from"]} 00:00+06'""").split("|")
+check("complaints: refunds and fines as posted to the wallets", not k["rows"] or [number(x) for x in k["totals"][7:9]] == [float(x) for x in posted], k["totals"])
+shops = {x[2] for x in k["rows"]}
+mine = report("Farmer", "complaints", F)
+check("complaints: the shop column only for the admin, no customer", len(k["columns"]) == 10 and len(mine["columns"]) == 9 and not any(c["label"] in ("Shop", "Customer") for c in mine["columns"]), len(shops))
+check("complaints: one shop for the admin = the farmer's report", report("Admin", "complaints", A, shopId=shop)["rows"] == mine["rows"], len(mine["rows"]))
 
 print("== 4. limits and rights")
 check("reports of other apps are refused", all(report(a, k, t, expect=422) for a, k, t in (("Farmer", "payments", F), ("Rider", "orders", R), ("Customer", "sales", C))))

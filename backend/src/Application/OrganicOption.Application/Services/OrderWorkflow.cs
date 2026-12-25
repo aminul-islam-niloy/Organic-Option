@@ -26,9 +26,11 @@ public sealed class OrderWorkflow : IOrderWorkflow
     private readonly IRealtimePublisher _realtime;
     private readonly IStockService _stock;
     private readonly ITransactionRunner _transactions;
+    private readonly IWalletLedger _ledger;
 
-    public OrderWorkflow(ICoreDbContext context, IRealtimePublisher realtime, IStockService stock, ITransactionRunner transactions)
+    public OrderWorkflow(ICoreDbContext context, IRealtimePublisher realtime, IStockService stock, ITransactionRunner transactions, IWalletLedger ledger)
     {
+        _ledger = ledger;
         _context = context;
         _realtime = realtime;
         _stock = stock;
@@ -57,13 +59,13 @@ public sealed class OrderWorkflow : IOrderWorkflow
         var now = DateTimeOffset.UtcNow;
         var shopOrders = await _context.ShopOrders.Where(s => s.OrderId == order.Id).ToListAsync(cancellationToken);
         var items = await _context.OrderItems.Where(i => i.OrderId == order.Id).ToListAsync(cancellationToken);
-        var productIds = items.Select(i => i.ProductId).Distinct().ToList();
+        var productIds = items.Where(i => i.ProductId != null).Select(i => i.ProductId!.Value).Distinct().ToList();
         await _stock.LockProductsAsync(productIds, cancellationToken);
         var products = await _context.Products.IgnoreQueryFilters().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
 
         foreach (var item in items)
         {
-            if (!products.TryGetValue(item.ProductId, out var product)) continue;
+            if (item.ProductId is not { } productId || !products.TryGetValue(productId, out var product)) continue; // a request line without a product
             _stock.Move(product, StockMovementType.SaleCancelled, item.Quantity, item.UnitPrice, item.ShopOrderId,
                 $"Order {order.OrderNo} cancelled", changedBy);
         }
@@ -83,7 +85,8 @@ public sealed class OrderWorkflow : IOrderWorkflow
             delivery.Status = DeliveryStatus.Cancelled;
 
         if (order.PaymentStatus == PaymentStatus.Paid)
-            order.PaymentStatus = PaymentStatus.RefundPending;
+            order.PaymentStatus = order.PaymentMethod == PaymentMethod.Wallet || order.AmountDue <= 0 ? PaymentStatus.Refunded : PaymentStatus.RefundPending;
+        await WalletPayments.GiveBackAsync(_ledger, order, changedBy, cancellationToken); // BR-92
 
         // BR-87: the customer can use the coupon again.
         foreach (var use in await _context.CouponRedemptions.Where(r => r.OrderId == order.Id && r.ReleasedAt == null).ToListAsync(cancellationToken))
@@ -117,26 +120,37 @@ public sealed class OrderWorkflow : IOrderWorkflow
 /// <summary>Loads delivery-charge rules and builds the calculator (BR-14).</summary>
 public interface IDeliveryChargeService
 {
+    /// <summary>The charge of single shops, e.g. for a quote of one shop.</summary>
     Task<DeliveryChargeCalculator> GetCalculatorAsync(CancellationToken cancellationToken);
+    /// <summary>The deliveries of a whole cart and their charges (BR-98).</summary>
+    Task<DeliveryPlanner> GetPlannerAsync(CancellationToken cancellationToken);
 }
 
 public sealed class DeliveryChargeService : IDeliveryChargeService
 {
     private readonly ICoreDbContext _context;
+    private readonly IPlatformSettings _settings;
 
-    public DeliveryChargeService(ICoreDbContext context) => _context = context;
+    public DeliveryChargeService(ICoreDbContext context, IPlatformSettings settings)
+    {
+        _context = context;
+        _settings = settings;
+    }
 
     public async Task<DeliveryChargeCalculator> GetCalculatorAsync(CancellationToken cancellationToken)
     {
         var rules = await _context.DeliveryChargeRules.AsNoTracking().Where(r => r.IsActive).ToListAsync(cancellationToken);
-        return new DeliveryChargeCalculator(rules);
+        return new DeliveryChargeCalculator(rules, (await _settings.GetAsync(cancellationToken)).DeliveryFurtherItemDiscountPercent);
     }
+
+    public async Task<DeliveryPlanner> GetPlannerAsync(CancellationToken cancellationToken) =>
+        new(await GetCalculatorAsync(cancellationToken), await _settings.GetAsync(cancellationToken));
 }
 
 /// <summary>Order money split used at delivery (BR-50).</summary>
 public static class OrderMath
 {
-    /// <param name="percent">The shop's own commission (BR-86, <see cref="IAgreements.PercentAsync"/>).</param>
+    /// <param name="percent">The shop's own commission (BR-86, BR-108, <see cref="IAgreements.OrderPercentAsync"/>).</param>
     public static decimal Commission(decimal subtotalAfterDiscount, decimal percent) =>
         Money.Round(subtotalAfterDiscount * percent / 100m);
 

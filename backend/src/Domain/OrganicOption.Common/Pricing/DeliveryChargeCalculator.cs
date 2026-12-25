@@ -8,22 +8,31 @@ public sealed record DeliveryChargeLine(Guid ProductId, DeliveryClass DeliveryCl
 
 public sealed record DeliveryChargeShop(Guid ShopId, double Latitude, double Longitude, IReadOnlyList<DeliveryChargeLine> Lines);
 
-public sealed record ShopDeliveryCharge(Guid ShopId, double DistanceKm, decimal BaseCharge, decimal MaxExtraCharge, decimal Charge);
+/// <param name="MaxExtraCharge">Extra for the largest line: it pays in full.</param>
+/// <param name="FurtherCharge">What the other lines of the shop pay together after the reduction.</param>
+/// <param name="FurtherSaving">What the reduction saves on them.</param>
+public sealed record ShopDeliveryCharge(Guid ShopId, double DistanceKm, decimal BaseCharge, decimal MaxExtraCharge, decimal Charge,
+    decimal FurtherCharge = 0, decimal FurtherSaving = 0);
 
 public sealed record DeliveryChargeQuote(IReadOnlyList<ShopDeliveryCharge> Shops, decimal Total);
 
 /// <summary>
-/// Delivery charge (BR-14), legacy-compatible:
-/// per shop = max over lines(base(distance) + extra(line)); order total = sum of shops.
+/// Delivery charge (BR-14, BR-89): per shop = base(distance) + extra of the largest line + extra of the further lines
+/// × (1 − reduction). With a reduction of 100 % (the default) further lines are free: the legacy rule
+/// "max over lines(base + extra)". Order total = sum of shops.
 /// Tiers come from <c>config.DeliveryChargeRules</c>; <see cref="DefaultRules"/> reproduces the legacy values.
 /// </summary>
 public sealed class DeliveryChargeCalculator
 {
     private readonly IReadOnlyList<DeliveryChargeRule> _distanceRules;
     private readonly IReadOnlyDictionary<DeliveryClass, IReadOnlyList<DeliveryChargeRule>> _quantityRules;
+    private readonly IReadOnlyList<DeliveryChargeRule> _extraStopRules;
+    private readonly decimal _furtherShare;
 
-    public DeliveryChargeCalculator(IEnumerable<DeliveryChargeRule> rules)
+    /// <param name="furtherItemDiscountPercent">BR-89: reduction for every further product of the same shop (100 = free).</param>
+    public DeliveryChargeCalculator(IEnumerable<DeliveryChargeRule> rules, decimal furtherItemDiscountPercent = 100)
     {
+        _furtherShare = 1 - Math.Clamp(furtherItemDiscountPercent, 0, 100) / 100;
         var active = rules.Where(r => r.IsActive).ToList();
         if (active.Count == 0)
             active = DefaultRules().ToList();
@@ -32,8 +41,10 @@ public sealed class DeliveryChargeCalculator
         _quantityRules = active.Where(r => r.RuleType == DeliveryChargeRuleType.Quantity && r.DeliveryClass.HasValue)
             .GroupBy(r => r.DeliveryClass!.Value)
             .ToDictionary(g => g.Key, g => Order(g));
+        _extraStopRules = Order(active.Where(r => r.RuleType == DeliveryChargeRuleType.ExtraStop && r.UpToValue.HasValue));
     }
 
+    /// <summary>The charge of every shop by itself. Shops that go together are counted by <see cref="DeliveryPlanner"/> (BR-98).</summary>
     public DeliveryChargeQuote Calculate(double deliveryLatitude, double deliveryLongitude, IEnumerable<DeliveryChargeShop> shops)
     {
         var result = new List<ShopDeliveryCharge>();
@@ -41,14 +52,30 @@ public sealed class DeliveryChargeCalculator
         {
             var distance = Math.Round(GeoDistance.Kilometers(deliveryLatitude, deliveryLongitude, shop.Latitude, shop.Longitude), 2);
             var baseCharge = BaseCharge(distance);
-            var maxExtra = shop.Lines.Count == 0 ? 0m : shop.Lines.Max(ExtraCharge);
-            result.Add(new ShopDeliveryCharge(shop.ShopId, distance, baseCharge, maxExtra, baseCharge + maxExtra));
+            var (maxExtra, further, saving) = SizeCharge(shop.Lines);
+            result.Add(new ShopDeliveryCharge(shop.ShopId, distance, baseCharge, maxExtra, baseCharge + maxExtra + further, further, saving));
         }
 
         return new DeliveryChargeQuote(result, result.Sum(s => s.Charge));
     }
 
     public decimal BaseCharge(double distanceKm) => Tier(_distanceRules, (decimal)distanceKm, 1m);
+
+    /// <summary>BR-89: the largest line in full, the others together after the reduction, and what the reduction saves.</summary>
+    public (decimal Largest, decimal Further, decimal Saving) SizeCharge(IEnumerable<DeliveryChargeLine> lines)
+    {
+        var extras = lines.Select(ExtraCharge).ToList();
+        var largest = extras.Count == 0 ? 0m : extras.Max();
+        var others = extras.Sum() - largest;
+        var further = Math.Round(others * _furtherShare, 2, MidpointRounding.AwayFromZero);
+        return (largest, further, others - further);
+    }
+
+    /// <summary>BR-98: the amount for a further shop this far from the first one; null = too far, it needs its own delivery.</summary>
+    public decimal? ExtraStopCharge(double kmFromFirstShop) => _extraStopRules.FirstOrDefault(r => (decimal)kmFromFirstShop <= r.UpToValue)?.Charge;
+
+    /// <summary>BR-98: a further shop can be at most this far from the first one; 0 = no active step, nobody goes along.</summary>
+    public double ExtraStopReachKm => _extraStopRules.Count == 0 ? 0 : (double)_extraStopRules[^1].UpToValue!.Value;
 
     public decimal ExtraCharge(DeliveryChargeLine line)
     {
@@ -141,6 +168,11 @@ public sealed class DeliveryChargeCalculator
 
         // livestock per head
         Add(DeliveryChargeRuleType.Quantity, DeliveryClass.Livestock, null, 1000, perUnit: true);
+
+        // further shop in the same delivery (km from the first shop, BR-98); beyond the last step it is a delivery of its own
+        Add(DeliveryChargeRuleType.ExtraStop, null, 1, 10);
+        Add(DeliveryChargeRuleType.ExtraStop, null, 2, 20);
+        Add(DeliveryChargeRuleType.ExtraStop, null, 3, 30);
 
         return rules;
     }

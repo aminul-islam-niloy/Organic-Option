@@ -48,7 +48,7 @@ def deliver(order_id, *farmers):
     check("rider got the offer", offer is not None)
     delivery = call("POST", f"RiderOffer/Accept/{offer['offerId']}", token=R)
     for f, part in parts: call("POST", f"FarmerOrder/Release/{part}", token=f)
-    call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery}, token=R)
+    call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery, "otp": code_of(delivery)}, token=R)
 
 
 def money(order_id):

@@ -35,6 +35,8 @@ public class CreateShopReviewCommand : IRequest<Guid>
                 && s.Order!.CustomerId == customerId && s.Order.Status == OrderStatus.Delivered, cancellationToken);
             if (!delivered)
                 throw new BadRequestException("You can review a shop after your order from it is delivered.");
+            if (await _service.Context.Shops.AnyAsync(s => s.Id == request.ShopId && s.OwnHubId != null, cancellationToken))
+                throw new BadRequestException(ErrorMessages.HubShopNoReview); // BR-107
             if (await _service.Context.ShopReviews.AnyAsync(r => r.OrderId == request.OrderId && r.ShopId == request.ShopId && r.CustomerId == customerId, cancellationToken))
                 throw new BadRequestException("You already reviewed this shop for this order.");
 
@@ -155,7 +157,7 @@ public class ToggleFavoriteShopCommand : IRequest<bool>
                 await _service.Context.SaveChangesAsync(cancellationToken);
                 return false;
             }
-            if (!await _service.Context.Shops.AnyAsync(s => s.Id == request.ShopId && s.Status == ShopStatus.Active, cancellationToken))
+            if (!await _service.Context.Shops.Public().AnyAsync(s => s.Id == request.ShopId, cancellationToken))
                 throw new NotFoundException(ErrorMessages.ShopNotFound);
             _service.Context.FavoriteShops.Add(new FavoriteShop { Id = Guid.NewGuid(), UserId = userId, ShopId = request.ShopId, CreatedDateTime = DateTimeOffset.UtcNow });
             await _service.Context.SaveChangesAsync(cancellationToken);
@@ -171,17 +173,22 @@ public class GetMyFavoriteShopsQuery : PagedRequest, IRequest<PagedResult<ShopCa
         private readonly ICoreService _service;
         public Handler(ICoreService service) => _service = service;
 
-        public Task<PagedResult<ShopCardModel>> Handle(GetMyFavoriteShopsQuery request, CancellationToken cancellationToken) =>
-            _service.Context.FavoriteShops.AsNoTracking()
-                .Where(f => f.UserId == _service.CurrentUserId && f.Shop!.Status == ShopStatus.Active)
+        public Task<PagedResult<ShopCardModel>> Handle(GetMyFavoriteShopsQuery request, CancellationToken cancellationToken)
+        {
+            var today = BangladeshTime.Today;
+            return _service.Context.FavoriteShops.AsNoTracking().OfPublicShops()
+                .Where(f => f.UserId == _service.CurrentUserId)
                 .OrderByDescending(f => f.CreatedDateTime).ThenBy(f => f.Id)
                 .Select(f => new ShopCardModel
                 {
                     Id = f.ShopId, Name = f.Shop!.Name, Slug = f.Shop.Slug, CoverImageUrl = f.Shop.CoverImageUrl, LogoUrl = f.Shop.LogoUrl,
                     IsOpen = f.Shop.IsOpen, AverageRating = f.Shop.AverageRating, ReviewCount = f.Shop.ReviewCount,
-                    District = f.Shop.Address.District, Area = f.Shop.Address.Area, Latitude = GeoSql.Latitude(f.Shop.Location), Longitude = GeoSql.Longitude(f.Shop.Location)
+                    District = f.Shop.Address.District, Area = f.Shop.Address.Area, Latitude = GeoSql.Latitude(f.Shop.Location), Longitude = GeoSql.Longitude(f.Shop.Location),
+                    CanReview = f.Shop.OwnHubId == null,
+                    IsFeatured = f.Shop.FeaturedFrom != null && f.Shop.FeaturedFrom <= today && (f.Shop.FeaturedUntil == null || f.Shop.FeaturedUntil >= today)
                 })
                 .ToPagedResultAsync(request, cancellationToken);
+        }
     }
 }
 
@@ -205,7 +212,7 @@ public class ToggleFavoriteProductCommand : IRequest<bool>
                 await _service.Context.SaveChangesAsync(cancellationToken);
                 return false;
             }
-            if (!await _service.Context.Products.AnyAsync(p => p.Id == request.ProductId && p.Status == ProductStatus.Active, cancellationToken))
+            if (!await _service.Context.Products.OfPublicShops().AnyAsync(p => p.Id == request.ProductId && p.Status == ProductStatus.Active, cancellationToken))
                 throw new NotFoundException(ErrorMessages.ProductNotFound);
             _service.Context.FavoriteProducts.Add(new FavoriteProduct { Id = Guid.NewGuid(), UserId = userId, ProductId = request.ProductId, CreatedDateTime = DateTimeOffset.UtcNow });
             try
@@ -232,8 +239,8 @@ public class GetMyFavoriteProductsQuery : PagedRequest, IRequest<PagedResult<Pro
         public async Task<PagedResult<ProductCardModel>> Handle(GetMyFavoriteProductsQuery request, CancellationToken cancellationToken)
         {
             var userId = _service.CurrentUserId;
-            var query = _service.Context.FavoriteProducts.AsNoTracking()
-                .Where(f => f.UserId == userId && f.Product!.Status == ProductStatus.Active && f.Product.Shop!.Status == ShopStatus.Active)
+            var query = _service.Context.FavoriteProducts.AsNoTracking().OfPublicShops()
+                .Where(f => f.UserId == userId && f.Product!.Status == ProductStatus.Active)
                 .OrderByDescending(f => f.CreatedDateTime).ThenBy(f => f.Id)
                 .Select(f => f.Product!);
             var page = await query.ToCards(_service.CurrentLocale == Locales.Bangla).ToPagedResultAsync(request, cancellationToken);
@@ -262,8 +269,8 @@ public class GetMyFavoriteIdsQuery : IRequest<FavoriteIdsModel>
             var userId = _service.CurrentUserId;
             return new FavoriteIdsModel
             {
-                ProductIds = await _service.Context.FavoriteProducts.AsNoTracking().Where(f => f.UserId == userId).Select(f => f.ProductId).Take(1000).ToListAsync(cancellationToken),
-                ShopIds = await _service.Context.FavoriteShops.AsNoTracking().Where(f => f.UserId == userId).Select(f => f.ShopId).Take(1000).ToListAsync(cancellationToken)
+                ProductIds = await _service.Context.FavoriteProducts.AsNoTracking().OfPublicShops().Where(f => f.UserId == userId).Select(f => f.ProductId).Take(1000).ToListAsync(cancellationToken),
+                ShopIds = await _service.Context.FavoriteShops.AsNoTracking().OfPublicShops().Where(f => f.UserId == userId).Select(f => f.ShopId).Take(1000).ToListAsync(cancellationToken)
             };
         }
     }

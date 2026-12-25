@@ -7,6 +7,7 @@ using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Entities;
+using OrganicOption.Domain.Common;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Enums;
 using OrganicOption.Shared.Exceptions;
@@ -22,6 +23,9 @@ public class OfferPickupModel
     public Guid ShopId { get; set; }
     public string ShopName { get; set; } = string.Empty;
     public string? Area { get; set; }
+    /// <summary>BR-96: the goods wait at this hub, not at the shop; the position is the hub's.</summary>
+    public string? HubName { get; set; }
+    public string? HubNameBn { get; set; }
     public double Latitude { get; set; }
     public double Longitude { get; set; }
     public int ItemCount { get; set; }
@@ -38,6 +42,9 @@ public class DeliveryOfferModel
     public double DistanceToShopKm { get; set; }
     public int EstimatedMinutes { get; set; }
     public decimal EstimatedEarning { get; set; }
+    /// <summary>BR-98: shops to fetch goods from, and the part of <see cref="EstimatedEarning"/> that is for the further ones.</summary>
+    public int ShopCount { get; set; }
+    public decimal FurtherShopsEarning { get; set; }
     public decimal CashToCollect { get; set; }
     /// <summary>Area only; the exact address is shown after accepting (BR-33).</summary>
     public string DropOffArea { get; set; } = string.Empty;
@@ -46,6 +53,13 @@ public class DeliveryOfferModel
     /// <summary>BR-38: estimated load and the bag it needs.</summary>
     public decimal? LoadKg { get; set; }
     public BagType? RequiredBag { get; set; }
+    /// <summary>BR-100: an order on the way the rider is on already; <see cref="EstimatedEarning"/> comes on top. No answer has no bad effect.</summary>
+    public bool IsSameWay { get; set; }
+    /// <summary>BR-100: metres from the pickup to the nearest pickup the rider still has in front; null for a normal offer.</summary>
+    public int? MetersFromWay { get; set; }
+    /// <summary>BR-91: the chosen delivery time; null = as soon as possible.</summary>
+    public DateTimeOffset? SlotStart { get; set; }
+    public DateTimeOffset? SlotEnd { get; set; }
     public IReadOnlyList<OfferPickupModel> Pickups { get; set; } = Array.Empty<OfferPickupModel>();
 }
 
@@ -54,6 +68,14 @@ public class ActiveDeliveryStopModel
     public Guid ShopOrderId { get; set; }
     public string ShopName { get; set; } = string.Empty;
     public string ShopPhone { get; set; } = string.Empty;
+    /// <summary>BR-96: the goods wait at this hub; address and position are the hub's and the rider confirms "I took it".</summary>
+    public Guid? HubId { get; set; }
+    public string? HubName { get; set; }
+    public string? HubNameBn { get; set; }
+    public string? HubPhone { get; set; }
+    public string? HubNote { get; set; }
+    public TimeOnly? HubOpensAt { get; set; }
+    public TimeOnly? HubClosesAt { get; set; }
     public AddressModel Address { get; set; } = new();
     public double Latitude { get; set; }
     public double Longitude { get; set; }
@@ -67,6 +89,7 @@ public class ActiveDeliveryModel
     public Guid OrderId { get; set; }
     public string OrderNo { get; set; } = string.Empty;
     public DeliveryStatus Status { get; set; }
+    public DateTimeOffset AssignedAt { get; set; }
     public string CustomerName { get; set; } = string.Empty;
     public string CustomerPhone { get; set; } = string.Empty;
     public AddressModel DropOffAddress { get; set; } = new();
@@ -75,8 +98,23 @@ public class ActiveDeliveryModel
     public string? CustomerNote { get; set; }
     public decimal CashToCollect { get; set; }
     public decimal RiderEarning { get; set; }
+    /// <summary>BR-98: shops to fetch goods from, and the part of <see cref="RiderEarning"/> that is for the further ones.</summary>
+    public int ShopCount { get; set; }
+    public decimal FurtherShopsEarning { get; set; }
+    /// <summary>Only the customer's code confirms this delivery (<see cref="ProofMode"/> is <c>code</c>).</summary>
     public bool RequiresOtp { get; set; }
+    /// <summary>BR-102: what confirms it: <c>code_or_photo</c>, <c>code</c> or <c>none</c>.</summary>
+    public DeliveryProofMode ProofMode { get; set; }
+    /// <summary>BR-102, the other way round: the rider shows this code, the customer types it in their app and the delivery is confirmed.</summary>
+    public string? RiderCode { get; set; }
+    /// <summary>A photo of the goods at the door is with the server already, so confirming works without the code.</summary>
+    public bool HasProofPhoto { get; set; }
+    /// <summary>BR-102: the customer said "I have received the goods".</summary>
+    public DateTimeOffset? CustomerReceivedAt { get; set; }
     public bool NeedsColdBox { get; set; }
+    /// <summary>BR-91: the chosen delivery time; null = as soon as possible.</summary>
+    public DateTimeOffset? SlotStart { get; set; }
+    public DateTimeOffset? SlotEnd { get; set; }
     public IReadOnlyList<ActiveDeliveryStopModel> Pickups { get; set; } = Array.Empty<ActiveDeliveryStopModel>();
 }
 
@@ -91,6 +129,8 @@ public class DeliveryHistoryItemModel
     public decimal RiderEarning { get; set; }
     public decimal CashCollected { get; set; }
     public string DropOffArea { get; set; } = string.Empty;
+    /// <summary>BR-102: the customer said "I have received the goods".</summary>
+    public DateTimeOffset? CustomerReceivedAt { get; set; }
 }
 
 // ------------------------------------------------------------------ offers
@@ -113,12 +153,17 @@ public class GetMyCurrentOfferQuery : IRequest<DeliveryOfferModel?>
                 {
                     OfferId = o.Id, OrderId = o.OrderId, OrderNo = o.Order!.OrderNo, ExpiresAt = o.ExpiresAt,
                     DistanceToShopKm = o.DistanceToShopKm, EstimatedMinutes = o.EstimatedMinutes, EstimatedEarning = o.EstimatedEarning,
-                    CashToCollect = o.Order.PaymentMethod == PaymentMethod.CashOnDelivery ? o.Order.Total : 0,
+                    ShopCount = o.Order.ShopOrders.Count, FurtherShopsEarning = o.Order.DeliveryCharge == 0 ? 0 : Math.Round(o.EstimatedEarning * (o.Order.DeliveryCharge
+                        - o.Order.ShopOrders.OrderByDescending(s => s.Subtotal).ThenBy(s => s.ShopId).Select(s => s.DeliveryCharge).First()) / o.Order.DeliveryCharge, 2),
+                    CashToCollect = o.Order.PaymentMethod == PaymentMethod.CashOnDelivery ? o.Order.Total - o.Order.WalletPaid : 0,
                     DropOffArea = (o.Order.DeliveryAddress.Area ?? o.Order.DeliveryAddress.Upazila ?? "") + ", " + (o.Order.DeliveryAddress.District ?? ""),
-                    NeedsColdBox = o.Order.NeedsColdBox, LoadKg = o.Order.LoadKg, RequiredBag = o.Order.RequiredBag,
+                    NeedsColdBox = o.Order.NeedsColdBox, LoadKg = o.Order.LoadKg, RequiredBag = o.Order.RequiredBag, IsSameWay = o.IsSameWay, MetersFromWay = o.MetersFromWay, SlotStart = o.Order.SlotStart, SlotEnd = o.Order.SlotEnd,
                     Pickups = o.Order.ShopOrders.Select(s => new OfferPickupModel
                     {
-                        ShopId = s.ShopId, ShopName = s.Shop!.Name, Area = s.Shop.Address.Area, Latitude = GeoSql.Latitude(s.Shop.Location), Longitude = GeoSql.Longitude(s.Shop.Location),
+                        ShopId = s.ShopId, ShopName = s.Shop!.Name, HubName = s.Hub != null ? s.Hub.Name : null, HubNameBn = s.Hub != null ? s.Hub.NameBn : null,
+                        Area = s.Hub != null ? s.Hub.Address.Area : s.Shop.Address.Area,
+                        Latitude = s.Hub != null ? GeoSql.Latitude(s.Hub.Location) : GeoSql.Latitude(s.Shop.Location),
+                        Longitude = s.Hub != null ? GeoSql.Longitude(s.Hub.Location) : GeoSql.Longitude(s.Shop.Location),
                         ItemCount = s.Items.Count, RequiresPreservation = s.Items.Any(i => i.RequiresPreservation)
                     }).ToList()
                 })
@@ -129,7 +174,10 @@ public class GetMyCurrentOfferQuery : IRequest<DeliveryOfferModel?>
     }
 }
 
-/// <summary>Accept (BR-34): offer pending and not expired, order still placed, rider still free. One delivery per order.</summary>
+/// <summary>
+/// Accept (BR-34): offer pending and not expired, order still placed, rider still free, or with an offer on the same way (BR-100) still
+/// room for it. One delivery per order.
+/// </summary>
 public class AcceptOfferCommand : IRequest<Guid>
 {
     public Guid OfferId { get; set; }
@@ -140,17 +188,26 @@ public class AcceptOfferCommand : IRequest<Guid>
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
         private readonly IAgreements _agreements;
+        private readonly IPlatformSettings _settings;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IAgreements agreements)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IAgreements agreements, IPlatformSettings settings, ITransactionRunner transactions)
         {
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
             _agreements = agreements;
+            _settings = settings;
+            _transactions = transactions;
         }
 
-        public async Task<Guid> Handle(AcceptOfferCommand request, CancellationToken cancellationToken)
+        public Task<Guid> Handle(AcceptOfferCommand request, CancellationToken cancellationToken) =>
+            _transactions.RunAsync(ct => AcceptAsync(request, ct), cancellationToken);
+
+        private async Task<Guid> AcceptAsync(AcceptOfferCommand request, CancellationToken cancellationToken)
         {
+            // Two taps for two orders must not exceed the number, the bag or the cash limit together.
+            await RiderDeliveries.LockRiderAsync(_service, cancellationToken);
             var rider = await _service.GetMyRiderAsync(cancellationToken);
             var now = DateTimeOffset.UtcNow;
             var offer = await _service.Context.DeliveryOffers.Include(o => o.Order)
@@ -160,29 +217,19 @@ public class AcceptOfferCommand : IRequest<Guid>
             if (offer.Status != DeliveryOfferStatus.Pending || offer.ExpiresAt <= now || order.Status != OrderStatus.Placed)
                 throw new ConflictException(ErrorMessages.OfferNotAvailable);
             if (await _service.Context.Deliveries.AnyAsync(d => d.RiderId == rider.Id && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp), cancellationToken))
-                throw new BadRequestException("Finish your active delivery first.");
+            {
+                if (!offer.IsSameWay) throw new BadRequestException("Finish your active delivery first.");
+                var percent = await _agreements.PercentAsync(AgreementParty.Rider, rider.Id, now, cancellationToken);
+                if ((await TakeAlong.FindAsync(_service.Context, await _settings.GetAsync(cancellationToken), rider, percent, order.Id, cancellationToken)).Count == 0)
+                    throw new ConflictException(ErrorMessages.TakeAlongNotPossible);
+            }
             if (await _service.Context.OrderCancelRequests.AnyAsync(r => r.OrderId == order.Id && r.Status == CancelRequestStatus.Pending, cancellationToken))
                 throw new ConflictException(ErrorMessages.OfferNotAvailable); // BR-02a: the customer asked to cancel
 
-            var share = await _agreements.PercentAsync(AgreementParty.Rider, rider.Id, now, cancellationToken); // BR-86
-            var totalKm = await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id).SumAsync(s => s.DistanceKm, cancellationToken);
-            var delivery = new Delivery
-            {
-                Id = Guid.NewGuid(), OrderId = order.Id, RiderId = rider.Id, Status = DeliveryStatus.Assigned, AssignedAt = now,
-                DistanceKm = Math.Round(offer.DistanceToShopKm + totalKm, 2), DeliveryFee = order.DeliveryCharge,
-                RiderSharePercent = share, RiderEarning = OrderMath.RiderEarning(order.DeliveryCharge, share),
-                CashToCollect = order.PaymentMethod == PaymentMethod.CashOnDelivery ? order.Total : 0
-            };
-            _service.Context.Deliveries.Add(delivery);
             offer.Status = DeliveryOfferStatus.Accepted;
             offer.RespondedAt = now;
-            _workflow.ChangeStatus(order, OrderStatus.RiderAssigned, rider.UserId.ToString(), "Rider accepted the offer");
-
-            var riderName = (await _service.Context.UserProfiles.AsNoTracking().Where(u => u.Id == rider.UserId)
-                .Select(u => u.FirstName + " " + u.LastName).FirstAsync(cancellationToken)).Trim();
-            var shopOwners = await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id).Select(s => s.Shop!.OwnerUserId).Distinct().ToListAsync(cancellationToken);
-            await _notifications.QueueAsync(shopOwners.Append(order.CustomerId).Select(u => new NotificationRequest(u, NotificationType.OrderRiderAssigned,
-                new object?[] { order.OrderNo, riderName }, $"/orders/{order.Id}", nameof(Order), order.Id)), cancellationToken);
+            var delivery = await DeliveryStart.AddAsync(_service, _workflow, _notifications, _agreements, rider, order, offer.DistanceToShopKm, "Rider accepted the offer", cancellationToken);
+            offer.RespondedAt = delivery.AssignedAt; // the rider's history finds the delivery of an offer by this moment
 
             try
             {
@@ -192,8 +239,6 @@ public class AcceptOfferCommand : IRequest<Guid>
             {
                 throw new ConflictException(ErrorMessages.OfferNotAvailable); // unique Delivery.OrderId or xmin conflict
             }
-
-            await _notifications.DispatchPendingAsync(cancellationToken);
             return delivery.Id;
         }
     }
@@ -231,6 +276,26 @@ public class DeclineOfferCommand : IRequest<bool>
 
 // ------------------------------------------------------------------ active delivery
 
+/// <summary>The active deliveries of the rider (BR-97: more than one is possible), the one to do next first.</summary>
+public class GetMyActiveDeliveriesQuery : IRequest<IReadOnlyList<ActiveDeliveryModel>>
+{
+    public class Handler : IRequestHandler<GetMyActiveDeliveriesQuery, IReadOnlyList<ActiveDeliveryModel>>
+    {
+        private readonly ICoreService _service;
+        private readonly IPlatformSettings _settings;
+
+        public Handler(ICoreService service, IPlatformSettings settings)
+        {
+            _service = service;
+            _settings = settings;
+        }
+
+        public async Task<IReadOnlyList<ActiveDeliveryModel>> Handle(GetMyActiveDeliveriesQuery request, CancellationToken cancellationToken) =>
+            await ActiveDeliveries.LoadAsync(_service.Context, await _service.GetMyRiderAsync(cancellationToken, requireApproved: false),
+                (await _settings.GetAsync(cancellationToken)).DeliveryProofMode, cancellationToken);
+    }
+}
+
 public class GetMyActiveDeliveryQuery : IRequest<ActiveDeliveryModel?>
 {
     public class Handler : IRequestHandler<GetMyActiveDeliveryQuery, ActiveDeliveryModel?>
@@ -244,156 +309,117 @@ public class GetMyActiveDeliveryQuery : IRequest<ActiveDeliveryModel?>
             _settings = settings;
         }
 
-        public async Task<ActiveDeliveryModel?> Handle(GetMyActiveDeliveryQuery request, CancellationToken cancellationToken)
-        {
-            var rider = await _service.GetMyRiderAsync(cancellationToken, requireApproved: false);
-            var requireOtp = (await _settings.GetAsync(cancellationToken)).DeliveryRequireOtp;
-            var model = await _service.Context.Deliveries.AsNoTracking()
-                .Where(d => d.RiderId == rider.Id && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp))
-                .Select(d => new ActiveDeliveryModel
+        public async Task<ActiveDeliveryModel?> Handle(GetMyActiveDeliveryQuery request, CancellationToken cancellationToken) =>
+            (await ActiveDeliveries.LoadAsync(_service.Context, await _service.GetMyRiderAsync(cancellationToken, requireApproved: false),
+                (await _settings.GetAsync(cancellationToken)).DeliveryProofMode, cancellationToken)).FirstOrDefault();
+    }
+}
+
+internal static class ActiveDeliveries
+{
+    /// <summary>Goods still to be fetched come first, then the nearest address to where the rider is now.</summary>
+    public static IOrderedEnumerable<T> NextFirst<T>(IEnumerable<T> deliveries, Func<T, DeliveryStatus> status, Func<T, GeoPoint> address, Func<T, DateTimeOffset> assignedAt, GeoPoint? rider) =>
+        deliveries.OrderBy(d => status(d) == DeliveryStatus.Assigned ? 0 : 1)
+            .ThenBy(d => rider is { } at ? GeoDistance.Kilometers(at.Latitude, at.Longitude, address(d).Latitude, address(d).Longitude) : 0)
+            .ThenBy(assignedAt);
+
+    public static GeoPoint? PositionOf(RiderProfile rider) => rider.CurrentLocation is { } at ? new GeoPoint(at.Latitude(), at.Longitude()) : null;
+
+    public static async Task<IReadOnlyList<ActiveDeliveryModel>> LoadAsync(ICoreDbContext context, RiderProfile rider, DeliveryProofMode proofMode, CancellationToken cancellationToken)
+    {
+        var models = await context.Deliveries.AsNoTracking()
+            .Where(d => d.RiderId == rider.Id && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp))
+            .OrderBy(d => d.AssignedAt).ThenBy(d => d.Id)
+            .Select(d => new ActiveDeliveryModel
+            {
+                DeliveryId = d.Id, OrderId = d.OrderId, OrderNo = d.Order!.OrderNo, Status = d.Status, AssignedAt = d.AssignedAt,
+                CustomerName = d.Order.RecipientName, CustomerPhone = d.Order.RecipientPhone,
+                DropOffAddress = new AddressModel
                 {
-                    DeliveryId = d.Id, OrderId = d.OrderId, OrderNo = d.Order!.OrderNo, Status = d.Status,
-                    CustomerName = d.Order.RecipientName, CustomerPhone = d.Order.RecipientPhone,
-                    DropOffAddress = new AddressModel
-                    {
-                        Division = d.Order.DeliveryAddress.Division, District = d.Order.DeliveryAddress.District, Upazila = d.Order.DeliveryAddress.Upazila,
-                        Area = d.Order.DeliveryAddress.Area, AddressLine = d.Order.DeliveryAddress.AddressLine, PostCode = d.Order.DeliveryAddress.PostCode
-                    },
-                    DropOffLatitude = GeoSql.Latitude(d.Order.DeliveryLocation), DropOffLongitude = GeoSql.Longitude(d.Order.DeliveryLocation), CustomerNote = d.Order.CustomerNote,
-                    CashToCollect = d.CashToCollect, RiderEarning = d.RiderEarning, RequiresOtp = requireOtp, NeedsColdBox = d.Order.NeedsColdBox,
-                    Pickups = d.Order.ShopOrders.Where(s => s.Status != ShopOrderStatus.Cancelled).Select(s => new ActiveDeliveryStopModel
-                    {
-                        ShopOrderId = s.Id, ShopName = s.Shop!.Name, ShopPhone = s.Shop.ContactPhone, Status = s.Status,
-                        Latitude = GeoSql.Latitude(s.Shop.Location), Longitude = GeoSql.Longitude(s.Shop.Location),
-                        Address = new AddressModel
+                    Division = d.Order.DeliveryAddress.Division, District = d.Order.DeliveryAddress.District, Upazila = d.Order.DeliveryAddress.Upazila,
+                    Area = d.Order.DeliveryAddress.Area, AddressLine = d.Order.DeliveryAddress.AddressLine, PostCode = d.Order.DeliveryAddress.PostCode
+                },
+                DropOffLatitude = GeoSql.Latitude(d.Order.DeliveryLocation), DropOffLongitude = GeoSql.Longitude(d.Order.DeliveryLocation), CustomerNote = d.Order.CustomerNote,
+                CashToCollect = d.CashToCollect, RiderEarning = d.RiderEarning,
+                ShopCount = d.Order.ShopOrders.Count(s => s.Status != ShopOrderStatus.Cancelled), FurtherShopsEarning = d.Order.DeliveryCharge == 0 ? 0 : Math.Round(d.RiderEarning * (d.Order.DeliveryCharge
+                    - d.Order.ShopOrders.OrderByDescending(s => s.Subtotal).ThenBy(s => s.ShopId).Select(s => s.DeliveryCharge).First()) / d.Order.DeliveryCharge, 2),
+                RequiresOtp = proofMode == DeliveryProofMode.Code, ProofMode = proofMode, RiderCode = d.RiderCode,
+                HasProofPhoto = context.DeliveryProofs.Any(p => p.DeliveryId == d.Id && p.Stage == DeliveryProofStage.HandOver && p.ConfirmedAt == null && p.CheckReason == null && p.PhotoUrl != null),
+                CustomerReceivedAt = d.Order.CustomerReceivedAt, NeedsColdBox = d.Order.NeedsColdBox, SlotStart = d.Order.SlotStart, SlotEnd = d.Order.SlotEnd,
+                Pickups = d.Order.ShopOrders.Where(s => s.Status != ShopOrderStatus.Cancelled).Select(s => new ActiveDeliveryStopModel
+                {
+                    ShopOrderId = s.Id, ShopName = s.Shop!.Name, ShopPhone = s.Shop.ContactPhone, Status = s.Status,
+                    HubId = s.HubId, HubName = s.Hub != null ? s.Hub.Name : null, HubNameBn = s.Hub != null ? s.Hub.NameBn : null, HubPhone = s.Hub != null ? s.Hub.ContactPhone : null,
+                    HubNote = s.Hub != null ? s.Hub.Note : null, HubOpensAt = s.Hub != null ? s.Hub.OpensAt : null, HubClosesAt = s.Hub != null ? s.Hub.ClosesAt : null,
+                    Latitude = s.Hub != null ? GeoSql.Latitude(s.Hub.Location) : GeoSql.Latitude(s.Shop.Location),
+                    Longitude = s.Hub != null ? GeoSql.Longitude(s.Hub.Location) : GeoSql.Longitude(s.Shop.Location),
+                    Address = s.Hub != null
+                        ? new AddressModel
+                        {
+                            Division = s.Hub.Address.Division, District = s.Hub.Address.District, Upazila = s.Hub.Address.Upazila,
+                            Area = s.Hub.Address.Area, AddressLine = s.Hub.Address.AddressLine, PostCode = s.Hub.Address.PostCode
+                        }
+                        : new AddressModel
                         {
                             Division = s.Shop.Address.Division, District = s.Shop.Address.District, Upazila = s.Shop.Address.Upazila,
                             Area = s.Shop.Address.Area, AddressLine = s.Shop.Address.AddressLine, PostCode = s.Shop.Address.PostCode
                         },
-                        Items = s.Items.Select(i => i.ProductName + " × " + i.Quantity).ToList()
-                    }).ToList()
-                })
-                .AsSplitQuery()
-                .FirstOrDefaultAsync(cancellationToken);
-            // Quantities come as numeric(12,3): "2.000" → "2", "1.500" → "1.5".
-            foreach (var stop in model?.Pickups ?? Enumerable.Empty<ActiveDeliveryStopModel>())
-                stop.Items = stop.Items.Select(i => System.Text.RegularExpressions.Regex.Replace(i, @"(\.\d*?)0+$", "$1").TrimEnd('.')).ToList();
-            return model;
-        }
+                    Items = s.Items.Select(i => i.ProductName + " × " + i.Quantity).ToList()
+                }).ToList()
+            })
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+        // Quantities come as numeric(12,3): "2.000" → "2", "1.500" → "1.5".
+        foreach (var stop in models.SelectMany(m => m.Pickups))
+            stop.Items = stop.Items.Select(i => System.Text.RegularExpressions.Regex.Replace(i, @"(\.\d*?)0+$", "$1").TrimEnd('.')).ToList();
+        return NextFirst(models, d => d.Status, d => new GeoPoint(d.DropOffLatitude, d.DropOffLongitude), d => d.AssignedAt, PositionOf(rider)).ToList();
     }
 }
 
-/// <summary>Confirms delivery (BR-41) and posts the money (BR-50) in one transaction.</summary>
+/// <summary>
+/// Confirms delivery (BR-41) and posts the money (BR-50) in one transaction. What is needed says <c>Delivery.ProofMode</c> (BR-102):
+/// the customer's code, or a photo sent before with <see cref="UploadDeliveryPhotoCommand"/>.
+/// </summary>
 public class ConfirmDeliveryCommand : IRequest<bool>
 {
     public Guid DeliveryId { get; set; }
     public string? Otp { get; set; }
     public decimal? CashCollected { get; set; }
+    /// <summary>Where the rider is, if the phone knows it.</summary>
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
 
     public class Handler : IRequestHandler<ConfirmDeliveryCommand, bool>
     {
-        private readonly ICoreService _service;
-        private readonly IOrderWorkflow _workflow;
-        private readonly IWalletLedger _ledger;
-        private readonly INotificationService _notifications;
-        private readonly IPlatformSettings _settings;
-        private readonly IAgreements _agreements;
+        private readonly DeliveryConfirmer _confirmer;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, IWalletLedger ledger, INotificationService notifications,
-            IPlatformSettings settings, IAgreements agreements)
+        public Handler(DeliveryConfirmer confirmer, ITransactionRunner transactions)
         {
-            _service = service;
-            _workflow = workflow;
-            _ledger = ledger;
-            _notifications = notifications;
-            _settings = settings;
-            _agreements = agreements;
+            _confirmer = confirmer;
+            _transactions = transactions;
         }
 
         public async Task<bool> Handle(ConfirmDeliveryCommand request, CancellationToken cancellationToken)
         {
-            var rider = await _service.GetMyRiderAsync(cancellationToken, requireApproved: false);
-            var delivery = await _service.Context.Deliveries.Include(d => d.Order)
-                               .FirstOrDefaultAsync(d => d.Id == request.DeliveryId && d.RiderId == rider.Id, cancellationToken)
-                           ?? throw new NotFoundException(ErrorMessages.DeliveryNotFound);
-            var order = delivery.Order!;
-            if (delivery.Status != DeliveryStatus.PickedUp || order.Status != OrderStatus.OnDelivery)
-                throw new BadRequestException("All shops must release the order before you can confirm delivery.");
-
-            var settings = await _settings.GetAsync(cancellationToken);
-            if (settings.DeliveryRequireOtp && request.Otp != order.DeliveryOtp)
-                throw new ValidationException(nameof(Otp), "The delivery code is not correct.");
-
-            // The rider answers for the whole amount, so a different sum is a mistake and not a discount.
-            if (order.PaymentMethod == PaymentMethod.CashOnDelivery && request.CashCollected is { } cash && cash != order.Total)
-                throw new ValidationException(nameof(CashCollected), ErrorMessages.CollectFullAmount(order.Total));
-
-            var now = DateTimeOffset.UtcNow;
-            var actor = rider.UserId.ToString();
-            delivery.Status = DeliveryStatus.Delivered;
-            delivery.DeliveredAt = now;
-            delivery.CashCollected = order.PaymentMethod == PaymentMethod.CashOnDelivery ? order.Total : 0;
-            order.DeliveredAt = now;
-            _workflow.ChangeStatus(order, OrderStatus.Delivered, actor, "Delivered");
-            rider.CompletedDeliveries++;
-
-            if (order.PaymentMethod == PaymentMethod.CashOnDelivery)
-            {
-                order.PaymentStatus = PaymentStatus.Paid;
-                _service.Context.Payments.Add(new Payment
-                {
-                    Id = Guid.NewGuid(), OrderId = order.Id, Method = PaymentMethod.CashOnDelivery, Provider = PaymentProvider.Cash,
-                    Amount = order.Total, Status = PaymentRecordStatus.Succeeded, PaidAt = now
-                });
-            }
-
-            // ---- wallet postings (BR-50)
-            var platform = await _ledger.GetPlatformWalletAsync(cancellationToken);
-            var shopOrders = await _service.Context.ShopOrders.Include(s => s.Shop)
-                .Where(s => s.OrderId == order.Id && s.Status != ShopOrderStatus.Cancelled).ToListAsync(cancellationToken);
-            var notifications = new List<NotificationRequest>
-            {
-                new(order.CustomerId, NotificationType.OrderDelivered, new object?[] { order.OrderNo }, $"/orders/{order.Id}", nameof(Order), order.Id)
-            };
-
-            foreach (var shopOrder in shopOrders)
-            {
-                var net = shopOrder.Subtotal - shopOrder.DiscountTotal;
-                var percent = await _agreements.PercentAsync(AgreementParty.Farmer, shopOrder.ShopId, now, cancellationToken); // BR-86
-                var commission = OrderMath.Commission(net, percent);
-                shopOrder.CommissionPercent = percent;
-                shopOrder.CommissionAmount = commission;
-                shopOrder.FarmerEarning = net - commission;
-                shopOrder.Status = ShopOrderStatus.Delivered;
-
-                var farmerWallet = await _ledger.GetOrCreateAsync(shopOrder.Shop!.OwnerUserId, WalletOwnerType.Farmer, cancellationToken);
-                _ledger.Post(farmerWallet, WalletTransactionType.OrderRevenue, shopOrder.FarmerEarning, 0, nameof(ShopOrder), shopOrder.Id,
-                    $"Order {order.OrderNo}", actor);
-                if (commission > 0)
-                    _ledger.Post(platform, WalletTransactionType.Commission, commission, 0, nameof(ShopOrder), shopOrder.Id, $"Commission {order.OrderNo}", actor);
-
-                notifications.Add(new NotificationRequest(shopOrder.Shop.OwnerUserId, NotificationType.WalletCredited,
-                    new object?[] { shopOrder.FarmerEarning, order.OrderNo }, "/wallet", nameof(Order), order.Id));
-            }
-
-            var riderWallet = await _ledger.GetOrCreateAsync(rider.UserId, WalletOwnerType.Rider, cancellationToken);
-            _ledger.Post(riderWallet, WalletTransactionType.DeliveryEarning, delivery.RiderEarning, 0, nameof(Delivery), delivery.Id, $"Delivery {order.OrderNo}", actor);
-            if (delivery.CashCollected > 0)
-                _ledger.Post(riderWallet, WalletTransactionType.CashCollected, 0, delivery.CashCollected, nameof(Delivery), delivery.Id, $"COD {order.OrderNo}", actor);
-            // BR-87: a platform coupon is paid by the platform; farmer and rider earn as without it.
-            var couponCost = await _service.Context.CouponRedemptions
-                .Where(r => r.OrderId == order.Id && r.PaidBy == CouponPayer.Platform && r.ReleasedAt == null).SumAsync(r => (decimal?)r.Amount, cancellationToken) ?? 0;
-            if (couponCost > 0)
-                _ledger.Post(platform, WalletTransactionType.CouponCost, -couponCost, 0, nameof(Order), order.Id, $"Coupon {order.CouponCode} {order.OrderNo}", actor);
-            var platformDeliveryShare = order.DeliveryCharge - delivery.RiderEarning;
-            if (platformDeliveryShare > 0)
-                _ledger.Post(platform, WalletTransactionType.DeliveryEarning, platformDeliveryShare, 0, nameof(Delivery), delivery.Id, $"Delivery share {order.OrderNo}", actor);
-
-            await _notifications.QueueAsync(notifications, cancellationToken);
-            await _service.Context.SaveChangesAsync(cancellationToken);
-            await _notifications.DispatchPendingAsync(cancellationToken);
+            var news = new HandOverNews(request.DeliveryId, request.Otp, request.CashCollected, HasPhoto: false, GeoPoints.CreateOrNull(request.Latitude, request.Longitude));
+            // A wrong code is counted, so it must be saved: the error comes after the transaction.
+            var answer = await _transactions.RunAsync(ct => _confirmer.ConfirmAsync(news, ct), cancellationToken);
+            if (answer.Decision == ProofRules.Decision.TooManyWrongCodes) throw new BadRequestException(answer.Refusal!);
+            if (answer.Refusal is { } refusal) throw new ValidationException(nameof(Otp), refusal);
             return true;
         }
+    }
+}
+
+public class ConfirmDeliveryCommandValidator : AbstractValidator<ConfirmDeliveryCommand>
+{
+    public ConfirmDeliveryCommandValidator()
+    {
+        RuleFor(x => x.DeliveryId).NotEmpty();
+        RuleFor(x => x.Otp).MaximumLength(10);
+        RuleFor(x => x.Latitude).InclusiveBetween(-90, 90).When(x => x.Latitude is not null);
+        RuleFor(x => x.Longitude).InclusiveBetween(-180, 180).When(x => x.Longitude is not null);
     }
 }
 
@@ -423,7 +449,7 @@ public class ReportDeliveryFailureCommand : IRequest<bool>
                                .FirstOrDefaultAsync(d => d.Id == request.DeliveryId && d.RiderId == rider.Id, cancellationToken)
                            ?? throw new NotFoundException(ErrorMessages.DeliveryNotFound);
             if (delivery.Status is not (DeliveryStatus.Assigned or DeliveryStatus.PickedUp))
-                throw new BadRequestException("This delivery is already closed.");
+                throw new BadRequestException(ErrorMessages.DeliveryClosed);
 
             var order = delivery.Order!;
             delivery.Status = DeliveryStatus.Failed;
@@ -490,9 +516,7 @@ public class CancelMyDeliveryCommand : IRequest<bool>
             if (delivery.Status is not (DeliveryStatus.Assigned or DeliveryStatus.PickedUp))
                 throw new BadRequestException("This delivery is already closed.");
 
-            var order = delivery.Order!;
-            var anyReleased = await _service.Context.ShopOrders.AnyAsync(s => s.OrderId == order.Id && s.Status == ShopOrderStatus.Released, cancellationToken);
-            var goodsOnBoard = delivery.Status == DeliveryStatus.PickedUp || anyReleased;
+            var goodsOnBoard = await GoodsOnBoardAsync(delivery, cancellationToken);
             switch (request.Reason)
             {
                 case RiderCancelReason.WrongProduct when delivery.Status != DeliveryStatus.Assigned:
@@ -504,34 +528,17 @@ public class CancelMyDeliveryCommand : IRequest<bool>
             var label = EnumCatalogue.Label(request.Reason, "en");
             var note = request.Note?.Trim();
             var text = string.IsNullOrEmpty(note) ? label : $"{label}: {note}";
-            var actor = rider.UserId.ToString();
-            var shopOwners = await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id).Select(s => s.Shop!.OwnerUserId).Distinct().ToListAsync(cancellationToken);
-
+            var redispatch = new List<Guid>();
+            if (await CloseAsync(delivery, goodsOnBoard, request.Reason, text, rider, cancellationToken)) redispatch.Add(delivery.OrderId);
             if (request.Reason == RiderCancelReason.Accident)
+            {
                 await GoOfflineAsync(rider, cancellationToken);
-
-            var redispatch = request.Reason == RiderCancelReason.Accident && !goodsOnBoard;
-            if (redispatch)
-            {
-                // Nothing left the shops: find the next rider (the delivery row is removed like an admin re-dispatch).
-                _service.Context.Deliveries.Remove(delivery);
-                order.RestartDispatch();
-                _workflow.ChangeStatus(order, OrderStatus.Placed, actor, $"Rider cancelled — {text}");
-                var args = new object?[] { order.OrderNo };
-                await _notifications.QueueAsync(shopOwners.Append(order.CustomerId).Select(u => new NotificationRequest(u, NotificationType.OrderRiderChanged,
-                    args, $"/orders/{order.Id}", nameof(Order), order.Id)), cancellationToken);
-                await _notifications.QueueForAdminsAsync(NotificationType.OrderRiderChanged, args, $"/orders/{order.Id}", nameof(Order), order.Id, cancellationToken);
-            }
-            else
-            {
-                delivery.Status = DeliveryStatus.Failed;
-                delivery.CancelReason = request.Reason;
-                delivery.FailureReason = text.Length > 500 ? text[..500] : text;
-                _workflow.ChangeStatus(order, OrderStatus.DeliveryFailed, actor, $"Rider cancelled — {text}");
-                var args = new object?[] { order.OrderNo, text };
-                await _notifications.QueueAsync(shopOwners.Append(order.CustomerId).Select(u => new NotificationRequest(u, NotificationType.OrderDeliveryFailed,
-                    args, $"/orders/{order.Id}", nameof(Order), order.Id)), cancellationToken);
-                await _notifications.QueueForAdminsAsync(NotificationType.OrderDeliveryFailed, args, $"/orders/{order.Id}", nameof(Order), order.Id, cancellationToken);
+                // BR-97: the rider cannot bring the other orders on the way either.
+                var others = await _service.Context.Deliveries.Include(d => d.Order)
+                    .Where(d => d.RiderId == rider.Id && d.Id != delivery.Id && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp))
+                    .ToListAsync(cancellationToken);
+                foreach (var other in others)
+                    if (await CloseAsync(other, await GoodsOnBoardAsync(other, cancellationToken), request.Reason, text, rider, cancellationToken)) redispatch.Add(other.OrderId);
             }
 
             try
@@ -543,9 +550,43 @@ public class CancelMyDeliveryCommand : IRequest<bool>
                 throw new ConflictException("The order changed meanwhile. Please refresh.");
             }
             await _notifications.DispatchPendingAsync(cancellationToken);
-            if (redispatch)
-                await _dispatch.TryDispatchAsync(order.Id, cancellationToken);
+            foreach (var orderId in redispatch)
+                await _dispatch.TryDispatchAsync(orderId, cancellationToken);
             return true;
+        }
+
+        private async Task<bool> GoodsOnBoardAsync(Delivery delivery, CancellationToken cancellationToken) => delivery.Status == DeliveryStatus.PickedUp
+            || await _service.Context.ShopOrders.AnyAsync(s => s.OrderId == delivery.OrderId && s.Status == ShopOrderStatus.Released, cancellationToken);
+
+        /// <summary>Ends one delivery; true = nothing left the shops, so the next rider can be searched.</summary>
+        private async Task<bool> CloseAsync(Delivery delivery, bool goodsOnBoard, RiderCancelReason reason, string text, RiderProfile rider, CancellationToken cancellationToken)
+        {
+            var order = delivery.Order!;
+            var actor = rider.UserId.ToString();
+            var people = (await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id).Select(s => s.Shop!.OwnerUserId).Distinct().ToListAsync(cancellationToken)).Append(order.CustomerId).ToList();
+            if (reason == RiderCancelReason.Accident && !goodsOnBoard)
+            {
+                // The delivery row is removed like an admin re-dispatch.
+                delivery.CancelReason = reason;
+                _service.Context.PastDeliveries.Add(PastDelivery.Of(delivery));
+                _service.Context.Deliveries.Remove(delivery);
+                order.RestartDispatch();
+                _workflow.ChangeStatus(order, OrderStatus.Placed, actor, $"Rider cancelled — {text}");
+                await TellAsync(NotificationType.OrderRiderChanged, new object?[] { order.OrderNo }, order.Id, people, cancellationToken);
+                return true;
+            }
+            delivery.Status = DeliveryStatus.Failed;
+            delivery.CancelReason = reason;
+            delivery.FailureReason = text.Length > 500 ? text[..500] : text;
+            _workflow.ChangeStatus(order, OrderStatus.DeliveryFailed, actor, $"Rider cancelled — {text}");
+            await TellAsync(NotificationType.OrderDeliveryFailed, new object?[] { order.OrderNo, text }, order.Id, people, cancellationToken);
+            return false;
+        }
+
+        private async Task TellAsync(NotificationType type, object?[] args, Guid orderId, IReadOnlyList<Guid> people, CancellationToken cancellationToken)
+        {
+            await _notifications.QueueAsync(people.Select(u => new NotificationRequest(u, type, args, $"/orders/{orderId}", nameof(Order), orderId)), cancellationToken);
+            await _notifications.QueueForAdminsAsync(type, args, $"/orders/{orderId}", nameof(Order), orderId, cancellationToken);
         }
 
         /// <summary>After an accident the rider gets no new offers: the shift ends (same as going offline).</summary>
@@ -585,24 +626,17 @@ public class GetMyDeliveryHistoryQuery : PagedRequest, IRequest<PagedResult<Deli
         public async Task<PagedResult<DeliveryHistoryItemModel>> Handle(GetMyDeliveryHistoryQuery request, CancellationToken cancellationToken)
         {
             var rider = await _service.GetMyRiderAsync(cancellationToken, requireApproved: false);
-            var today = BangladeshTime.Today;
             var query = _service.Context.Deliveries.AsNoTracking().Where(d => d.RiderId == rider.Id);
             if (request.Status is { } s) query = query.Where(d => d.Status == s);
-            var since = request.Period switch
-            {
-                "daily" => BangladeshTime.StartOf(today),
-                "weekly" => BangladeshTime.StartOf(today.AddDays(-6)),
-                "monthly" => BangladeshTime.StartOf(new DateOnly(today.Year, today.Month, 1)),
-                _ => (DateTimeOffset?)null
-            };
-            if (since is { } from) query = query.Where(d => d.AssignedAt >= from);
+            if (RiderHistory.Since(request.Period) is { } from) query = query.Where(d => d.AssignedAt >= from);
 
             return await query.OrderByDescending(d => d.AssignedAt).ThenBy(d => d.Id)
                 .Select(d => new DeliveryHistoryItemModel
                 {
                     DeliveryId = d.Id, OrderNo = d.Order!.OrderNo, Status = d.Status, AssignedAt = d.AssignedAt, DeliveredAt = d.DeliveredAt,
                     DistanceKm = d.DistanceKm, RiderEarning = d.RiderEarning, CashCollected = d.CashCollected,
-                    DropOffArea = (d.Order.DeliveryAddress.Area ?? "") + ", " + (d.Order.DeliveryAddress.District ?? "")
+                    DropOffArea = (d.Order.DeliveryAddress.Area ?? "") + ", " + (d.Order.DeliveryAddress.District ?? ""),
+                    CustomerReceivedAt = d.Order.CustomerReceivedAt
                 })
                 .ToPagedResultAsync(request, cancellationToken);
         }

@@ -223,8 +223,8 @@ public class GetFarmerInsightsQuery : IRequest<FarmerInsightsModel>
         private async Task FillProductsAsync(FarmerInsightsModel model, Guid shopId, DateTimeOffset periodStart, DateTimeOffset now, CancellationToken cancellationToken)
         {
             var sold = await _service.Context.OrderItems.AsNoTracking()
-                .Where(i => i.ShopOrder!.ShopId == shopId && i.ShopOrder.Status == ShopOrderStatus.Delivered && i.ShopOrder.Order!.DeliveredAt >= periodStart)
-                .GroupBy(i => i.ProductId)
+                .Where(i => i.ProductId != null && i.ShopOrder!.ShopId == shopId && i.ShopOrder.Status == ShopOrderStatus.Delivered && i.ShopOrder.Order!.DeliveredAt >= periodStart)
+                .GroupBy(i => i.ProductId!.Value)
                 .Select(g => new { ProductId = g.Key, Name = g.Max(i => i.ProductName)!, Unit = g.Max(i => i.Unit), Quantity = g.Sum(i => i.Quantity), Revenue = g.Sum(i => i.LineTotal) })
                 .OrderByDescending(p => p.Revenue).ThenBy(p => p.ProductId)
                 .ToListAsync(cancellationToken);
@@ -239,8 +239,8 @@ public class GetFarmerInsightsQuery : IRequest<FarmerInsightsModel>
             // The rate counts every order that was not cancelled: those goods have left the stock.
             var rateFrom = now.AddDays(-RateDays);
             var rates = await _service.Context.OrderItems.AsNoTracking()
-                .Where(i => i.ShopOrder!.ShopId == shopId && i.ShopOrder.Status != ShopOrderStatus.Cancelled && i.ShopOrder.Order!.PlacedAt >= rateFrom)
-                .GroupBy(i => i.ProductId)
+                .Where(i => i.ProductId != null && i.ShopOrder!.ShopId == shopId && i.ShopOrder.Status != ShopOrderStatus.Cancelled && i.ShopOrder.Order!.PlacedAt >= rateFrom)
+                .GroupBy(i => i.ProductId!.Value)
                 .Select(g => new { g.Key, Quantity = g.Sum(i => i.Quantity) })
                 .ToDictionaryAsync(g => g.Key, g => g.Quantity, cancellationToken);
             var active = await _service.Context.Products.AsNoTracking()
@@ -288,7 +288,9 @@ public class GetFarmerInsightsQuery : IRequest<FarmerInsightsModel>
                 .Where(s => s.ShopId == shopId && s.Order!.PlacedAt >= from && s.Order.Status != OrderStatus.PendingPayment && s.Status != ShopOrderStatus.Pending)
                 .Select(s => new
                 {
-                    s.Status, s.AcceptedAt, s.Order!.PlacedAt,
+                    s.Status, s.AcceptedAt,
+                    // The shop heard of the order when it was "placed": after the payment, which can take hours to check (BR-95).
+                    PlacedAt = s.Order!.StatusHistory.Where(h => h.ToStatus == OrderStatus.Placed).Max(h => (DateTimeOffset?)h.ChangedAt) ?? s.Order.PlacedAt,
                     // Taken back by the customer before the shop answered: not the shop's miss.
                     ByCustomer = s.Order.StatusHistory.Any(h => h.ToStatus == OrderStatus.Cancelled && h.ChangedBy == s.Order.CustomerId.ToString())
                 })

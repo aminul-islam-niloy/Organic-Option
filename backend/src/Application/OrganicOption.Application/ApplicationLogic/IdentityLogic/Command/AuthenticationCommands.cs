@@ -20,7 +20,12 @@ public class LoginCommand : IRequest<IdentityResponseModel>
     public string UserName { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
     public AppType AppType { get; set; }
+    /// <summary>android or ios = the installed app (signed in for 30 days); web or empty = a browser (7 days).</summary>
+    public string? Platform { get; set; }
     public string? UserAgent { get; set; }
+
+    internal SignInClient KeycloakClient() => AppType == AppType.Admin ? SignInClient.Staff
+        : Platform is DevicePlatforms.Android or DevicePlatforms.Ios ? SignInClient.Mobile : SignInClient.Web;
 
     public class Handler : IRequestHandler<LoginCommand, IdentityResponseModel>
     {
@@ -35,19 +40,14 @@ public class LoginCommand : IRequest<IdentityResponseModel>
 
         public async Task<IdentityResponseModel> Handle(LoginCommand request, CancellationToken cancellationToken)
         {
-            var tokens = await _identity.PasswordLoginAsync(request.UserName.Trim(), request.Password, cancellationToken);
+            var tokens = await SignInAsync(request, cancellationToken);
             var jwt = new JwtSecurityTokenHandler().ReadJwtToken(tokens.AccessToken);
 
             if (!bool.TryParse(jwt.Claims.FirstOrDefault(c => c.Type == "email_verified")?.Value, out var verified) || !verified)
                 throw new UnAuthorizedException("Please verify your email address before signing in.");
 
             var roles = TokenRoles(jwt);
-            var requiredRole = RoleMap.ToRealmRole(request.AppType);
-            var allowed = request.AppType == AppType.Admin
-                ? roles.Intersect(AppRoles.Staff).Any()
-                : roles.Contains(requiredRole);
-            if (!allowed)
-                throw new ForbiddenException(string.Format(ErrorMessages.AppRoleMissing, EnumCatalogue.Label(request.AppType, "en")));
+            EnsureAppRole(request.AppType, roles);
 
             var userId = Guid.Parse(jwt.Subject);
             var profile = await ProfileSync.EnsureProfileAsync(_service.Context, userId, jwt, roles, cancellationToken);
@@ -76,6 +76,32 @@ public class LoginCommand : IRequest<IdentityResponseModel>
             };
         }
 
+        /// <summary>
+        /// Keycloak answers "wrong password" for an account that is switched off. A suspended person gets the real reason
+        /// (owner, 2026-12-25); an account its owner closed keeps the neutral answer.
+        /// </summary>
+        private async Task<TokenResult> SignInAsync(LoginCommand request, CancellationToken cancellationToken)
+        {
+            var name = request.UserName.Trim();
+            try
+            {
+                return await _identity.PasswordLoginAsync(name, request.Password, request.KeycloakClient(), cancellationToken);
+            }
+            catch (UnAuthorizedException)
+            {
+                var email = name.ToLowerInvariant();
+                if (await _service.Context.UserProfiles.AnyAsync(u => u.Email == email && u.Status == UserStatus.Suspended, cancellationToken))
+                    throw new ForbiddenException(ErrorMessages.AccountSuspended);
+                throw;
+            }
+        }
+
+        internal static void EnsureAppRole(AppType app, IReadOnlyList<string> roles)
+        {
+            if (!(app == AppType.Admin ? roles.Intersect(AppRoles.Staff).Any() : roles.Contains(RoleMap.ToRealmRole(app))))
+                throw new ForbiddenException(string.Format(ErrorMessages.AppRoleMissing, EnumCatalogue.Label(app, "en")));
+        }
+
         internal static IReadOnlyList<string> TokenRoles(JwtSecurityToken jwt)
         {
             var roles = jwt.Claims.Where(c => c.Type == "roles").Select(c => c.Value).ToList();
@@ -98,6 +124,7 @@ public class LoginCommandValidator : AbstractValidator<LoginCommand>
         RuleFor(x => x.UserName).NotEmpty().MaximumLength(256);
         RuleFor(x => x.Password).NotEmpty().MaximumLength(256);
         RuleFor(x => x.AppType).IsInEnum();
+        RuleFor(x => x.Platform).Must(p => string.IsNullOrEmpty(p) || DevicePlatforms.All.Contains(p)).WithMessage("Platform must be android, ios or web.");
     }
 }
 
@@ -122,6 +149,8 @@ public class RefreshTokenCommand : IRequest<IdentityResponseModel>
             var tokens = await _identity.RefreshAsync(request.RefreshToken, cancellationToken);
             var jwt = new JwtSecurityTokenHandler().ReadJwtToken(tokens.AccessToken);
             var roles = LoginCommand.Handler.TokenRoles(jwt);
+            // Sessions are long now: a role that was taken away, or a token of another app's client, ends here.
+            LoginCommand.Handler.EnsureAppRole(request.AppType, roles);
             var profile = await _service.Context.UserProfiles.FirstOrDefaultAsync(u => u.Id == Guid.Parse(jwt.Subject), cancellationToken)
                           ?? throw new UnAuthorizedException(ErrorMessages.ProfileNotFound);
             if (profile.Status != UserStatus.Active)
@@ -161,9 +190,12 @@ public class LogoutCommand : IRequest<bool>
             if (!string.IsNullOrWhiteSpace(request.RefreshToken))
                 await _identity.LogoutAsync(request.RefreshToken, cancellationToken);
 
-            if (request.DeviceId is { } deviceId && _service.CurrentUserIdOrNull is { } userId)
+            if (request.DeviceId is { } deviceId)
             {
-                var device = await _service.Context.UserDevices.FirstOrDefaultAsync(d => d.Id == deviceId && d.UserId == userId, cancellationToken);
+                // After a long pause the access token is over and there is no current user. The device id is a random value only
+                // this device knows, so it is enough to stop the messages to it (a shared phone must not show them).
+                var userId = _service.CurrentUserIdOrNull;
+                var device = await _service.Context.UserDevices.FirstOrDefaultAsync(d => d.Id == deviceId && (userId == null || d.UserId == userId), cancellationToken);
                 if (device is not null)
                 {
                     device.Revoke(DateTimeOffset.UtcNow);
@@ -209,9 +241,19 @@ public class RegisterCommand : IRequest<RegisterResponseModel>
                 throw new BadRequestException(ErrorMessages.EmailAlreadyExists);
 
             var locale = Locales.Normalize(request.Locale);
-            var keycloakId = await _identity.CreateUserAsync(
-                new NewIdentityUser(email, request.FirstName.Trim(), request.LastName.Trim(), request.PhoneNumber, request.Password, locale),
-                cancellationToken);
+            var newUser = new NewIdentityUser(email, request.FirstName.Trim(), request.LastName.Trim(), request.PhoneNumber, request.Password, locale);
+            Guid keycloakId;
+            try
+            {
+                keycloakId = await _identity.CreateUserAsync(newUser, cancellationToken);
+            }
+            catch (BadRequestException ex) when (ex.Message == ErrorMessages.EmailAlreadyExists)
+            {
+                // No profile here but a user there: an earlier registration stopped half-way (e.g. Keycloak answered too late).
+                // Without this the person could neither sign in nor register again.
+                if (!await _identity.DeleteUnfinishedUserAsync(email, cancellationToken)) throw;
+                keycloakId = await _identity.CreateUserAsync(newUser, cancellationToken);
+            }
 
             UserProfile profile;
             try
@@ -395,6 +437,8 @@ public class ResetPasswordCommand : IRequest<bool>
                 await _accountEmails.ReleaseAsync(token.Id, CancellationToken.None); // not changed: the link stays usable
                 throw;
             }
+            // Somebody else may have used the old password: every device signs in again.
+            await _identity.LogoutUserAsync(token.UserId, cancellationToken);
             user.EmailVerifiedAt ??= DateTimeOffset.UtcNow;
             await _service.Context.SaveChangesAsync(cancellationToken);
             return true;
@@ -434,13 +478,15 @@ public class ChangePasswordCommand : IRequest<bool>
             var profile = await _service.GetActiveProfileAsync(cancellationToken);
             try
             {
-                await _identity.PasswordLoginAsync(profile.UserName, request.CurrentPassword, cancellationToken);
+                await _identity.PasswordLoginAsync(profile.UserName, request.CurrentPassword, SignInClient.Web, cancellationToken);
             }
             catch (UnAuthorizedException)
             {
                 throw new ValidationException(nameof(CurrentPassword), "The current password is not correct.");
             }
             await _identity.SetPasswordAsync(profile.Id, request.NewPassword, temporary: false, cancellationToken);
+            // Whoever knew the old password is out on every other device; the check above opened a session as well.
+            await _identity.EndOtherSessionsAsync(profile.Id, _service.CurrentUser.SessionId, cancellationToken);
             return true;
         }
     }
@@ -542,9 +588,16 @@ internal static class ProfileSync
         }
         else
         {
-            profile.Roles = flags;
+            profile.Roles = Merge(profile.Roles, flags);
         }
         return profile;
+    }
+
+    /// <summary>A token carries either the staff roles (admin app) or the others, never both: the other half stays as it is.</summary>
+    internal static UserRoles Merge(UserRoles saved, UserRoles token)
+    {
+        const UserRoles staff = UserRoles.Admin | UserRoles.SuperAdmin | UserRoles.Support;
+        return (token & staff) != 0 ? token | (saved & ~staff) : token | (saved & staff);
     }
 
     public static async Task<LoginInfo> BuildLoginInfoAsync(ICoreDbContext context, UserProfile profile, AppType appType,
@@ -571,4 +624,14 @@ internal static class ProfileSync
             RiderStatus = riderStatus
         };
     }
+}
+
+public class RefreshTokenCommandValidator : AbstractValidator<RefreshTokenCommand>
+{
+    public RefreshTokenCommandValidator() => RuleFor(x => x.AppType).IsInEnum();
+}
+
+public class ApplyForAppCommandValidator : AbstractValidator<ApplyForAppCommand>
+{
+    public ApplyForAppCommandValidator() => RuleFor(x => x.AppType).IsInEnum();
 }

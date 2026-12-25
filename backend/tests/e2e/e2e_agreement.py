@@ -40,7 +40,7 @@ def deliver(F, R, C, product_id, address_id):
     check("rider got the offer", offer is not None)
     delivery = call("POST", f"RiderOffer/Accept/{offer['offerId']}", token=R)
     call("POST", f"FarmerOrder/Release/{so['shopOrderId']}", token=F)
-    call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery}, token=R)
+    call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery, "otp": code_of(delivery)}, token=R)
     return order, so, offer, so["shopOrderId"], delivery
 
 
@@ -200,7 +200,7 @@ call("POST", "AdminAgreement/SetPercent", {"party": "rider", "ownerId": rider_id
 mine = call("GET", "RiderAgreement/Get", token=R)
 check("a better share begins at once and does not block", mine["percent"] == 90 and mine["state"] == "due" and not mine["isBlocked"] and mine["signBy"] is None)
 call("POST", f"FarmerOrder/Release/{so2['shopOrderId']}", token=F)
-call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery2}, token=R)
+call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery2, "otp": code_of(delivery2)}, token=R)
 check("second order: 15 % for the shop, still 80 % for the rider", money(so2["shopOrderId"], delivery2).startswith("15.00|45.00|255.00|80.00|"), money(so2["shopOrderId"], delivery2))
 check("the first order did not change", money(shop_order, delivery) == first_money)
 call("POST", "AdminAgreement/SetPercent", {"party": "rider", "ownerId": rider_id, "percent": 70, "from": str(day(1))}, token=A, expect=422)

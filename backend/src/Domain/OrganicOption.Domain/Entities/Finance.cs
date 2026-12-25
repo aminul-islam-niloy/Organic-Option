@@ -42,7 +42,9 @@ public class WithdrawalRequest : AuditOnlyEntity
     public Guid RequestedBy { get; set; }
     public decimal Amount { get; set; }
     public PayoutMethod Method { get; set; }
-    public string AccountNumber { get; set; } = string.Empty;
+    [Encrypted] public string AccountNumber { get; set; } = string.Empty;
+    /// <summary>Last 4 characters of the number in plain text: the encrypted number cannot be searched.</summary>
+    public string AccountNumberEnding { get; set; } = string.Empty;
     public string? AccountName { get; set; }
     public WithdrawalStatus Status { get; set; } = WithdrawalStatus.Pending;
     public Guid? ReviewedBy { get; set; }
@@ -50,6 +52,8 @@ public class WithdrawalRequest : AuditOnlyEntity
     public DateTimeOffset? PaidAt { get; set; }
     public string? TransactionReference { get; set; }
     public string? RejectionReason { get; set; }
+
+    public static string EndingOf(string number) => number.Length <= 4 ? number : number[^4..];
 }
 
 public class CashDeposit : AuditOnlyEntity

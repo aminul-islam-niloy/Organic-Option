@@ -15,7 +15,8 @@ public class PlatformSetting
 
 /// <summary>
 /// One tier of the delivery-charge table. Distance tiers apply to the shop distance in km; quantity tiers apply to
-/// the quantity of one cart line for a delivery class.
+/// the quantity of one cart line for a delivery class; extra-stop tiers apply to the km between a further shop and the first
+/// one of the same delivery (BR-98).
 /// </summary>
 public class DeliveryChargeRule : BaseEntity
 {

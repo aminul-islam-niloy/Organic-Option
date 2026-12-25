@@ -27,6 +27,8 @@ public class Coupon : AuditableEntity
     public List<Guid> ProductIds { get; set; } = new();
     public CouponPayer PaidBy { get; set; }
     public bool FirstOrderOnly { get; set; }
+    /// <summary>BR-94: only VIP customers of the shop see and use it; never on a coupon the platform pays.</summary>
+    public bool VipOnly { get; set; }
     /// <summary>Shown to customers; a hidden coupon works only for those who know the code.</summary>
     public bool IsPublic { get; set; } = true;
     public DateTimeOffset StartsAt { get; set; }
@@ -36,7 +38,10 @@ public class Coupon : AuditableEntity
     public bool IsActive { get; set; } = true;
 }
 
-/// <summary>One use of a coupon. A cancelled order gives the use back (<see cref="ReleasedAt"/>).</summary>
+/// <summary>
+/// What a coupon gave for one order. The orders of one checkout are one use of the coupon (BR-99). A cancelled order gives its
+/// part back (<see cref="ReleasedAt"/>).
+/// </summary>
 public class CouponRedemption : BaseEntity
 {
     public Guid CouponId { get; set; }

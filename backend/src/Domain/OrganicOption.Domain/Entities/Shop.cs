@@ -42,11 +42,37 @@ public class Shop : AuditableEntity
     public int ReviewCount { get; set; }
     public decimal TotalSoldQuantity { get; set; }
     public DateTimeOffset? LastSoldAt { get; set; }
+    /// <summary>BR-90: first day (Bangladesh) among the featured shops; null = not featured.</summary>
+    public DateOnly? FeaturedFrom { get; set; }
+    /// <summary>BR-90: last day among the featured shops (that day too); null = no end.</summary>
+    public DateOnly? FeaturedUntil { get; set; }
+    /// <summary>BR-90: place among the featured shops, lowest first.</summary>
+    public int FeaturedOrder { get; set; }
+    /// <summary>BR-108: since this day (Bangladesh) one of the best shops; null = not.</summary>
+    public DateOnly? TopSince { get; set; }
+    /// <summary>BR-108: last day of the reward (that day too); the daily job moves it on while the shop stays this good.</summary>
+    public DateOnly? TopUntil { get; set; }
+    /// <summary>BR-94: customers with this many delivered orders in the last 90 days are VIP; null = not used.</summary>
+    public int? VipMinOrders { get; set; }
+    /// <summary>BR-94: customers who paid this much for goods in the last 90 days are VIP; null = not used.</summary>
+    public decimal? VipMinSpend { get; set; }
+    /// <summary>BR-96: the collection hub this shop may bring its orders to; null = riders always come to the shop.</summary>
+    public Guid? HubId { get; set; }
+    public Hub? Hub { get; set; }
+    /// <summary>
+    /// BR-107: set = this is the hub's own shop, run by a manager (the owner) for the platform; <see cref="HubId"/> is then the
+    /// same hub. Its sales belong to the platform, nobody can review it, and its goods are at the hub already.
+    /// </summary>
+    public Guid? OwnHubId { get; set; }
+    public Hub? OwnHub { get; set; }
+    /// <summary>BR-107: false = customers and guests see neither the shop nor its products; only a hub shop can be hidden. It still answers lists.</summary>
+    public bool ShownToCustomers { get; set; } = true;
 
     public ICollection<Product> Products { get; set; } = new List<Product>();
     public ICollection<ShopReview> Reviews { get; set; } = new List<ShopReview>();
 
-    public bool IsOrderable => Status == ShopStatus.Active && IsOpen && !IsDeleted;
+    public bool IsOrderable => Status == ShopStatus.Active && IsOpen && !IsDeleted && ShownToCustomers;
+    public bool IsHubShop => OwnHubId is not null;
 }
 
 public class ShopReview : AuditableEntity

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Organic Option: work status</title>
+<style>
+:root{--bg:#f6f7f5;--card:#fff;--ink:#191919;--soft:#5d615d;--line:#dfe3dd;--done:#0a8f1f;--untested:#2a6fc9;--progress:#fbb315;--todo:#a9aea8;--bad:#c62f2f}
+@media(prefers-color-scheme:dark){:root{--bg:#111311;--card:#191919;--ink:#efefef;--soft:#a5a8a4;--line:#323632;--done:#0aac23;--untested:#5b9bea;--progress:#fbb315;--todo:#6d726c;--bad:#ff7a70}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 48px;display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:16px;align-items:start}
+header,.wide{grid-column:1/-1}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px}
+h1{font-size:1.3rem;margin:0}h2{font-size:1rem;margin:0 0 10px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;min-width:0}
+.soft,small{color:var(--soft)}small{font-size:.86rem}
+.live::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--done)}
+.live.off::before{background:var(--bad)}
+.tiles{display:flex;flex-wrap:wrap;gap:8px 36px;margin-bottom:14px}
+.tiles b{display:block;font-size:2.3rem;line-height:1.15}.tiles .small b{font-size:1.5rem;line-height:1.85}
+.bar{display:flex;gap:2px;height:14px;border-radius:4px;overflow:hidden}.bar i{display:block;min-width:0}
+.done{background:var(--done)}.untested{background:var(--untested)}.progress{background:var(--progress)}.todo,.deferred,.waiting{background:var(--todo)}.doing{background:var(--progress)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:10px;font-size:.9rem}
+.key{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;flex:none}
+#now{border-left:4px solid var(--progress)}#now strong{display:block;font-size:1.18rem}
+ul{list-style:none;margin:0;padding:0}
+.steps li{display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--line)}.steps li:first-child{border:0}
+.steps .key{margin:6px 0 0}.steps em{font-style:normal;color:var(--soft);font-size:.84rem;margin-left:auto;white-space:nowrap}
+.steps small{display:block}
+table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{text-align:right;padding:5px 6px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+th{font-weight:600;color:var(--soft);border:0}th:first-child,td:first-child{text-align:left}td .bar{height:8px;min-width:70px}
+.open li{padding:9px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:76px 34px minmax(0,1fr);gap:8px}
+.open b{white-space:nowrap}h3{font-size:.93rem;margin:16px 0 4px;display:flex;align-items:center}
+.servers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px;font-size:.92rem}
+.servers .key{border-radius:50%}.off-key{background:var(--todo)}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}.open li{grid-template-columns:auto auto 1fr}.open div{grid-column:1/-1}}
+</style>
+</head>
+<body><main>
+<header><h1>Organic Option: work status</h1><span id="live" class="live soft" role="status">Connecting…</span></header>
+<section class="wide"><div class="tiles" id="tiles"></div><div class="bar" id="bar" role="img"></div><div class="legend" id="legend"></div></section>
+<div style="display:grid;gap:16px;min-width:0"><section id="now"></section><section><h2 id="planHead">Plan of this session</h2><ul class="steps" id="steps"></ul></section><section id="ownerBox"><h2 id="ownerHead"></h2><ul class="steps" id="owner"></ul></section></div>
+<div style="display:grid;gap:16px;min-width:0"><section><h2>By area</h2><table id="areas"></table></section><section><h2>Servers on this computer</h2><div class="servers" id="servers"></div><small id="memory"></small></section></div>
+<section class="wide"><h2>All open tasks from the tracker</h2><div id="open" class="open"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const el=(tag,cls,...kids)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.append(...kids.filter(k=>k!=null));return e};
+const NAMES={done:"Done and checked",untested:"Built, not checked live",progress:"In progress",todo:"To do",deferred:"Put off"};
+const STEP={doing:"working on it",done:"done",todo:"next",waiting:"waits for the owner"};
+const pct=(n,c)=>{const all=c.rows-c.deferred;return all?Math.round(100*n/all):0};
+const ago=t=>{const m=Math.max(0,Math.round((Date.now()/1000-t)/60));return m<1?"just now":m<60?`${m} min ago`:`${Math.floor(m/60)} h ${m%60} min ago`};
+const bar=(box,c)=>{box.replaceChildren(...["done","untested","progress","todo"].filter(k=>c[k]).map(k=>{const i=el("i",k);i.style.flex=c[k];i.title=`${NAMES[k]}: ${c[k]}`;return i}));return box};
+const tile=(value,text,small)=>el("div",small?"small":"",el("b","",value),el("span","soft",text));
+let last=0;
+function show(d){
+  const c=d.total,s=d.session||{},pending=c.untested+c.progress+c.todo;
+  $("tiles").replaceChildren(tile(pct(c.done+c.untested,c)+" %","built"),tile(pct(c.done,c)+" %","built and checked live"),tile(pending,"tasks pending",1),tile(`${c.done} of ${c.rows-c.deferred}`,"tasks done",1),
+    s.started?tile("+"+Math.max(0,c.done-(s.doneAtStart??c.done)),"done in this session",1):null);
+  $("tiles").querySelectorAll(":scope > :not(div)").forEach(x=>x.remove());
+  bar($("bar"),c).setAttribute("aria-label",Object.keys(NAMES).map(k=>`${NAMES[k]}: ${c[k]}`).join(", "));
+  $("legend").replaceChildren(...Object.keys(NAMES).filter(k=>c[k]).map(k=>el("span","",el("span","key "+k),`${NAMES[k]} ${c[k]}`)));
+  const now=s.now;
+  $("now").replaceChildren(el("h2","","Working on now"),el("strong","",now?now.title:"Nothing at the moment"),now&&now.detail?el("div","",now.detail):"",now?el("small","","since "+ago(now.since).replace(" ago","")):"");
+  const steps=s.steps||[],ready=steps.filter(x=>x.status==="done").length,own=steps.filter(x=>x.status!=="waiting").length;
+  $("planHead").textContent=own?`Plan of this session: ${ready} of ${own} done (${Math.round(100*ready/own)} %)`:"Plan of this session";
+  const rank={doing:0,todo:1};
+  const row=x=>el("li","",el("span","key "+x.status),el("div","",x.title,x.note?el("small","",x.note):null),el("em","",STEP[x.status]+(x.status==="done"?", "+ago(x.changed):"")));
+  // Finished steps are only counted in the heading.
+  $("steps").replaceChildren(...steps.filter(x=>x.status==="doing"||x.status==="todo").sort((a,b)=>rank[a.status]-rank[b.status]).map(row));
+  const owner=steps.filter(x=>x.status==="waiting");
+  $("ownerBox").hidden=!owner.length;$("ownerHead").textContent=`Waiting for the owner (${owner.length})`;$("owner").replaceChildren(...owner.map(row));
+  $("areas").replaceChildren(el("tr","",...["Area","Done","Open","Live",""].map(t=>el("th","",t))),...d.areas.map(a=>el("tr","",el("td","",a.name),el("td","",a.done),el("td","",a.untested+a.progress+a.todo),el("td","",pct(a.done,a)+" %"),el("td","",bar(el("div","bar"),a)))));
+  $("servers").replaceChildren(...d.servers.map(x=>{const e=el("span","",el("span","key "+(x.up?"done":"off-key")),`${x.name} `,el("small","",x.up?"on":"off"));e.title="port "+x.port;return e}));
+  $("memory").textContent=d.memory?`Free memory: ${d.memory.free} of ${d.memory.total} GB`:"";
+  $("open").replaceChildren(...["progress","todo","untested","deferred"].flatMap(k=>{const rows=d.open.filter(r=>r.status===k);return rows.length?[el("h3","",el("span","key "+k),`${NAMES[k]} (${rows.length})`),el("ul","",...rows.map(r=>el("li","",el("b","",r.id),el("span","soft",r.priority),el("div","",r.text.length>170?r.text.slice(0,168)+"…":r.text))))]:[]}));
+  if(d.mistakes.length)$("open").prepend(el("p","","Tracker mistake: "+d.mistakes.join("; ")));
+  document.title=`${pct(c.done,c)} % · Organic Option work status`;
+}
+async function load(){
+  try{const r=await fetch("/data",{cache:"no-store"});if(!r.ok)throw 0;const d=await r.json();show(d);last=Date.now();$("live").className="live soft";$("live").textContent=`Live · ${new Date().toLocaleTimeString()} · tracker changed ${ago(d.tracker)}`}
+  catch{$("live").className="live off soft";$("live").textContent=last?`No answer since ${new Date(last).toLocaleTimeString()}. Trying again…`:"No answer. Trying again…"}
+}
+load();setInterval(()=>{if(!document.hidden)load()},5000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
+</script></body></html>

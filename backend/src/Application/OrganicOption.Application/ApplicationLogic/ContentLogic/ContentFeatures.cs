@@ -258,13 +258,13 @@ public class UploadBlogCoverCommand : IRequest<string>
 
     public class Handler : IRequestHandler<UploadBlogCoverCommand, string>
     {
-        private readonly IFileStorage _storage;
-        public Handler(IFileStorage storage) => _storage = storage;
+        private readonly IPictureStorage _pictures;
+        public Handler(IPictureStorage pictures) => _pictures = pictures;
 
         public async Task<string> Handle(UploadBlogCoverCommand request, CancellationToken cancellationToken)
         {
             FileRules.EnsureImage(request.ContentType, request.Content);
-            return (await _storage.SaveAsync(request.Content, request.FileName, request.ContentType, "blog", cancellationToken)).Url;
+            return (await _pictures.SaveAsync(request.Content, "blog", cancellationToken)).Url;
         }
     }
 }

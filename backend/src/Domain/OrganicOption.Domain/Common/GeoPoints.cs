@@ -17,6 +17,9 @@ public static class GeoPoints
     public static Point Create(double latitude, double longitude) =>
         Factory.CreatePoint(new Coordinate(longitude, latitude));
 
+    /// <summary>Several places as one value: a distance to it is the distance to the nearest of them.</summary>
+    public static MultiPoint CreateMany(IEnumerable<Point> points) => Factory.CreateMultiPoint(points.ToArray());
+
     public static Point? CreateOrNull(double? latitude, double? longitude) =>
         latitude.HasValue && longitude.HasValue ? Create(latitude.Value, longitude.Value) : null;
 

@@ -22,7 +22,9 @@ public class ShopConfiguration : IEntityTypeConfiguration<Shop>
 {
     public void Configure(EntityTypeBuilder<Shop> entity)
     {
-        entity.ToTable("Shops", Schemas.Shop);
+        // BR-107: only the own shop of a hub can be hidden from customers, and it always belongs to that hub.
+        entity.ToTable("Shops", Schemas.Shop, t => t.HasCheckConstraint("CK_Shops_HubShop",
+            "(\"OwnHubId\" IS NULL AND \"ShownToCustomers\") OR (\"OwnHubId\" IS NOT NULL AND \"HubId\" IS NOT NULL AND \"HubId\" = \"OwnHubId\")"));
         entity.HasGuidKey();
         entity.ConfigureAudit();
         entity.Property(e => e.Name).IsRequired().HasMaxLength(150);
@@ -34,16 +36,22 @@ public class ShopConfiguration : IEntityTypeConfiguration<Shop>
         entity.Property(e => e.ContactPhone).IsRequired().HasMaxLength(30);
         entity.Property(e => e.AverageRating).HasPrecision(3, 2);
         entity.Property(e => e.TotalSoldQuantity).HasColumnType(ConfigurationExtensions.QuantityType);
+        entity.Property(e => e.VipMinSpend).HasPrecision(18, 2);
         entity.HasPostalAddress(e => e.Address);
         entity.Property(e => e.Location).IsRequired().HasColumnType(ConfigurationExtensions.GeographyPoint);
         entity.Ignore(e => e.IsOrderable);
+        entity.Ignore(e => e.IsHubShop);
+        entity.Property(e => e.ShownToCustomers).HasDefaultValue(true);
 
         entity.HasOne(e => e.Owner).WithMany().HasForeignKey(e => e.OwnerUserId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasOne(e => e.OwnHub).WithMany().HasForeignKey(e => e.OwnHubId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasIndex(e => e.OwnHubId).IsUnique().HasFilter("\"OwnHubId\" IS NOT NULL AND \"IsDeleted\" = false");
         entity.HasIndex(e => e.Slug).IsUnique().HasFilter("\"IsDeleted\" = false");
         entity.HasIndex(e => e.Name, "TRGM_Shops_Name").HasMethod("gin").HasOperators("gin_trgm_ops");
         entity.HasIndex(e => e.OwnerUserId);
         entity.HasIndex(e => e.Location).HasMethod("gist");
         entity.HasIndex(e => e.Status).HasFilter("\"IsDeleted\" = false");
+        entity.HasIndex(e => e.FeaturedOrder).HasFilter("\"FeaturedFrom\" IS NOT NULL AND \"IsDeleted\" = false");
     }
 }
 

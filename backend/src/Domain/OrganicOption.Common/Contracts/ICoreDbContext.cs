@@ -14,11 +14,13 @@ public interface ICoreDbContext
     DbSet<UserDevice> UserDevices { get; }
     DbSet<UserLoginLog> UserLoginLogs { get; }
     DbSet<UserActionToken> UserActionTokens { get; }
+    DbSet<SyncOperation> SyncOperations { get; }
 
     // shop
     DbSet<FarmerProfile> FarmerProfiles { get; }
     DbSet<Shop> Shops { get; }
     DbSet<ShopReview> ShopReviews { get; }
+    DbSet<ShopVipCustomer> ShopVipCustomers { get; }
     DbSet<FavoriteShop> FavoriteShops { get; }
     DbSet<FavoriteProduct> FavoriteProducts { get; }
     DbSet<OrderCancelRequest> OrderCancelRequests { get; }
@@ -39,18 +41,28 @@ public interface ICoreDbContext
     DbSet<Order> Orders { get; }
     DbSet<SaleCampaign> SaleCampaigns { get; }
     DbSet<ProductSale> ProductSales { get; }
+    DbSet<DeliverySlot> DeliverySlots { get; }
+    DbSet<Hub> Hubs { get; }
+    DbSet<OrderRequest> OrderRequests { get; }
+    DbSet<OrderRequestItem> OrderRequestItems { get; }
+    DbSet<OrderRequestQuote> OrderRequestQuotes { get; }
+    DbSet<OrderRequestQuoteItem> OrderRequestQuoteItems { get; }
     DbSet<Coupon> Coupons { get; }
     DbSet<CouponRedemption> CouponRedemptions { get; }
+    DbSet<CustomerReward> CustomerRewards { get; }
     DbSet<ShopOrder> ShopOrders { get; }
     DbSet<OrderItem> OrderItems { get; }
     DbSet<OrderStatusHistory> OrderStatusHistories { get; }
     DbSet<Payment> Payments { get; }
+    DbSet<PaymentOrder> PaymentOrders { get; }
 
     // delivery
     DbSet<RiderProfile> RiderProfiles { get; }
     DbSet<RiderShift> RiderShifts { get; }
     DbSet<DeliveryOffer> DeliveryOffers { get; }
     DbSet<Delivery> Deliveries { get; }
+    DbSet<PastDelivery> PastDeliveries { get; }
+    DbSet<DeliveryProof> DeliveryProofs { get; }
 
     // finance
     DbSet<Wallet> Wallets { get; }

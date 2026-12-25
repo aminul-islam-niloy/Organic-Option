@@ -55,6 +55,15 @@ public class RiderOfferController : BaseController
 
     [HttpPost("{offerId:guid}")]
     public async Task<ActionResult<bool>> Decline(Guid offerId, CancellationToken ct) => Ok(await Mediator.Send(new DeclineOfferCommand { OfferId = offerId }, ct));
+
+    /// <summary>Offers of the past, newest first: accepted, declined, missed (expired) and withdrawn (cancelled).</summary>
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<OfferHistoryItemModel>>> History(GetMyOfferHistoryQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    /// <summary>Past offers counted per status, with the share accepted. Period: daily, weekly, monthly or empty for all.</summary>
+    [HttpGet]
+    public async Task<ActionResult<OfferSummaryModel>> Summary([FromQuery] string? period, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetMyOfferSummaryQuery { Period = period }, ct));
 }
 
 [AuthorizeRider]
@@ -63,10 +72,37 @@ public class RiderDeliveryController : BaseController
     [HttpGet]
     public async Task<ActionResult<ActiveDeliveryModel?>> Active(CancellationToken ct) => Ok(await Mediator.Send(new GetMyActiveDeliveryQuery(), ct));
 
+    /// <summary>BR-97: every order the rider has now, the one to do next first.</summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<ActiveDeliveryModel>>> ActiveAll(CancellationToken ct) => Ok(await Mediator.Send(new GetMyActiveDeliveriesQuery(), ct));
+
     /// <summary>BR-78 navigation: shortest road route from the rider (current GPS fix) to the shops still to visit, then the customer.</summary>
     [HttpGet]
-    public async Task<ActionResult<RiderRouteModel?>> Route([FromQuery] double? latitude, [FromQuery] double? longitude, CancellationToken ct) =>
-        Ok(await Mediator.Send(new GetMyDeliveryRouteQuery { Latitude = latitude, Longitude = longitude }, ct));
+    public async Task<ActionResult<RiderRouteModel?>> Route([FromQuery] double? latitude, [FromQuery] double? longitude, [FromQuery] Guid? deliveryId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetMyDeliveryRouteQuery { Latitude = latitude, Longitude = longitude, DeliveryId = deliveryId }, ct));
+
+    /// <summary>BR-97: waiting orders that fit on the rider's way (same pickup places, an address close by, enough room in the bag).</summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<TakeAlongModel>>> Nearby(CancellationToken ct) => Ok(await Mediator.Send(new GetTakeAlongQuery(), ct));
+
+    /// <summary>BR-97: take one of those orders along; answers the new delivery's id.</summary>
+    [HttpPost("{orderId:guid}")]
+    public async Task<ActionResult<Guid>> TakeAlong(Guid orderId, CancellationToken ct) => Ok(await Mediator.Send(new TakeOrderAlongCommand { OrderId = orderId }, ct));
+
+    /// <summary>BR-96: the rider took the goods of one shop at the hub.</summary>
+    [HttpPost("{shopOrderId:guid}")]
+    public async Task<ActionResult<bool>> CollectFromHub(Guid shopOrderId, CancellationToken ct) => Ok(await Mediator.Send(new CollectFromHubCommand { ShopOrderId = shopOrderId }, ct));
+
+    /// <summary>BR-102: the photo of the goods at the door, sent before <c>Confirm</c>; then no code is needed (<c>proofMode</c> = code_or_photo).</summary>
+    [HttpPost("{deliveryId:guid}"), RequestSizeLimit(11 * 1024 * 1024)]
+    public async Task<ActionResult<Guid>> UploadProof(Guid deliveryId, IFormFile file, [FromForm] double? latitude, [FromForm] double? longitude, CancellationToken ct)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new UploadDeliveryPhotoCommand
+        {
+            DeliveryId = deliveryId, Latitude = latitude, Longitude = longitude, Photo = new PhotoUpload(stream, file.ContentType)
+        }, ct));
+    }
 
     [HttpPost]
     public async Task<ActionResult<bool>> Confirm(ConfirmDeliveryCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));

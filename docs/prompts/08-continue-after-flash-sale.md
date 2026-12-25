@@ -1,5 +1,7 @@
 # Prompt — continue with the new features (state of 2026-12-24, after the flash sale session)
 
+> Old prompt, kept as history. `backend/tests/e2e/drafts/` is gone: see `backend/tests/e2e/seed_demo_shops.py` and `demo_photos.json`.
+
 Paste the block below into a new Claude Code session opened at `D:\Web Application\Organic-Option`.
 It replaces `07-continue-new-features.md`.
 

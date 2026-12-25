@@ -23,8 +23,13 @@ public class CartItem : AuditOnlyEntity
 public class Order : AuditableEntity
 {
     public string OrderNo { get; set; } = string.Empty;
-    /// <summary>Id the app made for this checkout: sending the same order twice gives one order (BR-82).</summary>
+    /// <summary>Id the app made for this checkout: sending the same order twice gives one order (BR-82). Only the first part has it.</summary>
     public Guid? ClientRequestId { get; set; }
+    /// <summary>BR-99: all orders made by one checkout have the same one, also a single order.</summary>
+    public Guid CheckoutId { get; set; }
+    /// <summary>BR-99: "part 1 of 2"; 1 of 1 for a single order.</summary>
+    public int PartNumber { get; set; } = 1;
+    public int PartCount { get; set; } = 1;
     public Guid CustomerId { get; set; }
     public UserProfile? Customer { get; set; }
     public OrderStatus Status { get; set; }
@@ -46,13 +51,38 @@ public class Order : AuditableEntity
     public string? CouponCode { get; set; }
     /// <summary>Subtotal − DiscountTotal − CouponDiscount + DeliveryCharge.</summary>
     public decimal Total { get; set; }
+    /// <summary>BR-92: the part of <see cref="Total"/> taken from the customer's wallet when the order was placed.</summary>
+    public decimal WalletPaid { get; set; }
+    /// <summary>The wallet's part went back (order cancelled).</summary>
+    public DateTimeOffset? WalletReturnedAt { get; set; }
+    /// <summary>What is still paid in cash or online. Not a column: write <c>Total - WalletPaid</c> in queries.</summary>
+    public decimal AmountDue => Total - WalletPaid;
+    /// <summary>BR-93: the worker looked whether this delivered order gives a bonus; once per order.</summary>
+    public DateTimeOffset? RewardCheckedAt { get; set; }
     public string? CustomerNote { get; set; }
     public string DeliveryOtp { get; set; } = string.Empty;
 
     public DateTimeOffset PlacedAt { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
     public string? CancelReason { get; set; }
+    /// <summary>When the customer got the goods. A phone without internet tells it later (BR-102).</summary>
     public DateTimeOffset? DeliveredAt { get; set; }
+    /// <summary>BR-102: when the server heard of the hand-over, if that was later; the time to complain starts here.</summary>
+    public DateTimeOffset? DeliveryReportedAt { get; set; }
+    /// <summary>BR-102: the customer said "I have received the goods". Moves no money.</summary>
+    public DateTimeOffset? CustomerReceivedAt { get; set; }
+    /// <summary>BR-91: the time the customer chose; null = as soon as possible.</summary>
+    public DateTimeOffset? SlotStart { get; set; }
+    public DateTimeOffset? SlotEnd { get; set; }
+    /// <summary>What the chosen time saves on the delivery; <see cref="DeliveryCharge"/> is already without it.</summary>
+    public decimal SlotSaving { get; set; }
+    /// <summary>The rider search starts then (a little before the slot); null = at once.</summary>
+    public DateTimeOffset? DispatchFrom { get; set; }
+    /// <summary>BR-105: the shop brings the goods itself: no rider is searched and there is no <see cref="Delivery"/>.</summary>
+    public bool DeliveredByShop { get; set; }
+    /// <summary>The shops were told to pack now; once per order.</summary>
+    public DateTimeOffset? PackReminderAt { get; set; }
+
     public int DispatchAttempts { get; set; }
     public DateTimeOffset? LastDispatchAt { get; set; }
     /// <summary>Set when the automatic rider search gave up (<c>Dispatch.StopAfterAttempts</c>, BR-36); null = searching.</summary>
@@ -63,6 +93,7 @@ public class Order : AuditableEntity
     {
         DispatchAttempts = 0;
         DispatchStoppedAt = null;
+        CustomerReceivedAt = null; // said about the delivery before
     }
 
     /// <summary>
@@ -79,6 +110,7 @@ public class Order : AuditableEntity
     public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
     public ICollection<OrderStatusHistory> StatusHistory { get; set; } = new List<OrderStatusHistory>();
     public ICollection<OrderCancelRequest> CancelRequests { get; set; } = new List<OrderCancelRequest>();
+    /// <summary>Payments that pay this order, alone or together with the other parts of its checkout (<see cref="PaymentOrder"/>).</summary>
     public ICollection<Payment> Payments { get; set; } = new List<Payment>();
     public Delivery? Delivery { get; set; }
 }
@@ -95,18 +127,29 @@ public class ShopOrder : AuditOnlyEntity
     public decimal DiscountTotal { get; set; }
     /// <summary>The part of <see cref="DiscountTotal"/> that is the shop's own coupon (a platform coupon costs the shop nothing).</summary>
     public decimal CouponDiscount { get; set; }
+    /// <summary>This shop's part of the order's delivery charge. BR-98: a further shop has only its extra amount, the first one the rest.</summary>
     public decimal DeliveryCharge { get; set; }
     public double DistanceKm { get; set; }
     /// <summary>BR-86: the shop's commission percent used at delivery; null until then.</summary>
     public decimal? CommissionPercent { get; set; }
     public decimal CommissionAmount { get; set; }
     public decimal FarmerEarning { get; set; }
+    /// <summary>BR-105: the shop's part of the delivery charge when it brought the goods itself; not in <see cref="FarmerEarning"/>.</summary>
+    public decimal DeliveryEarning { get; set; }
+    /// <summary>BR-105: wrong delivery codes typed by the shop, and the last time; too many stop it for a while.</summary>
+    public int WrongCodes { get; set; }
+    public DateTimeOffset? WrongCodeAt { get; set; }
     /// <summary>When the shop accepted the order (BR-37); null while it waits for the shop.</summary>
     public DateTimeOffset? AcceptedAt { get; set; }
     /// <summary>BR-48 freshness timer: fresh / cold goods must be handed to the rider by then (null = no timer).</summary>
     public DateTimeOffset? HandOverBy { get; set; }
     /// <summary>When the "hand over now" reminder went out (sent once).</summary>
     public DateTimeOffset? HandOverReminderAt { get; set; }
+    /// <summary>BR-96: the farmer brings the goods to this hub; null = the rider comes to the shop.</summary>
+    public Guid? HubId { get; set; }
+    public Hub? Hub { get; set; }
+    /// <summary>When the farmer left the goods at the hub; the rider search waits for it.</summary>
+    public DateTimeOffset? AtHubAt { get; set; }
     public DateTimeOffset? ReleasedAt { get; set; }
 
     public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
@@ -117,7 +160,10 @@ public class OrderItem : BaseEntity
     public Guid OrderId { get; set; }
     public Guid ShopOrderId { get; set; }
     public ShopOrder? ShopOrder { get; set; }
-    public Guid ProductId { get; set; }
+    /// <summary>Null for a line of a request order (BR-46) the shop gave without choosing one of its products.</summary>
+    public Guid? ProductId { get; set; }
+    /// <summary>Only for lines of a request order: tells livestock and returnable goods when there is no product.</summary>
+    public Guid? CategoryId { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public string? ProductImageUrl { get; set; }
     public ProductUnit Unit { get; set; }
@@ -165,8 +211,15 @@ public class OrderStatusHistory : BaseEntity
 
 public class Payment : AuditOnlyEntity
 {
+    /// <summary>The order it pays; the first of them when it pays several parts of a checkout (<see cref="Parts"/>).</summary>
     public Guid OrderId { get; set; }
     public Order? Order { get; set; }
+    /// <summary>BR-99: one online payment pays all waiting orders of this checkout. Cash belongs to one order.</summary>
+    public Guid CheckoutId { get; set; }
+    /// <summary>What it pays for each order; always at least one row, together <see cref="Amount"/>.</summary>
+    public ICollection<PaymentOrder> Parts { get; set; } = new List<PaymentOrder>();
+    /// <summary>The same orders without their amounts.</summary>
+    public ICollection<Order> Orders { get; set; } = new List<Order>();
     public PaymentMethod Method { get; set; }
     public PaymentProvider Provider { get; set; }
     public decimal Amount { get; set; }
@@ -175,13 +228,53 @@ public class Payment : AuditOnlyEntity
     public string? ProviderPaymentId { get; set; }
     public string? CheckoutUrl { get; set; }
     public DateTimeOffset? PaidAt { get; set; }
+    /// <summary>The last refund. When only some parts went back, the status stays "succeeded" (see <see cref="Parts"/>).</summary>
     public DateTimeOffset? RefundedAt { get; set; }
     /// <summary>Transaction reference of the refund the admin made outside the platform (told to the customer).</summary>
     public string? RefundReference { get; set; }
     /// <summary>Internal note of the admin about the refund.</summary>
     public string? RefundNote { get; set; }
+    /// <summary>What went wrong at the gateway, or why an admin rejected a bKash payment (the customer reads it).</summary>
     public string? FailureReason { get; set; }
     public string? RawResponse { get; set; }
+    /// <summary>BR-106: the gateway does not trust this payment; an admin confirms or rejects it.</summary>
+    public bool IsRisky { get; set; }
+    /// <summary>When the gateway was last asked how this payment ended.</summary>
+    public DateTimeOffset? AskedAt { get; set; }
+
+    // BR-95: a payment made by hand. The transaction ID the customer wrote is in ProviderPaymentId.
+    /// <summary>The mobile number the customer sent the money from.</summary>
+    public string? SenderNumber { get; set; }
+    /// <summary>When the customer sent the transaction ID; only a payment made by hand has it.</summary>
+    public DateTimeOffset? SubmittedAt { get; set; }
+    /// <summary>The admin who confirmed or rejected it.</summary>
+    public Guid? ReviewedById { get; set; }
+    public UserProfile? ReviewedBy { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+    /// <summary>When the admins were reminded that it still waits.</summary>
+    public DateTimeOffset? ReviewReminderAt { get; set; }
+}
+
+/// <summary>BR-99: the share of a payment that pays one order, and whether that share went back.</summary>
+public class PaymentOrder
+{
+    public Guid PaymentId { get; set; }
+    public Payment? Payment { get; set; }
+    public Guid OrderId { get; set; }
+    public Order? Order { get; set; }
+    public decimal Amount { get; set; }
+    /// <summary>BR-106: another payment had paid the order already, so this money goes back whatever happens to the order.</summary>
+    public bool PaidTwice { get; set; }
+    public DateTimeOffset? RefundedAt { get; set; }
+    public string? RefundReference { get; set; }
+    public string? RefundNote { get; set; }
+
+    // BR-106: a refund through the gateway. Null = not sent.
+    public GatewayRefundStep? RefundStep { get; set; }
+    public DateTimeOffset? RefundRequestedAt { get; set; }
+    public Guid? RefundRequestedById { get; set; }
+    /// <summary>When the gateway was last asked how far the refund is.</summary>
+    public DateTimeOffset? RefundAskedAt { get; set; }
 }
 
 /// <summary>

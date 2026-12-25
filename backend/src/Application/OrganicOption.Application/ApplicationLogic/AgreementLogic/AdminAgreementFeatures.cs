@@ -36,6 +36,8 @@ public class AdminAgreementModel
     public bool IsBlocked { get; set; }
     public DateTimeOffset? SignBy { get; set; }
     public decimal Percent { get; set; }
+    /// <summary>BR-107: a hub shop: always 100 % for the platform, so the percent cannot be changed and nothing is signed.</summary>
+    public bool IsFixed { get; set; }
     public decimal? PlannedPercent { get; set; }
     public DateTimeOffset? PlannedFrom { get; set; }
     /// <summary>First day a change that is worse for the person may begin (their work is approved, so they get notice).</summary>
@@ -80,7 +82,7 @@ public class GetAgreementForAdminQuery : IRequest<AdminAgreementModel>
             {
                 Party = owner.Party, OwnerId = owner.Id, BusinessName = owner.BusinessName.Trim(), PersonName = owner.PersonName.Trim(),
                 State = standing.State, SignBy = standing.SignBy, IsBlocked = settings.AgreementRequired && standing.State == AgreementState.Unsigned,
-                Percent = standing.Percent, PlannedPercent = standing.Planned?.Percent, PlannedFrom = standing.Planned?.ValidFrom,
+                Percent = standing.Percent, IsFixed = standing.IsFixed, PlannedPercent = standing.Planned?.Percent, PlannedFrom = standing.Planned?.ValidFrom,
                 Today = BangladeshTime.Today, EarliestWorseDay = BangladeshTime.Today.AddDays(owner.IsApproved ? settings.AgreementNoticeDays : 0),
                 Terms = terms.Select(t => new CommissionTermModel
                 {
@@ -127,6 +129,7 @@ public class SetAgreementPercentCommand : IRequest<bool>
         {
             var owner = await AgreementRules.OwnerAsync(_service, request.Party, request.OwnerId, cancellationToken);
             var standing = await _agreements.StandingAsync(owner.Party, owner.Id, cancellationToken);
+            if (standing.IsFixed) throw new BadRequestException(ErrorMessages.HubShopPercentFixed);
             var percent = Money.Round(request.Percent);
             var takesBack = percent == standing.Percent;
             if (takesBack && standing.Planned is null) throw new BadRequestException(ErrorMessages.PercentUnchanged);
@@ -317,7 +320,8 @@ public class PublishAgreementTextCommand : IRequest<bool>
             text.PublishedAt = DateTimeOffset.UtcNow;
             text.ValidFrom = from <= today ? text.PublishedAt : BangladeshTime.StartOf(from);
             var people = text.Party == AgreementParty.Farmer
-                ? context.FarmerProfiles.Where(f => f.VerificationStatus == VerificationStatus.Approved && f.User!.Status == UserStatus.Active).Select(f => f.UserId)
+                ? context.FarmerProfiles.Where(f => f.VerificationStatus == VerificationStatus.Approved && f.User!.Status == UserStatus.Active
+                    && !context.Shops.Any(s => s.OwnerUserId == f.UserId && s.OwnHubId != null)).Select(f => f.UserId) // BR-107: a hub shop signs nothing
                 : context.RiderProfiles.Where(r => r.VerificationStatus == VerificationStatus.Approved && r.User!.Status == UserStatus.Active).Select(r => r.UserId);
             await _notifications.QueueAsync((await people.ToListAsync(cancellationToken))
                 .Select(id => new NotificationRequest(id, NotificationType.AgreementToSign, new object?[] { from }, "/agreement", nameof(AgreementText), text.Id)), cancellationToken);
@@ -366,9 +370,9 @@ public class PauseUnsignedCommand : IRequest<int>
             var signed = context.SignedAgreements;
             var terms = context.CommissionTerms.Where(t => t.WithdrawnAt == null && t.ValidFrom <= now);
 
-            // Same rule as Agreements.StandingAsync: the last signature must cover the text and the percent of today.
+            // Same rule as Agreements.StandingAsync: the last signature must cover the text and the percent of today; a hub shop signs nothing.
             var unsignedShops = context.Shops
-                .Where(s => ((signed.Where(a => a.ShopId == s.Id).OrderByDescending(a => a.SignedAt).Select(a => (int?)a.Version).FirstOrDefault() ?? 0) < forShops
+                .Where(s => s.OwnHubId == null && ((signed.Where(a => a.ShopId == s.Id).OrderByDescending(a => a.SignedAt).Select(a => (int?)a.Version).FirstOrDefault() ?? 0) < forShops
                         || signed.Where(a => a.ShopId == s.Id).OrderByDescending(a => a.SignedAt).Select(a => a.Percent).FirstOrDefault()
                         < terms.Where(t => t.ShopId == s.Id).OrderByDescending(t => t.ValidFrom).ThenByDescending(t => t.CreatedDateTime).Select(t => t.Percent).FirstOrDefault()));
             // Covered again without a new signature (the change was taken back).

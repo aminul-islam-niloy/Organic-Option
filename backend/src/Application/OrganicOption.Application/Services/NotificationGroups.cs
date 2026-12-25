@@ -14,7 +14,7 @@ public static class NotificationGroups
         NotificationType.ProductExpiring or NotificationType.LowStock
             or NotificationType.SaleEnded or NotificationType.SaleCampaignOpen => NotificationGroup.ProductAlerts,
         NotificationType.SaleStarted => NotificationGroup.News,
-        NotificationType.WalletCredited or NotificationType.WithdrawalApproved or NotificationType.WithdrawalPaid
+        NotificationType.WalletCredited or NotificationType.InviteBonus or NotificationType.WelcomeBonus or NotificationType.LoyaltyBonus or NotificationType.WithdrawalApproved or NotificationType.WithdrawalPaid
             or NotificationType.CashDepositConfirmed => NotificationGroup.Money,
         _ => NotificationGroup.None
     };

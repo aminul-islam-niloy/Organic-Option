@@ -9,7 +9,7 @@ namespace OrganicOption.Application.ApplicationLogic.ReportLogic;
 /// <summary>Reports of the whole marketplace, or of one shop where that makes sense.</summary>
 public class GetAdminReportQuery : ReportRequest, IRequest<ReportModel>
 {
-    /// <summary>Only this shop: orders, sales by product, product list.</summary>
+    /// <summary>Only this shop: orders, sales by product, product list, complaints.</summary>
     public Guid? ShopId { get; set; }
 
     public class Handler : IRequestHandler<GetAdminReportQuery, ReportModel>
@@ -59,10 +59,14 @@ public class GetAdminReportQuery : ReportRequest, IRequest<ReportModel>
                     var rides = await context.Deliveries.AsNoTracking()
                         .Where(d => d.Status == DeliveryStatus.Delivered && d.Order!.DeliveredAt >= request.Start && d.Order.DeliveredAt < request.End)
                         .Select(d => new { d.Order!.DeliveredAt, d.DeliveryFee, d.RiderEarning }).ToListAsync(cancellationToken);
+                    // BR-105: without a rider the shop gets that part.
+                    rides.AddRange(await context.ShopOrders.AsNoTracking()
+                        .Where(s => s.Order!.DeliveredByShop && s.Status == ShopOrderStatus.Delivered && s.Order.DeliveredAt >= request.Start && s.Order.DeliveredAt < request.End)
+                        .Select(s => new { s.Order!.DeliveredAt, DeliveryFee = s.Order.DeliveryCharge, RiderEarning = s.DeliveryEarning }).ToListAsync(cancellationToken));
                     var rideDays = rides.GroupBy(r => BangladeshTime.DayOf(r.DeliveredAt!.Value)).ToDictionary(g => g.Key, g => (Fee: g.Sum(r => r.DeliveryFee), Rider: g.Sum(r => r.RiderEarning)));
                     table.Column("Day", "দিন", ReportColumnType.Date).Column("Orders", "অর্ডার", Number, total: true).Column("Goods", "পণ্যের দাম", Money, total: true)
                         .Column("Shops earn", "দোকানের আয়", Money, total: true).Column("Commission", "কমিশন", Money, total: true).Column("Delivery charges", "ডেলিভারি চার্জ", Money, total: true)
-                        .Column("Riders earn", "রাইডারের আয়", Money, total: true).Column("Platform earns", "প্ল্যাটফর্মের আয়", Money, total: true);
+                        .Column("Paid for delivering", "ডেলিভারির জন্য দেওয়া", Money, total: true).Column("Platform earns", "প্ল্যাটফর্মের আয়", Money, total: true);
                     foreach (var day in goods.GroupBy(g => BangladeshTime.DayOf(g.DeliveredAt!.Value)).OrderBy(g => g.Key))
                     {
                         var ride = rideDays.GetValueOrDefault(day.Key);
@@ -100,11 +104,16 @@ public class GetAdminReportQuery : ReportRequest, IRequest<ReportModel>
                 {
                     var rows = await context.Payments.AsNoTracking().Where(p => p.CreatedDateTime >= request.Start && p.CreatedDateTime < request.End)
                         .OrderBy(p => p.CreatedDateTime).ThenBy(p => p.Id)
-                        .Select(p => new { p.CreatedDateTime, p.Order!.OrderNo, p.Method, p.Provider, p.Status, p.PaidAt, p.RefundedAt, p.RefundReference, p.Amount })
+                        .Select(p => new
+                        {
+                            p.CreatedDateTime, OrderNos = p.Parts.OrderBy(x => x.Order!.PartNumber).Select(x => x.Order!.OrderNo).ToList(), p.Method, p.Provider, p.ProviderPaymentId, p.Status, p.PaidAt,
+                            p.RefundedAt, p.RefundReference, p.Amount, Refunded = p.Parts.Where(x => x.RefundedAt != null).Sum(x => x.Amount)
+                        })
                         .Take(request.MaxRows + 1).ToListAsync(cancellationToken);
-                    table.Column("Time", "সময়", ReportColumnType.DateTime).Column("Order", "অর্ডার").Column("Method", "মাধ্যম").Column("Provider", "সেবা").Column("Status", "অবস্থা")
-                        .Column("Paid on", "পরিশোধের সময়", ReportColumnType.DateTime).Column("Refunded on", "ফেরতের সময়", ReportColumnType.DateTime).Column("Refund reference", "ফেরতের রেফারেন্স").Column("Amount", "পরিমাণ", Money);
-                    foreach (var r in rows) table.Row(r.CreatedDateTime, r.OrderNo, table.Label(r.Method), table.Label(r.Provider), table.Label(r.Status), r.PaidAt, r.RefundedAt, r.RefundReference, r.Amount);
+                    table.Column("Time", "সময়", ReportColumnType.DateTime).Column("Order", "অর্ডার").Column("Method", "মাধ্যম").Column("Provider", "সেবা").Column("Payment reference", "পেমেন্ট রেফারেন্স").Column("Status", "অবস্থা")
+                        .Column("Paid on", "পরিশোধের সময়", ReportColumnType.DateTime).Column("Refunded on", "ফেরতের সময়", ReportColumnType.DateTime).Column("Refund reference", "ফেরতের রেফারেন্স").Column("Amount", "পরিমাণ", Money)
+                        .Column("Refunded", "ফেরত", Money, total: true);
+                    foreach (var r in rows) table.Row(r.CreatedDateTime, string.Join(", ", r.OrderNos), table.Label(r.Method), table.Label(r.Provider), r.ProviderPaymentId, table.Label(r.Status), r.PaidAt, r.RefundedAt, r.RefundReference, r.Amount, r.Refunded);
                     foreach (var status in rows.GroupBy(r => r.Status).OrderBy(g => g.Key))
                         table.Fact(OrganicOption.Shared.Enums.EnumCatalogue.Label(status.Key, "en"), OrganicOption.Shared.Enums.EnumCatalogue.Label(status.Key, "bn"), status.Sum(r => r.Amount), Money);
                     return table.Build(table.Text("All payments", "সব পেমেন্ট"), null);
@@ -113,6 +122,8 @@ public class GetAdminReportQuery : ReportRequest, IRequest<ReportModel>
                     return await ReportSources.ProductSalesAsync(context, request, table, request.ShopId, owner, null, cancellationToken);
                 case ReportKind.Products:
                     return await ReportSources.ProductsAsync(context, request, table, request.ShopId, owner, null, cancellationToken);
+                case ReportKind.Complaints:
+                    return await ReportSources.ComplaintsAsync(context, request, table, request.ShopId, owner, null, cancellationToken);
                 case ReportKind.Withdrawals:
                     return await ReportSources.WithdrawalsAsync(context, request, table, null, null, table.Text("Shops and riders", "দোকান ও রাইডার"), null, cancellationToken);
                 case ReportKind.CashDeposits:

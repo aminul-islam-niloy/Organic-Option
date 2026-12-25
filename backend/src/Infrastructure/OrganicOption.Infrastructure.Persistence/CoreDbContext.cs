@@ -26,11 +26,13 @@ public class CoreDbContext : DbContext, ICoreDbContext
     public DbSet<UserDevice> UserDevices => Set<UserDevice>();
     public DbSet<UserLoginLog> UserLoginLogs => Set<UserLoginLog>();
     public DbSet<UserActionToken> UserActionTokens => Set<UserActionToken>();
+    public DbSet<SyncOperation> SyncOperations => Set<SyncOperation>();
 
     // shop
     public DbSet<FarmerProfile> FarmerProfiles => Set<FarmerProfile>();
     public DbSet<Shop> Shops => Set<Shop>();
     public DbSet<ShopReview> ShopReviews => Set<ShopReview>();
+    public DbSet<ShopVipCustomer> ShopVipCustomers => Set<ShopVipCustomer>();
     public DbSet<FavoriteShop> FavoriteShops => Set<FavoriteShop>();
     public DbSet<FavoriteProduct> FavoriteProducts => Set<FavoriteProduct>();
     public DbSet<OrderCancelRequest> OrderCancelRequests => Set<OrderCancelRequest>();
@@ -51,18 +53,28 @@ public class CoreDbContext : DbContext, ICoreDbContext
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<SaleCampaign> SaleCampaigns => Set<SaleCampaign>();
     public DbSet<ProductSale> ProductSales => Set<ProductSale>();
+    public DbSet<DeliverySlot> DeliverySlots => Set<DeliverySlot>();
+    public DbSet<Hub> Hubs => Set<Hub>();
+    public DbSet<OrderRequest> OrderRequests => Set<OrderRequest>();
+    public DbSet<OrderRequestItem> OrderRequestItems => Set<OrderRequestItem>();
+    public DbSet<OrderRequestQuote> OrderRequestQuotes => Set<OrderRequestQuote>();
+    public DbSet<OrderRequestQuoteItem> OrderRequestQuoteItems => Set<OrderRequestQuoteItem>();
     public DbSet<Coupon> Coupons => Set<Coupon>();
     public DbSet<CouponRedemption> CouponRedemptions => Set<CouponRedemption>();
+    public DbSet<CustomerReward> CustomerRewards => Set<CustomerReward>();
     public DbSet<ShopOrder> ShopOrders => Set<ShopOrder>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<OrderStatusHistory> OrderStatusHistories => Set<OrderStatusHistory>();
     public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
 
     // delivery
     public DbSet<RiderProfile> RiderProfiles => Set<RiderProfile>();
     public DbSet<RiderShift> RiderShifts => Set<RiderShift>();
     public DbSet<DeliveryOffer> DeliveryOffers => Set<DeliveryOffer>();
     public DbSet<Delivery> Deliveries => Set<Delivery>();
+    public DbSet<PastDelivery> PastDeliveries => Set<PastDelivery>();
+    public DbSet<DeliveryProof> DeliveryProofs => Set<DeliveryProof>();
 
     // finance
     public DbSet<Wallet> Wallets => Set<Wallet>();

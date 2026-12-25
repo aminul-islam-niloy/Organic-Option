@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.ComplaintLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Domain.Common;
@@ -105,7 +106,7 @@ internal static class ReportSources
         var rows = await context.OrderItems.AsNoTracking()
             .Where(i => i.ShopOrder!.Status == ShopOrderStatus.Delivered && (shopId == null || i.ShopOrder.ShopId == shopId)
                         && i.ShopOrder.Order!.DeliveredAt >= request.Start && i.ShopOrder.Order.DeliveredAt < request.End)
-            .GroupBy(i => new { i.ProductId, i.Unit, Shop = i.ShopOrder!.Shop!.Name })
+            .GroupBy(i => new { i.ProductId, FreeName = i.ProductId == null ? i.ProductName : null, i.Unit, Shop = i.ShopOrder!.Shop!.Name })
             .Select(g => new
             {
                 g.Key.Unit, g.Key.Shop, Name = g.Max(i => i.ProductName), Quantity = g.Sum(i => i.Quantity), Amount = g.Sum(i => i.LineTotal),
@@ -156,6 +157,50 @@ internal static class ReportSources
         return table.Fact("Products", "পণ্য", rows.Count > request.MaxRows ? request.MaxRows : rows.Count, ReportColumnType.Number).Build(owner, details, hasPeriod: false);
     }
 
+    /// <summary>
+    /// Complaints and returns by the time they were sent in (BR-44). Refund and return charge stand in the row once they are paid,
+    /// so the totals are the money that moved; a fine is taken with the decision. <paramref name="shopId"/> null = all shops (admin).
+    /// </summary>
+    public static async Task<ReportModel> ComplaintsAsync(ICoreDbContext context, ReportRequest request, ReportBuilder table, Guid? shopId,
+        string owner, string? details, CancellationToken cancellationToken)
+    {
+        var rows = await context.OrderComplaints.AsNoTracking()
+            .Where(c => (shopId == null || c.ShopId == shopId) && c.CreatedDateTime >= request.Start && c.CreatedDateTime < request.End)
+            .OrderBy(c => c.CreatedDateTime).ThenBy(c => c.Id)
+            .Select(c => new
+            {
+                c.CreatedDateTime, c.Order!.OrderNo, Shop = c.ShopOrder!.Shop!.Name, c.Kind, c.Reason, c.Status, c.Fault, c.RefundAmount, c.FineAmount, c.ReturnCharge
+            })
+            .Take(request.MaxRows + 1).ToListAsync(cancellationToken);
+
+        table.Column("Date", "তারিখ", ReportColumnType.DateTime).Column("Order", "অর্ডার");
+        if (shopId is null) table.Column("Shop", "দোকান");
+        table.Column("Type", "ধরন").Column("Reason", "কারণ").Column("Status", "অবস্থা").Column("At fault", "দোষ কার")
+            .Column("Refund", "টাকা ফেরত", Money, total: true).Column("Fine", "জরিমানা", Money, total: true).Column("Return charge", "ফেরত চার্জ", Money, total: true);
+        decimal toPay = 0, paidByShop = 0;
+        foreach (var r in rows)
+        {
+            var shopPays = r.Fault == FaultParty.Shop;
+            var refund = ComplaintSettlement.CustomerGets(r.Fault, r.RefundAmount, r.ReturnCharge);
+            var charge = shopPays ? r.ReturnCharge : r.RefundAmount - refund; // else only what was kept from the refund
+            var paid = r.Status == ComplaintStatus.Resolved;
+            if (r.Status == ComplaintStatus.AwaitingReturn) toPay += refund;
+            paidByShop += r.FineAmount + (paid && shopPays ? refund + charge : 0);
+
+            var cells = new List<object?> { r.CreatedDateTime, r.OrderNo };
+            if (shopId is null) cells.Add(r.Shop);
+            cells.AddRange([table.Label(r.Kind), table.Label(r.Reason), table.Label(r.Status), r.Fault is { } fault ? table.Label(fault) : null,
+                paid && refund > 0 ? refund : null, r.FineAmount > 0 ? r.FineAmount : null, paid && charge > 0 ? charge : null]);
+            table.Row(cells.ToArray());
+        }
+        return table.Fact("Complaints and returns", "অভিযোগ ও ফেরত", Math.Min(rows.Count, request.MaxRows), ReportColumnType.Number)
+            .Fact("Returns", "পণ্য ফেরত", rows.Count(r => r.Kind == ComplaintKind.Return), ReportColumnType.Number)
+            .Fact("Not finished", "এখনো শেষ হয়নি", rows.Count(r => ComplaintReader.OpenStatuses.Contains(r.Status)), ReportColumnType.Number)
+            .Fact("Not accepted", "গৃহীত হয়নি", rows.Count(r => r.Status == ComplaintStatus.Rejected), ReportColumnType.Number)
+            .Fact("Refunds waiting for the goods", "পণ্য ফেরত এলে দিতে হবে", toPay, Money)
+            .Fact(shopId is null ? "Paid by the shops" : "Paid by the shop", shopId is null ? "দোকানগুলো দিয়েছে" : "দোকান দিয়েছে", paidByShop, Money).Build(owner, details);
+    }
+
     private static string AreaOf(PostalAddress address) =>
         string.Join(", ", new[] { address.Area, address.District }.Where(p => !string.IsNullOrWhiteSpace(p)));
 
@@ -164,7 +209,7 @@ internal static class ReportSources
     {
         var order = await orders.AsNoTracking().Select(o => new
         {
-            o.OrderNo, o.PlacedAt, o.Status, o.PaymentMethod, o.PaymentStatus, o.RecipientName, o.RecipientPhone, o.DeliveryAddress, o.CustomerNote, o.CouponDiscount, o.CouponCode, o.DiscountTotal, o.Subtotal, o.DeliveryCharge, o.Total,
+            o.OrderNo, o.PlacedAt, o.Status, o.PaymentMethod, o.PaymentStatus, o.RecipientName, o.RecipientPhone, o.DeliveryAddress, o.CustomerNote, o.CouponDiscount, o.CouponCode, o.DiscountTotal, o.Subtotal, o.DeliveryCharge, o.Total, o.WalletPaid,
             Shops = o.ShopOrders.Where(s => shopId == null || s.ShopId == shopId).OrderBy(s => s.Shop!.Name).Select(s => new
             {
                 s.Shop!.Name, s.Shop.ContactPhone, s.Shop.Address, s.CouponDiscount, s.Status,
@@ -196,7 +241,8 @@ internal static class ReportSources
         var coupon = shopId is null ? order.CouponDiscount : order.Shops.Sum(s => s.CouponDiscount);
         if (shopId is null) table.Fact("Delivery charge", "ডেলিভারি চার্জ", order.DeliveryCharge, Money);
         if (coupon > 0) table.Fact($"Coupon {order.CouponCode}", $"কুপন {order.CouponCode}", -coupon, Money);
-        if (shopId is null) table.Fact("Total to pay", "সর্বমোট", order.Total, Money);
+        if (shopId is null && order.WalletPaid > 0) table.Fact("Paid from the wallet", "ওয়ালেট থেকে দেওয়া", -order.WalletPaid, Money);
+        if (shopId is null) table.Fact("Total to pay", "সর্বমোট", order.Total - order.WalletPaid, Money);
         var first = order.Shops[0];
         return several
             ? table.Build(string.Join(", ", order.Shops.Select(s => s.Name)), null, hasPeriod: false)

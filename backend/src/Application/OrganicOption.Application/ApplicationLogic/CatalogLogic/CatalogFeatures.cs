@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.SaleLogic;
+using OrganicOption.Application.ApplicationLogic.ShopLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
@@ -26,6 +27,8 @@ public class ProductCardModel
     public decimal StockQuantity { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public ProductCampaigns Campaigns { get; set; }
+    /// <summary>BR-91: only for pre-order until this day; null = ready now.</summary>
+    public DateOnly? PreOrderFrom { get; set; }
     public Guid ShopId { get; set; }
     public string ShopName { get; set; } = string.Empty;
     public Guid CategoryId { get; set; }
@@ -43,6 +46,8 @@ public class ProductDetailModel : ProductCardModel
     public DateTimeOffset? HarvestedAt { get; set; }
     public string? TagName { get; set; }
     public decimal ShopRating { get; set; }
+    /// <summary>BR-107: false = the shop of a hub: it has no reviews, so show no rating.</summary>
+    public bool ShopCanReview { get; set; }
     public bool ShopIsOpen { get; set; }
     /// <summary>Price without the sale (after the product's own discount): for the part above what the sale has left.</summary>
     public decimal NormalUnitPrice { get; set; }
@@ -66,18 +71,20 @@ public class CategoryModel
 
 public static class CatalogQueries
 {
-    /// <summary>Products a customer may see and order (BR-11): active, available, in stock, not expired, shop orderable.</summary>
+    /// <summary>Products a customer may see and order (BR-11): active, available, in stock, not expired, shop public (BR-107) and open.</summary>
     public static IQueryable<Product> Visible(this IQueryable<Product> products, DateTimeOffset now) =>
-        products.Where(p => p.Status == ProductStatus.Active
+        products.OfPublicShops().Where(p => p.Status == ProductStatus.Active
                             && p.IsAvailable
                             && p.StockQuantity > 0
                             && p.ExpiresAt > now
-                            && p.Shop!.Status == ShopStatus.Active
-                            && p.Shop.IsOpen
+                            && p.Shop!.IsOpen
                             && !p.Shop.IsDeleted);
 
-    public static IQueryable<ProductCardModel> ToCards(this IQueryable<Product> products, bool bangla) =>
-        products.Select(p => new ProductCardModel
+    public static IQueryable<ProductCardModel> ToCards(this IQueryable<Product> products, bool bangla) => products.ToCards<ProductCardModel>(bangla);
+
+    /// <summary>Cards that carry more than the usual ones; the caller fills in the rest.</summary>
+    public static IQueryable<T> ToCards<T>(this IQueryable<Product> products, bool bangla) where T : ProductCardModel, new() =>
+        products.Select(p => new T
         {
             Id = p.Id,
             Name = p.Name,
@@ -88,6 +95,7 @@ public static class CatalogQueries
             EffectiveUnitPrice = Math.Round(p.UnitPrice * (1 - p.DiscountPercent / 100m), 2),
             StockQuantity = p.StockQuantity,
             ExpiresAt = p.ExpiresAt,
+            PreOrderFrom = p.AvailableFrom > BangladeshTime.Today ? p.AvailableFrom : null,
             Campaigns = p.Campaigns,
             ShopId = p.ShopId,
             ShopName = p.Shop!.Name,
@@ -142,11 +150,11 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
     public double? RadiusKm { get; set; }
-    /// <summary>newest | price | expiring | nearest | popular</summary>
+    /// <summary>nearest (BR-103, also when empty) | newest | price | expiring | popular</summary>
     public string? Sort { get; set; }
     /// <summary>
     /// asc | desc. Null: the sort's natural order (newest and popular descending, the others ascending; price also
-    /// honours <c>IsDescending</c>).
+    /// honours <c>IsDescending</c>). Equal products follow BR-103.
     /// </summary>
     public string? Direction { get; set; }
 
@@ -198,18 +206,7 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
                 query = query.Where(p => p.Shop!.Location.IsWithinDistance(point, radius * 1000));
 
             var filtered = query;
-            var direction = request.Direction?.Trim().ToLowerInvariant();
-            bool Descending(bool natural) => direction switch { "desc" => true, "asc" => false, _ => natural };
-            query = (request.Sort ?? "newest").ToLowerInvariant() switch
-            {
-                "price" => Descending(request.IsDescending) ? query.OrderByDescending(p => p.UnitPrice).ThenBy(p => p.Id) : query.OrderBy(p => p.UnitPrice).ThenBy(p => p.Id),
-                "expiring" => Descending(false) ? query.OrderByDescending(p => p.ExpiresAt).ThenBy(p => p.Id) : query.OrderBy(p => p.ExpiresAt).ThenBy(p => p.Id),
-                "popular" => Descending(true) ? query.OrderByDescending(p => p.SoldQuantity).ThenBy(p => p.Id) : query.OrderBy(p => p.SoldQuantity).ThenBy(p => p.Id),
-                "nearest" when point is not null => Descending(false)
-                    ? query.OrderByDescending(p => p.Shop!.Location.Distance(point)).ThenBy(p => p.Id)
-                    : query.OrderBy(p => p.Shop!.Location.Distance(point)).ThenBy(p => p.Id),
-                _ => Descending(true) ? query.OrderByDescending(p => p.CreatedDateTime).ThenBy(p => p.Id) : query.OrderBy(p => p.CreatedDateTime).ThenBy(p => p.Id)
-            };
+            query = query.InOrder(_service.Context, point, now, request.Sort, request.Direction ?? (request.IsDescending && request.Sort == "price" ? "desc" : null));
 
             var bangla = _service.CurrentLocale == "bn";
             // Total counted up to 1000 rows past the page (exact counts were a full scan per request under load).
@@ -248,8 +245,8 @@ public class GetProductQuery : IRequest<ProductDetailModel>
         {
             var bangla = _service.CurrentLocale == "bn";
             var now = DateTimeOffset.UtcNow;
-            var product = await _service.Context.Products.AsNoTracking()
-                .Where(p => p.Id == request.Id && p.Status != ProductStatus.Blocked && p.Shop!.Status == ShopStatus.Active)
+            var product = await _service.Context.Products.AsNoTracking().OfPublicShops()
+                .Where(p => p.Id == request.Id && p.Status != ProductStatus.Blocked)
                 .Select(p => new ProductDetailModel
                 {
                     Id = p.Id,
@@ -265,10 +262,12 @@ public class GetProductQuery : IRequest<ProductDetailModel>
                     RequiresPreservation = p.RequiresPreservation,
                     HarvestedAt = p.HarvestedAt,
                     ExpiresAt = p.ExpiresAt,
+                    PreOrderFrom = p.AvailableFrom > BangladeshTime.Today ? p.AvailableFrom : null,
                     Campaigns = p.Campaigns,
                     ShopId = p.ShopId,
                     ShopName = p.Shop!.Name,
                     ShopRating = p.Shop.AverageRating,
+                    ShopCanReview = p.Shop.OwnHubId == null,
                     ShopIsOpen = p.Shop.IsOpen,
                     ShopNotice = p.Shop.Notice,
                     Color = p.Color,
@@ -341,11 +340,11 @@ public class GetHomeQuery : IRequest<HomeModel>
             {
                 Categories = await _mediator.Send(new GetCategoriesQuery(), cancellationToken),
                 FreshToday = await visible.Where(p => p.CreatedDateTime >= now.AddDays(-1))
-                    .OrderByDescending(p => p.CreatedDateTime).ThenBy(p => p.Id).ToCards(bangla).Take(12).ToListAsync(cancellationToken),
+                    .InOrder(_service.Context, null, now).ToCards(bangla).Take(12).ToListAsync(cancellationToken),
                 ExpiringSoonDeals = await visible.Where(p => p.ExpiresAt <= now.AddDays(2) && p.DiscountPercent > 0)
-                    .OrderBy(p => p.ExpiresAt).ThenBy(p => p.Id).ToCards(bangla).Take(12).ToListAsync(cancellationToken),
+                    .InOrder(_service.Context, null, now, "expiring").ToCards(bangla).Take(12).ToListAsync(cancellationToken),
                 Campaign = await visible.Where(p => p.Campaigns != ProductCampaigns.None)
-                    .OrderByDescending(p => p.SoldQuantity).ThenBy(p => p.Id).ToCards(bangla).Take(12).ToListAsync(cancellationToken)
+                    .InOrder(_service.Context, null, now, "popular").ToCards(bangla).Take(12).ToListAsync(cancellationToken)
             };
             await home.FreshToday.Concat(home.ExpiringSoonDeals).Concat(home.Campaign).ToList().WithSalesAsync(_service, now, cancellationToken);
             return home;

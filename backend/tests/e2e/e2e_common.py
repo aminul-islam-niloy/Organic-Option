@@ -2,7 +2,7 @@
 import base64, json, math, os, struct, subprocess, sys, time, uuid, zlib, urllib.request, urllib.error, urllib.parse
 
 sys.stdout.reconfigure(encoding="utf-8")
-API = "http://localhost:5001/api"
+API = os.environ.get("OO_API", "http://localhost:5001/api")  # another API, e.g. one with other settings
 KC = "http://localhost:8180"
 REALM = "organic-option"
 PSQL = r"C:\Program Files\PostgreSQL\18\bin\psql.exe"
@@ -159,6 +159,19 @@ def place(C, product_id, address_id, qty=2):
 
 def shop_order(F, order_id):
     return next(i for i in call("POST", "FarmerOrder/GetAll", {"pageSize": 50}, token=F)["items"] if i["orderId"] == order_id)
+
+
+def code_of(delivery_id):
+    """The customer's code for this delivery (BR-102: the rider needs it, or a photo)."""
+    return sql(f"""select o."DeliveryOtp" from sales."Orders" o join delivery."Deliveries" d on d."OrderId"=o."Id" where d."Id"='{delivery_id}'""")
+
+
+def upload(path, token, png, fields=None, expect=200):
+    """One picture as a form, with other fields."""
+    line = "----live" + uuid.uuid4().hex
+    parts = "".join(f'--{line}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n' for k, v in (fields or {}).items())
+    raw = (parts + f'--{line}\r\nContent-Disposition: form-data; name="file"; filename="photo.png"\r\nContent-Type: image/png\r\n\r\n').encode() + png + f"\r\n--{line}--\r\n".encode()
+    return call("POST", path, raw=raw, content_type=f"multipart/form-data; boundary={line}", token=token, expect=expect)
 
 
 def offer_of(token):

@@ -101,15 +101,23 @@ if (-not $SkipBackend) {
     Where-Object { $_.CommandLine -like '*OrganicOption.Worker*' })
   if (-not $apiUp -or -not $workerUp) {
     Push-Location $backend
-    dotnet build OrganicOption.sln -v q -nologo
-    if ($LASTEXITCODE -ne 0) { Pop-Location; throw 'dotnet build failed (if a server is still running, stop it first: scripts\stop-all.ps1).' }
+    # Only what runs: the test projects are not needed to start the servers.
+    foreach ($project in 'src/Api/OrganicOption.WebApi', 'src/Worker/OrganicOption.Worker') {
+      dotnet build $project -v q -nologo
+      if ($LASTEXITCODE -ne 0) { Pop-Location; throw "dotnet build of $project failed (if a server is still running, stop it first: scripts\stop-all.ps1)." }
+    }
     Pop-Location
   }
   if ($apiUp) { Write-Host '   already running: Web API' }
   else { Start-Server 'Organic API :5002' $backend 'dotnet run --no-build --project src/Api/OrganicOption.WebApi' 'api.log' }
+  # The API brings the database up to date while it starts, so the worker comes after it.
+  $null = Wait-Until { Test-Port 5002 } 'Web API' 120
   if ($workerUp) { Write-Host '   already running: worker' }
   else { Start-Server 'Organic Worker' $backend 'dotnet run --no-build --project src/Worker/OrganicOption.Worker' 'worker.log' }
-  $null = Wait-Until { Test-Port 5002 } 'Web API' 120
+  # A worker with a wrong setting ends at once, so look whether it is really there.
+  if (-not (Wait-Until { [bool](Get-Process OrganicOption.Worker -ErrorAction SilentlyContinue) } 'Worker' 20) -and $Hidden) {
+    Get-Content (Join-Path $logs 'worker.log') -TotalCount 9 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "     $_" }
+  }
 }
 
 if (-not $SkipFrontend) {

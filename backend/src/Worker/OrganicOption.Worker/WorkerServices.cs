@@ -11,16 +11,26 @@ internal static class WorkerJobs
     {
         services.AddHostedService<Jobs.DispatchJob>();
         services.AddHostedService<Jobs.UnpaidOrderExpiryJob>();
+        services.AddHostedService<Jobs.ManualPaymentReminderJob>();
+        services.AddHostedService<Jobs.WaitingPaymentJob>();
+        services.AddHostedService<Jobs.RefundFollowJob>();
         services.AddHostedService<Jobs.ShopAcceptExpiryJob>();
         services.AddHostedService<Jobs.CancelRequestExpiryJob>();
         services.AddHostedService<Jobs.FreshHandOverReminderJob>();
         services.AddHostedService<Jobs.ProductExpiryJob>();
         services.AddHostedService<Jobs.IdleShiftJob>();
         services.AddHostedService<Jobs.NotificationRetentionJob>();
+        services.AddHostedService<Jobs.SyncRetentionJob>();
+        services.AddHostedService<Jobs.ProofPhotoRetentionJob>();
         services.AddHostedService<Jobs.SaleUpkeepJob>();
         services.AddHostedService<Jobs.CartCleanupJob>();
+        services.AddHostedService<Jobs.OrderRequestExpiryJob>();
+        services.AddHostedService<Jobs.ScheduledPackingJob>();
+        services.AddHostedService<Jobs.RewardJob>();
+        services.AddHostedService<Jobs.TopShopsAndRidersJob>();
         services.AddHostedService<Jobs.SupportAutoCloseJob>();
         services.AddHostedService<Jobs.UnsignedAgreementJob>();
+        services.AddHostedService<Jobs.PictureVariantJob>();
         return services;
     }
 }

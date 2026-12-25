@@ -6,6 +6,8 @@
 cd backend
 dotnet build OrganicOption.sln -nologo -v q 2>&1 | grep -E " error |warning NU|Error\(s\)"
 dotnet test tests/OrganicOption.UnitTests -nologo -v q
+# rules that need the database (transactions, locks, indexes, geo): own PostGIS + Redis containers, needs Docker
+dotnet test tests/OrganicOption.IntegrationTests -nologo -v q -p:NSwag=false   # without Redis: --filter "FullyQualifiedName!~RedisTests"
 ```
 
 Add unit tests for every pure rule you touch (pricing, money split, status rules, enum values, texts).

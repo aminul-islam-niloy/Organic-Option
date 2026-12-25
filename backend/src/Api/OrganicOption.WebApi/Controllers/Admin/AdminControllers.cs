@@ -3,6 +3,7 @@ using OrganicOption.Application.ApplicationLogic.ProductLogic;
 using OrganicOption.Application.ApplicationLogic.AdminLogic;
 using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.ContentLogic;
+using OrganicOption.Application.ApplicationLogic.DeliveryLogic;
 using OrganicOption.Application.ApplicationLogic.SupportLogic;
 using OrganicOption.Application.ApplicationLogic.EngagementLogic;
 using OrganicOption.Application.ApplicationLogic.OrderLogic;
@@ -70,6 +71,10 @@ public class AdminShopController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> SetStatus(SetShopStatusCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
+    /// <summary>BR-90: features a shop from a day until a day, or ends it (no first day).</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> SetFeatured(SetShopFeaturedCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<AdminShopDetailModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetShopForAdminQuery { Id = id }, ct));
 }
@@ -116,6 +121,10 @@ public class AdminOrderController : BaseController
         return Ok(await Mediator.Send(command, ct));
     }
 
+    /// <summary>BR-102: an admin looked at a confirmation with a photo, or at one that came too late.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> CheckProof(CheckDeliveryProofCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
     [HttpPost("{id:guid}")]
     public async Task<ActionResult<bool>> Redispatch(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new AdminRedispatchOrderCommand { OrderId = id }, ct));
 }
@@ -141,6 +150,14 @@ public class AdminPaymentController : BaseController
 
     [HttpPost]
     public async Task<ActionResult<bool>> MarkRefunded(MarkPaymentRefundedCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>BR-106: sends the money back through SSLCommerz, once. 409 when it was sent before.</summary>
+    [HttpPost]
+    public async Task<ActionResult<GatewayRefundResult>> Refund(RefundPaymentCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>BR-95: confirms or rejects a bKash payment by its transaction ID, or a risky one (BR-106); the first decision counts (409 afterwards).</summary>
+    [HttpPost]
+    public async Task<ActionResult<ManualPaymentReviewResult>> Review(ReviewManualPaymentCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 }
 
 [AuthorizeAdmin]

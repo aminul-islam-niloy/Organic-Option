@@ -94,9 +94,9 @@ public class GetTagOptionsQuery : IRequest<IReadOnlyList<LookupItem>>
 public class DeliveryChargeTierModel
 {
     public DeliveryChargeRuleType RuleType { get; set; }
-    /// <summary>Null for distance tiers.</summary>
+    /// <summary>Only for quantity tiers.</summary>
     public DeliveryClass? DeliveryClass { get; set; }
-    /// <summary>Upper bound (km for distance, kg/item/liter for quantity); null = everything above the previous tier.</summary>
+    /// <summary>Upper bound (km for distance and further shops, kg/item/liter for quantity); null = everything above the previous tier.</summary>
     public decimal? UpToValue { get; set; }
     public decimal Charge { get; set; }
     public bool IsPerUnit { get; set; }
@@ -140,6 +140,17 @@ public class AppConfigModel
     public int ExpiryReminderHours { get; set; }
     /// <summary>BR-78: metres from the address at which the customer is told the rider is close.</summary>
     public int NearbyNotifyMeters { get; set; }
+    /// <summary>BR-89: reduction of the extra delivery charge for each further product of the same shop (100 = free).</summary>
+    public decimal FurtherItemDiscountPercent { get; set; }
+    /// <summary>BR-98: shops close to each other go in one delivery; the steps are the <c>extra_stop</c> tiers.</summary>
+    public bool SharedDeliveryEnabled { get; set; }
+    public int MaxShopsPerDelivery { get; set; }
+    /// <summary>BR-91: what a chosen delivery time takes off the delivery charge (%).</summary>
+    public decimal SlotDiscountPercent { get; set; }
+    /// <summary>BR-91: a product can be offered for pre-order at most this many days ahead.</summary>
+    public int PreOrderMaxDays { get; set; }
+    /// <summary>BR-46: products in one request order.</summary>
+    public int OrderRequestMaxLines { get; set; }
 }
 
 public class GetAppConfigQuery : IRequest<AppConfigModel>
@@ -154,7 +165,9 @@ public class GetAppConfigQuery : IRequest<AppConfigModel>
             var s = await _settings.GetAsync(cancellationToken);
             return new AppConfigModel
             {
-                ProductColorEnabled = s.ProductColorEnabled, ExpiryReminderHours = s.ExpiryReminderHours, NearbyNotifyMeters = s.NearbyNotifyMeters
+                ProductColorEnabled = s.ProductColorEnabled, ExpiryReminderHours = s.ExpiryReminderHours, NearbyNotifyMeters = s.NearbyNotifyMeters,
+                FurtherItemDiscountPercent = s.DeliveryFurtherItemDiscountPercent, SharedDeliveryEnabled = s.SharedDeliveryEnabled, MaxShopsPerDelivery = s.MaxShopsPerDelivery,
+                SlotDiscountPercent = s.SlotDiscountPercent, PreOrderMaxDays = s.PreOrderMaxDays, OrderRequestMaxLines = s.OrderRequestMaxLines
             };
         }
     }

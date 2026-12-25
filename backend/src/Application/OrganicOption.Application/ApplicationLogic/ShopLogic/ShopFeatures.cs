@@ -3,6 +3,8 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
+using OrganicOption.Application.ApplicationLogic.TopLogic;
+using OrganicOption.Application.ApplicationLogic.VipLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
@@ -35,6 +37,10 @@ public class ShopCardModel
     public double Latitude { get; set; }
     public double Longitude { get; set; }
     public double? DistanceKm { get; set; }
+    /// <summary>BR-90: chosen by the admin team and shown first on the home page today.</summary>
+    public bool IsFeatured { get; set; }
+    /// <summary>BR-107: false = the shop of a hub: nobody can review it, so show no rating.</summary>
+    public bool CanReview { get; set; }
 }
 
 public class ShopDetailModel : ShopCardModel
@@ -47,6 +53,14 @@ public class ShopDetailModel : ShopCardModel
     public ShopStatus Status { get; set; }
     public int ProductCount { get; set; }
     public bool IsFavorite { get; set; }
+    /// <summary>BR-94: the caller is a VIP customer of this shop; false for guests. This answer is never cached.</summary>
+    public bool IsVipForMe { get; set; }
+    /// <summary>BR-107: the own shop of a hub. Name, phone and place come from the hub, there is no agreement, and a rider always fetches the goods.</summary>
+    public bool IsHubShop { get; set; }
+    /// <summary>BR-107: false = only the manager and admins see this shop.</summary>
+    public bool ShownToCustomers { get; set; }
+    /// <summary>BR-108: the reward for the best shops and what is missing. Only for the owner (<c>FarmerShop/Get</c>), null for everybody else.</summary>
+    public TopShopModel? Top { get; set; }
 }
 
 public class ShopReviewModel
@@ -70,6 +84,61 @@ public class FarmerProfileModel
 
 // ------------------------------------------------------------------ public queries
 
+public static class ShopQueries
+{
+    /// <summary>BR-90: shops that are featured on this day (Bangladesh).</summary>
+    public static IQueryable<Shop> FeaturedOn(this IQueryable<Shop> shops, DateOnly day) =>
+        shops.Where(s => s.FeaturedFrom != null && s.FeaturedFrom <= day && (s.FeaturedUntil == null || s.FeaturedUntil >= day));
+}
+
+/// <summary>
+/// BR-90: the featured shops of today in the order the admin gave them, nearest first within the same place. Without a
+/// position: all of them, without distances.
+/// </summary>
+public class GetFeaturedShopsQuery : PagedRequest, IRequest<PagedResult<ShopCardModel>>
+{
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    /// <summary>With latitude/longitude: only shops within this distance (km). Null: any distance.</summary>
+    public double? RadiusKm { get; set; }
+
+    public class Handler : IRequestHandler<GetFeaturedShopsQuery, PagedResult<ShopCardModel>>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<PagedResult<ShopCardModel>> Handle(GetFeaturedShopsQuery request, CancellationToken cancellationToken)
+        {
+            var query = _service.Context.Shops.AsNoTracking().Public().FeaturedOn(BangladeshTime.Today);
+            var point = GeoPoints.CreateOrNull(request.Latitude, request.Longitude);
+            if (point is not null && request.RadiusKm is { } radiusKm)
+                query = query.Where(s => s.Location.IsWithinDistance(point, radiusKm * 1000));
+
+            var ordered = point is null
+                ? query.OrderBy(s => s.FeaturedOrder).ThenBy(s => s.Name).ThenBy(s => s.Id)
+                : query.OrderBy(s => s.FeaturedOrder).ThenBy(s => s.Location.Distance(point)).ThenBy(s => s.Id);
+            var page = await ordered
+                .Select(s => new ShopCardModel
+                {
+                    Id = s.Id, Name = s.Name, Slug = s.Slug, CoverImageUrl = s.CoverImageUrl, LogoUrl = s.LogoUrl, IsOpen = s.IsOpen,
+                    AverageRating = s.AverageRating, ReviewCount = s.ReviewCount, District = s.Address.District, Area = s.Address.Area,
+                    AddressLine = s.Address.AddressLine,
+                    Latitude = GeoSql.Latitude(s.Location), Longitude = GeoSql.Longitude(s.Location),
+                    IsFeatured = true, CanReview = s.OwnHubId == null
+                })
+                .ToPagedResultAsync(request, cancellationToken);
+            if (point is null || page.Items.Count == 0) return page;
+
+            var ids = page.Items.Select(i => i.Id).ToList();
+            var distances = await _service.Context.Shops.AsNoTracking().Where(s => ids.Contains(s.Id))
+                .Select(s => new { s.Id, Meters = s.Location.Distance(point) }).ToDictionaryAsync(x => x.Id, x => x.Meters, cancellationToken);
+            foreach (var item in page.Items)
+                item.DistanceKm = distances.TryGetValue(item.Id, out var meters) ? Math.Round(meters / 1000, 2) : null;
+            return page;
+        }
+    }
+}
+
 public class GetNearbyShopsQuery : PagedRequest, IRequest<PagedResult<ShopCardModel>>
 {
     public double Latitude { get; set; }
@@ -81,6 +150,8 @@ public class GetNearbyShopsQuery : PagedRequest, IRequest<PagedResult<ShopCardMo
     public string? Sort { get; set; }
     /// <summary>Only shops that are open now.</summary>
     public bool OpenOnly { get; set; }
+    /// <summary>BR-90: only shops that are featured today.</summary>
+    public bool Featured { get; set; }
 
     public class Handler : IRequestHandler<GetNearbyShopsQuery, PagedResult<ShopCardModel>>
     {
@@ -97,15 +168,17 @@ public class GetNearbyShopsQuery : PagedRequest, IRequest<PagedResult<ShopCardMo
         {
             var radiusKm = request.RadiusKm ?? (await _settings.GetAsync(cancellationToken)).ShopNearbyRadiusKm;
             var point = GeoPoints.Create(request.Latitude, request.Longitude);
+            var today = BangladeshTime.Today;
 
             // ST_DWithin on geography uses the GIST index; ordering by ST_Distance (BR-64).
-            var query = _service.Context.Shops.AsNoTracking()
-                .Where(s => s.Status == ShopStatus.Active && s.Location.IsWithinDistance(point, radiusKm * 1000));
+            var query = _service.Context.Shops.AsNoTracking().Public()
+                .Where(s => s.Location.IsWithinDistance(point, radiusKm * 1000));
             if (!string.IsNullOrWhiteSpace(request.SearchValue))
                 query = query.Where(s => EF.Functions.ILike(s.Name, $"%{request.SearchValue.Trim()}%"));
             if (request.CategoryId is { } categoryId)
                 query = query.Where(s => s.Products.Any(p => p.CategoryId == categoryId && p.Status == ProductStatus.Active));
             if (request.OpenOnly) query = query.Where(s => s.IsOpen);
+            if (request.Featured) query = query.FeaturedOn(today);
 
             var ordered = string.Equals(request.Sort, "rating", StringComparison.OrdinalIgnoreCase)
                 ? query.OrderByDescending(s => s.AverageRating).ThenByDescending(s => s.ReviewCount)
@@ -119,7 +192,8 @@ public class GetNearbyShopsQuery : PagedRequest, IRequest<PagedResult<ShopCardMo
                     AverageRating = s.AverageRating, ReviewCount = s.ReviewCount, District = s.Address.District, Area = s.Address.Area,
                     AddressLine = s.Address.AddressLine,
                     Latitude = GeoSql.Latitude(s.Location), Longitude = GeoSql.Longitude(s.Location),
-                    DistanceKm = Math.Round(s.Location.Distance(point) / 1000, 2)
+                    DistanceKm = Math.Round(s.Location.Distance(point) / 1000, 2), CanReview = s.OwnHubId == null,
+                    IsFeatured = s.FeaturedFrom != null && s.FeaturedFrom <= today && (s.FeaturedUntil == null || s.FeaturedUntil >= today)
                 })
                 .ToPagedResultAsync(request, cancellationToken);
         }
@@ -167,8 +241,9 @@ public class GetShopQuery : IRequest<ShopDetailModel>
         public async Task<ShopDetailModel> Handle(GetShopQuery request, CancellationToken cancellationToken)
         {
             var userId = _service.CurrentUserIdOrNull;
-            var shop = await _service.Context.Shops.AsNoTracking()
-                .Where(s => s.Id == request.Id && (s.Status == ShopStatus.Active || s.OwnerUserId == userId || _service.IsAdmin))
+            var today = BangladeshTime.Today;
+            var shops = _service.Context.Shops.AsNoTracking().Where(s => s.Id == request.Id);
+            var shop = await (_service.IsAdmin ? shops : shops.Public(orOwnedBy: userId))
                 .Select(s => new ShopDetailModel
                 {
                     Id = s.Id, Name = s.Name, Slug = s.Slug, Description = s.Description, Notice = s.Notice, CoverImageUrl = s.CoverImageUrl, LogoUrl = s.LogoUrl,
@@ -181,10 +256,13 @@ public class GetShopQuery : IRequest<ShopDetailModel>
                     },
                     Latitude = GeoSql.Latitude(s.Location), Longitude = GeoSql.Longitude(s.Location),
                     ProductCount = s.Products.Count(p => p.Status == ProductStatus.Active),
+                    CanReview = s.OwnHubId == null, IsHubShop = s.OwnHubId != null, ShownToCustomers = s.ShownToCustomers,
+                    IsFeatured = s.FeaturedFrom != null && s.FeaturedFrom <= today && (s.FeaturedUntil == null || s.FeaturedUntil >= today),
                     IsFavorite = userId != null && _service.Context.FavoriteShops.Any(f => f.ShopId == s.Id && f.UserId == userId)
                 })
-                .FirstOrDefaultAsync(cancellationToken);
-            return shop ?? throw new NotFoundException(ErrorMessages.ShopNotFound);
+                .FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException(ErrorMessages.ShopNotFound);
+            shop.IsVipForMe = userId is { } me && await VipCustomers.IsVipAsync(_service.Context, shop.Id, me, DateTimeOffset.UtcNow, cancellationToken);
+            return shop;
         }
     }
 }
@@ -334,12 +412,15 @@ public class SaveMyShopCommand : IRequest<Guid>
                 await _agreements.AddFirstTermAsync(AgreementParty.Farmer, shop.Id, cancellationToken);
             }
 
-            shop.Name = request.Name.Trim();
             shop.Description = request.Description?.Trim();
             shop.Notice = string.IsNullOrWhiteSpace(request.Notice) ? null : request.Notice.Trim();
-            shop.ContactPhone = request.ContactPhone.Trim();
-            shop.Address = request.Address.ToEntity();
-            shop.Location = GeoPoints.Create(request.Latitude, request.Longitude);
+            if (!shop.IsHubShop) // BR-107: a hub shop has the name, phone and place of its hub
+            {
+                shop.Name = request.Name.Trim();
+                shop.ContactPhone = request.ContactPhone.Trim();
+                shop.Address = request.Address.ToEntity();
+                shop.Location = GeoPoints.Create(request.Latitude, request.Longitude);
+            }
             await _service.Context.SaveChangesAsync(cancellationToken);
             return shop.Id;
         }
@@ -400,18 +481,25 @@ public class GetMyShopQuery : IRequest<ShopDetailModel?>
     {
         private readonly ICoreService _service;
         private readonly IMediator _mediator;
+        private readonly IAgreements _agreements;
+        private readonly IPlatformSettings _settings;
 
-        public Handler(ICoreService service, IMediator mediator)
+        public Handler(ICoreService service, IMediator mediator, IAgreements agreements, IPlatformSettings settings)
         {
             _service = service;
             _mediator = mediator;
+            _agreements = agreements;
+            _settings = settings;
         }
 
         public async Task<ShopDetailModel?> Handle(GetMyShopQuery request, CancellationToken cancellationToken)
         {
             var shopId = await _service.Context.Shops.AsNoTracking().Where(s => s.OwnerUserId == _service.CurrentUserId)
                 .Select(s => (Guid?)s.Id).FirstOrDefaultAsync(cancellationToken);
-            return shopId is null ? null : await _mediator.Send(new GetShopQuery { Id = shopId.Value }, cancellationToken);
+            if (shopId is null) return null;
+            var shop = await _mediator.Send(new GetShopQuery { Id = shopId.Value }, cancellationToken);
+            shop.Top = await TopCards.ShopAsync(_service.Context, await _settings.GetAsync(cancellationToken), _agreements, shop.Id, cancellationToken);
+            return shop;
         }
     }
 }
@@ -455,23 +543,23 @@ public class SetMyShopImageCommand : IRequest<string>
     public class Handler : IRequestHandler<SetMyShopImageCommand, string>
     {
         private readonly ICoreService _service;
-        private readonly IFileStorage _storage;
+        private readonly IPictureStorage _pictures;
 
-        public Handler(ICoreService service, IFileStorage storage)
+        public Handler(ICoreService service, IPictureStorage pictures)
         {
             _service = service;
-            _storage = storage;
+            _pictures = pictures;
         }
 
         public async Task<string> Handle(SetMyShopImageCommand request, CancellationToken cancellationToken)
         {
             FileRules.EnsureImage(request.ContentType, request.Content);
             var shop = await _service.GetMyShopAsync(cancellationToken);
-            var stored = await _storage.SaveAsync(request.Content, request.FileName, request.ContentType, $"shops/{shop.Id}", cancellationToken);
+            var stored = await _pictures.SaveAsync(request.Content, $"shops/{shop.Id}", cancellationToken);
             var old = request.Kind == ShopImageKind.Logo ? shop.LogoUrl : shop.CoverImageUrl;
             if (request.Kind == ShopImageKind.Logo) shop.LogoUrl = stored.Url; else shop.CoverImageUrl = stored.Url;
             await _service.Context.SaveChangesAsync(cancellationToken);
-            if (!string.IsNullOrEmpty(old)) await _storage.DeleteAsync(old, cancellationToken);
+            if (!string.IsNullOrEmpty(old)) await _pictures.DeleteAsync(old, cancellationToken);
             return stored.Url;
         }
     }

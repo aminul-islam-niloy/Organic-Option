@@ -10,13 +10,16 @@ four apps and inside Capacitor.
 | Item | Value (dev) | Reference equivalent |
 |---|---|---|
 | Realm | `organic-option-dev` (`organic-option-stg`, `organic-option` for staging/prod) | `communitrader-dev` |
-| API client | `organic-option-api`: confidential, **Direct access grants ON**, Standard flow OFF, secret → `Keycloak:ClientSecret` | `communitrader-api` |
+| Sign-in client: web | `organic-option-api`: customer, farmer and rider app in a browser, **7 days**; confidential, **Direct access grants ON**, Standard flow OFF, secret → `Keycloak:ClientSecret` | `communitrader-api` |
+| Sign-in client: phone | `organic-option-mobile`: the same apps installed on a phone, **30 days**; secret → `Keycloak:MobileClientSecret` | — |
+| Sign-in client: admin | `organic-option-admin`: admin app, **12 hours** (staff sign in every working day); secret → `Keycloak:StaffClientSecret` | — |
 | Admin client | `backend-admin`: confidential, **Service accounts ON**, service-account roles `realm-management: manage-users, view-users, query-users`, secret → `Keycloak:AdminSecret` | `backend-admin` |
 | Realm roles | `customer`, `farmer`, `rider`, `support`, `admin`, `super-admin` | role/user-type in DB |
 | Default role | `customer` is **not** a default role; the API assigns roles explicitly at registration | — |
 | Protocol mappers (client scope `organic-option-api-scope`, added to `organic-option-api`) | `realm roles` → claim `roles` (multivalued, access token); audience mapper → `organic-option-api` | `RoleClaimType = "roles"` |
 | Login settings | Login with email ON, duplicate emails OFF, verify email ON, brute-force detection ON | same |
-| Token lifetimes | access 15 min, SSO session idle 30 min, refresh token reuse off | reference frontend refreshes 5 min before expiry |
+| Token lifetimes | access 15 min; sign-in time per client (owner, 2026-12-25), see 4.2. The realm holds the longest one (30 days), a client can only be shorter | reference frontend refreshes 5 min before expiry |
+| Roles per client | `scopeMappings`: web and phone tokens carry only `customer`, `farmer`, `rider`; admin tokens only `support`, `admin`, `super-admin`. A long customer session therefore never opens the admin API | — |
 | Email | Not used for user mail: verification and reset e-mails are sent by the API (Mailtrap sandbox in dev) | Communitrader custom verification e-mail |
 | Languages | Realm `supportedLocales = [en, bn]` only for the `locale` attribute; **no custom theme** (official image). All user-facing language is handled by the API and apps (section 6) | — |
 | User profile | Declarative profile; `phone_number` declared, `unmanagedAttributePolicy = ADMIN_EDIT` (Keycloak 24+ drops undeclared attributes) | CodePack Studio |
@@ -31,6 +34,9 @@ data in the local PostgreSQL database `OrganicOption_Keycloak`). Production real
 `*.local.json`, because Keycloak does not substitute placeholders in user credentials) → `docker compose up`.
 `organic-option-dev` is still available for a separate dev realm.
 
+A realm that already runs is brought up to date (roles, sign-in times, clients) with
+`python realm/sync_realm.py .env [http://localhost:8180]`; users and existing secrets stay as they are.
+
 ## 2. API configuration (same keys as the reference)
 
 ```jsonc
@@ -40,6 +46,10 @@ data in the local PostgreSQL database `OrganicOption_Keycloak`). Production real
   "Realm": "organic-option",
   "ClientId": "organic-option-api",
   "ClientSecret": "<user-secrets>",
+  "MobileClientId": "organic-option-mobile",
+  "MobileClientSecret": "<user-secrets>",
+  "StaffClientId": "organic-option-admin",
+  "StaffClientSecret": "<user-secrets>",
   "AdminClientId": "backend-admin",
   "AdminSecret": "<user-secrets>",
   "ApiBaseUrl": "https://localhost:5002",
@@ -87,8 +97,9 @@ delivery belongs to the current rider, order belongs to the current customer) an
 ### 4.1 Login (all apps): `POST /api/Authentication/Login` (anonymous, `PolicyAuth`)
 
 ```
-App → API   { userName, password, appType: Customer|Farmer|Rider|Admin }
-API → KC    password grant (client organic-option-api + secret), scope "openid profile email"
+App → API   { userName, password, appType: Customer|Farmer|Rider|Admin, platform: web|android|ios }
+API → KC    password grant with the client of the app (admin → organic-option-admin, android/ios → organic-option-mobile,
+            else organic-option-api), scope "openid profile email"
 API         email_verified must be true, else 401 "Please verify your email address"
 API         token roles must contain the role for appType, else 403 "This account is not registered for the <app> app"
 API         load/create UserProfile (Id = sub), status must be Active, write UserLoginLog
@@ -101,15 +112,24 @@ The Angular `IdentityService` stores tokens (Capacitor Preferences on mobile, lo
 refresh) — the same behaviour as the reference `identity.service.ts` / `identity.interceptor.ts`. A refresh that
 cannot reach the API is tried again after 15 seconds; only a refused one ends the session.
 
-**Idle log-out** (`IdleLogoutService`, FE-003b): a signed-in user is logged out after 30 minutes without activity in any
-tab of the app; a dialog asks one minute before. The login page then says why and returns to the same page. Off for the
-customer app on a phone, never while a rider is on shift or has a delivery; guests are not affected. Settings per app:
-`provideOrganicCore(environment, { idleLogout: { minutes, onDevice, asksForWork } })`.
+**Idle log-out** (`IdleLogoutService`, FE-003b) is **off in all apps** since 2026-12-25, because the sign-in times above
+decide. It can be switched on for one app with `provideOrganicCore(environment, { idleLogout: { minutes: 30 } })`: a dialog
+asks one minute before, the login page says why and returns to the same page, a rider on shift is never logged out.
 
 ### 4.2 Refresh / logout
 
-- `POST /api/Authentication/RefreshToken { refreshToken }` → Keycloak `refresh_token` grant → new token pair.
-- `POST /api/Authentication/Logout { refreshToken }` → Keycloak logout endpoint revokes the session.
+| App | Signed in for | Ends earlier when |
+|---|---|---|
+| Customer, farmer, rider in a browser | 7 days | log out, new password on another device, account suspended, role taken away |
+| The same apps installed on a phone | 30 days | same |
+| Admin | 12 hours, so once every working day | same |
+
+The time counts from the sign-in; using the app does not make it longer.
+
+- `POST /api/Authentication/RefreshToken { refreshToken }` → Keycloak `refresh_token` grant → new token pair. The API takes the
+  client from the token (`azp`). The token must still have the role of the app, else 403 and the app asks to sign in.
+- `POST /api/Authentication/Logout { refreshToken }` → Keycloak logout endpoint revokes the session. Also sent when the
+  sign-in time is over, so push messages to that device stop.
 
 ### 4.3 Registration (per app): `POST /api/Authentication/Register` (anonymous, `PolicyAuth`)
 
@@ -140,7 +160,8 @@ pending profile and assigns the Keycloak role. The account then signs into the f
   `POST /api/Authentication/ResetPassword { token, newPassword }` → Keycloak `reset-password` admin call. The response
   is the same whether or not the e-mail exists.
 - Change password (logged in): `POST /api/Authentication/ChangePassword { currentPassword, newPassword }` →
-  verify the current password with a password grant, then `PUT /users/{id}/reset-password`.
+  verify the current password with a password grant, then `PUT /users/{id}/reset-password`. This device stays signed in,
+  every other session ends. After "forgot password" all sessions end.
 - Resend verification: `POST /api/Authentication/ResendVerification { email }` (`PolicyAuthCode`).
 
 ### 4.6 Admin user management (admin-app)

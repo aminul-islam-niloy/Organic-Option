@@ -13,6 +13,7 @@ using OrganicOption.Application.ApplicationLogic.IdentityLogic.Command;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Infrastructure.Integrations;
 using OrganicOption.Infrastructure.Integrations.Realtime;
+using OrganicOption.Infrastructure.Integrations.Redis;
 using OrganicOption.Shared.Security;
 
 namespace OrganicOption.WebApi.Infrastructure;
@@ -83,28 +84,33 @@ public static class ApiSetup
     /// <summary>Writing to customer service: per person, guests per address.</summary>
     public const string PolicySupport = "support";
 
-    /// <summary>Rate limits (reference RateLimitingConfiguration): global per user/IP, stricter auth policies.</summary>
+    /// <summary>
+    /// Rate limits (reference RateLimitingConfiguration): global per user/IP, stricter auth policies. Counted in memory,
+    /// or by all instances together when Redis is configured (<see cref="RedisFixedWindowLimiter"/>).
+    /// </summary>
     public static IServiceCollection AddApiRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
         var globalLimit = configuration.GetValue("RateLimiting:Global:PermitLimit", 300);
+        var shared = RedisConnection.IsConfigured(configuration);
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-                RateLimitPartition.GetFixedWindowLimiter(
-                    context.User.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
-                    _ => new FixedWindowRateLimiterOptions { PermitLimit = globalLimit, Window = TimeSpan.FromMinutes(1) }));
-            options.AddPolicy(PolicyAuth, context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
-            options.AddPolicy(PolicyAuthCode, context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(10) }));
-            options.AddPolicy(PolicySupport, context => RateLimitPartition.GetFixedWindowLimiter(
-                context.User.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => Limit(context, "global", Person(context), globalLimit, TimeSpan.FromMinutes(1)));
+            options.AddPolicy(PolicyAuth, context => Limit(context, PolicyAuth, Address(context), 30, TimeSpan.FromMinutes(1)));
+            options.AddPolicy(PolicyAuthCode, context => Limit(context, PolicyAuthCode, Address(context), 10, TimeSpan.FromMinutes(10)));
+            options.AddPolicy(PolicySupport, context => Limit(context, PolicySupport, Person(context), 20, TimeSpan.FromMinutes(1)));
         });
         return services;
+
+        static string Address(HttpContext context) => context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+        static string Person(HttpContext context) => context.User.FindFirst("sub")?.Value ?? Address(context);
+
+        RateLimitPartition<string> Limit(HttpContext context, string policy, string caller, int permits, TimeSpan window)
+        {
+            if (!shared) return RateLimitPartition.GetFixedWindowLimiter(caller, _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = window });
+            var redis = context.RequestServices.GetRequiredService<RedisConnection>();
+            return RateLimitPartition.Get(caller, _ => new RedisFixedWindowLimiter(redis, $"{policy}:{caller}", permits, window));
+        }
     }
 
     public static IServiceCollection AddApiDocumentation(this IServiceCollection services)

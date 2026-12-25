@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.ShopLogic;
 using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Domain.Entities;
@@ -47,7 +48,7 @@ public class RunSaleUpkeepCommand : IRequest<int>
 
             var onSale = started.Where(s => s.Product is { Status: ProductStatus.Active, IsAvailable: true, StockQuantity: > 0 }).ToDictionary(s => s.ProductId);
             var ids = onSale.Keys.ToList();
-            var saved = await context.FavoriteProducts.AsNoTracking().Where(f => ids.Contains(f.ProductId)).OrderBy(f => f.Id).Take(5000)
+            var saved = await context.FavoriteProducts.AsNoTracking().OfPublicShops().Where(f => ids.Contains(f.ProductId)).OrderBy(f => f.Id).Take(5000)
                 .Select(f => new { f.UserId, f.ProductId }).ToListAsync(cancellationToken);
             // One message per customer, about the best price, also when a campaign starts with many saved products.
             messages.AddRange(saved.GroupBy(f => f.UserId).Select(g =>

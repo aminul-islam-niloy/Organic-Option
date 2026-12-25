@@ -2,6 +2,7 @@ using OrganicOption.Application.Services;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
+using OrganicOption.Application.ApplicationLogic.TopLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Common.Settings;
@@ -31,6 +32,8 @@ public class RiderProfileModel
     public bool HasColdBox { get; set; }
     public decimal AverageRating { get; set; }
     public int CompletedDeliveries { get; set; }
+    /// <summary>BR-108: the reward for the best riders and what is missing; null = nothing to win at the moment.</summary>
+    public TopRiderModel? Top { get; set; }
 }
 
 public class RiderShiftModel
@@ -45,6 +48,11 @@ public class RiderShiftModel
     public decimal CashInHandLimit { get; set; }
     public bool CanReceiveOffers { get; set; }
     public string? BlockedReason { get; set; }
+    /// <summary>BR-108: hours this rider may be online today; null = no limit, then the next two are null too.</summary>
+    public int? MaxHoursPerDay { get; set; }
+    public int? WorkedMinutesToday { get; set; }
+    /// <summary>Set when the time is used up: from then on the rider can go online again.</summary>
+    public DateTimeOffset? OnlineAgainAt { get; set; }
 }
 
 public class RiderDashboardModel
@@ -66,10 +74,17 @@ public class GetMyRiderProfileQuery : IRequest<RiderProfileModel>
     public class Handler : IRequestHandler<GetMyRiderProfileQuery, RiderProfileModel>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IPlatformSettings _settings;
 
-        public async Task<RiderProfileModel> Handle(GetMyRiderProfileQuery request, CancellationToken cancellationToken) =>
-            await _service.Context.RiderProfiles.AsNoTracking().Where(r => r.UserId == _service.CurrentUserId)
+        public Handler(ICoreService service, IPlatformSettings settings)
+        {
+            _service = service;
+            _settings = settings;
+        }
+
+        public async Task<RiderProfileModel> Handle(GetMyRiderProfileQuery request, CancellationToken cancellationToken)
+        {
+            var model = await _service.Context.RiderProfiles.AsNoTracking().Where(r => r.UserId == _service.CurrentUserId)
                 .Select(r => new RiderProfileModel
                 {
                     Id = r.Id, FullName = r.User!.FirstName + " " + r.User.LastName, NationalId = r.NationalId, DrivingLicenseNo = r.DrivingLicenseNo,
@@ -84,6 +99,9 @@ public class GetMyRiderProfileQuery : IRequest<RiderProfileModel>
                 })
                 .FirstOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException(ErrorMessages.RiderProfileRequired);
+            model.Top = await TopCards.RiderAsync(_service.Context, await _settings.GetAsync(cancellationToken), model.Id, cancellationToken);
+            return model;
+        }
     }
 }
 
@@ -185,7 +203,13 @@ public class GetMyShiftQuery : IRequest<RiderShiftModel>
             var cash = await _service.Context.Wallets.AsNoTracking()
                 .Where(w => w.OwnerUserId == rider.UserId && w.OwnerType == WalletOwnerType.Rider).Select(w => w.CashInHand).FirstOrDefaultAsync(cancellationToken);
 
+            var now = DateTimeOffset.UtcNow;
+            var maxHours = TopRules.MaxHours(rider.TopUntil, settings, BangladeshTime.DayOf(now)); // BR-108
+            TimeSpan? worked = maxHours is null ? null : await WorkingTime.UsedAsync(_service.Context, rider, now, cancellationToken);
+            var timeOver = maxHours is { } hours && worked >= TimeSpan.FromHours(hours);
+
             string? blocked = rider.VerificationStatus != VerificationStatus.Approved ? ErrorMessages.RiderNotApproved
+                : timeOver ? ErrorMessages.WorkingTimeUsedUp(maxHours!.Value, WorkingTime.NextDay(now))
                 : cash > settings.RiderCashInHandLimit ? "Please deposit the cash you collected to receive new offers."
                 : !rider.IsOnShift ? "Go online to receive offers."
                 : rider.LastLocationAt < DateTimeOffset.UtcNow.AddMinutes(-settings.DispatchLocationFreshMinutes) ? "Location is not updating. Turn on GPS."
@@ -195,7 +219,8 @@ public class GetMyShiftQuery : IRequest<RiderShiftModel>
             {
                 IsOnShift = rider.IsOnShift, ShiftId = shift?.Id, StartedAt = shift?.StartedAt, VehicleType = rider.VehicleType, BagType = rider.BagType, HasColdBox = rider.HasColdBox,
                 CashInHand = cash, CashInHandLimit = settings.RiderCashInHandLimit, CanReceiveOffers = blocked is null,
-                BlockedReason = blocked is null ? null : _localizer.Localize(blocked, _service.CurrentLocale)
+                BlockedReason = blocked is null ? null : _localizer.Localize(blocked, _service.CurrentLocale),
+                MaxHoursPerDay = maxHours, WorkedMinutesToday = worked is { } time ? (int)time.TotalMinutes : null, OnlineAgainAt = timeOver ? BangladeshTime.StartOf(WorkingTime.NextDay(now)) : null
             };
         }
     }
@@ -215,12 +240,14 @@ public class StartShiftCommand : IRequest<Guid>
         private readonly ICoreService _service;
         private readonly IDispatchService _dispatch;
         private readonly IAgreements _agreements;
+        private readonly IPlatformSettings _settings;
 
-        public Handler(ICoreService service, IDispatchService dispatch, IAgreements agreements)
+        public Handler(ICoreService service, IDispatchService dispatch, IAgreements agreements, IPlatformSettings settings)
         {
             _service = service;
             _agreements = agreements;
             _dispatch = dispatch;
+            _settings = settings;
         }
 
         public async Task<Guid> Handle(StartShiftCommand request, CancellationToken cancellationToken)
@@ -229,8 +256,14 @@ public class StartShiftCommand : IRequest<Guid>
             var rider = await _service.GetMyRiderAsync(cancellationToken);
             var now = DateTimeOffset.UtcNow;
             var open = await _service.Context.RiderShifts.FirstOrDefaultAsync(s => s.RiderId == rider.Id && s.EndedAt == null, cancellationToken);
-            if (open is not null) return open.Id;
+            if (open is not null && rider.IsOnShift) return open.Id;
             await _agreements.EnsureSignedAsync(AgreementParty.Rider, rider.Id, cancellationToken);
+            // BR-108: the working time of this day.
+            var settings = await _settings.GetAsync(cancellationToken);
+            if (TopRules.MaxHours(rider.TopUntil, settings, BangladeshTime.DayOf(now)) is { } hours && await WorkingTime.UsedAsync(_service.Context, rider, now, cancellationToken) >= TimeSpan.FromHours(hours))
+                throw new BadRequestException(ErrorMessages.WorkingTimeUsedUp(hours, WorkingTime.NextDay(now)));
+            // Sent offline by the system while the shift was running (a suspended account): that shift ends where it stopped.
+            if (open is not null) open.EndedAt = WorkingTime.LastSign(rider, open.StartedAt);
             if (request.VehicleType is VehicleType.Motorcycle or VehicleType.Car or VehicleType.Truck && string.IsNullOrWhiteSpace(rider.DrivingLicenseNo))
                 throw new ValidationException(nameof(VehicleType), ErrorMessages.LicenceRequired);
 
@@ -319,11 +352,18 @@ public class UpdateRiderLocationCommand : IRequest<bool>
             var now = DateTimeOffset.UtcNow;
             var userId = _service.CurrentUserId;
             var location = GeoPoints.Create(request.Latitude, request.Longitude);
-            var updated = await _service.Context.RiderProfiles.Where(r => r.UserId == userId)
+            // Kept only while working: a phone that still sends after the shift hears "false" and stops sharing.
+            var updated = await _service.Context.RiderProfiles
+                .Where(r => r.UserId == userId && (r.IsOnShift || _service.Context.Deliveries.Any(d => d.RiderId == r.Id
+                    && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp))))
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.CurrentLocation, location).SetProperty(r => r.LastLocationAt, now), cancellationToken);
-            if (updated == 0) throw new NotFoundException(ErrorMessages.RiderProfileRequired);
+            if (updated == 0)
+            {
+                if (await _service.Context.RiderProfiles.AnyAsync(r => r.UserId == userId, cancellationToken)) return false;
+                throw new NotFoundException(ErrorMessages.RiderProfileRequired);
+            }
 
-            var active = await _service.Context.Deliveries.AsNoTracking()
+            var deliveries = await _service.Context.Deliveries.AsNoTracking()
                 .Where(d => d.Rider!.UserId == userId && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp))
                 .Select(d => new
                 {
@@ -331,15 +371,17 @@ public class UpdateRiderLocationCommand : IRequest<bool>
                     RiderName = d.Rider!.User!.FirstName,
                     Meters = d.Order.DeliveryLocation.Distance(location)
                 })
-                .FirstOrDefaultAsync(cancellationToken);
-            if (active is null) return true;
+                .ToListAsync(cancellationToken);
+            if (deliveries.Count == 0) return true;
 
-            await _realtime.PublishToUserAsync(active.CustomerId, RealtimeEvents.RiderLocation,
-                new { active.OrderId, request.Latitude, request.Longitude, At = now }, cancellationToken);
-
-            if (active.Status == DeliveryStatus.PickedUp && active.NearbyNotifiedAt is null
-                && active.Meters <= (await _settings.GetAsync(cancellationToken)).NearbyNotifyMeters)
+            // BR-97: a rider can have several orders on the way; every customer sees the position.
+            var nearbyMeters = (await _settings.GetAsync(cancellationToken)).NearbyNotifyMeters;
+            foreach (var active in deliveries)
             {
+                await _realtime.PublishToUserAsync(active.CustomerId, RealtimeEvents.RiderLocation,
+                    new { active.OrderId, request.Latitude, request.Longitude, At = now }, cancellationToken);
+                if (active.Status != DeliveryStatus.PickedUp || active.NearbyNotifiedAt is not null || active.Meters > nearbyMeters) continue;
+
                 // Claimed in one statement: two pings arriving together send one notification.
                 var claimed = await _service.Context.Deliveries
                     .Where(d => d.Id == active.Id && d.NearbyNotifiedAt == null)

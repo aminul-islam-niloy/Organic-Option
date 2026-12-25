@@ -7,8 +7,16 @@ public sealed class KeycloakOptions
     public string Authority { get; set; } = string.Empty;
     public string AdminUrl { get; set; } = string.Empty;
     public string Realm { get; set; } = string.Empty;
+    /// <summary>Signs people in to the customer, farmer and rider app in a browser (7 days).</summary>
     public string ClientId { get; set; } = string.Empty;
     public string ClientSecret { get; set; } = string.Empty;
+    /// <summary>The same apps installed on a phone (30 days).</summary>
+    public string MobileClientId { get; set; } = "organic-option-mobile";
+    public string MobileClientSecret { get; set; } = string.Empty;
+    /// <summary>Admin app (every day). Only its tokens carry staff roles.</summary>
+    public string StaffClientId { get; set; } = "organic-option-admin";
+    public string StaffClientSecret { get; set; } = string.Empty;
+    /// <summary>Service account for the Keycloak Admin API; nobody signs in with it.</summary>
     public string AdminClientId { get; set; } = "backend-admin";
     public string AdminSecret { get; set; } = string.Empty;
     public string? ApiBaseUrl { get; set; }
@@ -32,6 +40,8 @@ public sealed class FileStorageOptions
     public string? AccessKey { get; set; }
     public string? SecretKey { get; set; }
     public string? BucketName { get; set; }
+    /// <summary>Bucket without public access for signatures and photos of a hand-over. Empty = <c>{BucketName}-private</c>.</summary>
+    public string? PrivateBucketName { get; set; }
     /// <summary>Key prefix inside the bucket, e.g. <c>organic-option/dev</c> so the bucket can be shared.</summary>
     public string FolderName { get; set; } = "organic-option";
     public string Region { get; set; } = "ap-south-1";
@@ -77,7 +87,7 @@ public sealed class FcmOptions
 {
     public const string Section = "Push:Fcm";
     public string ProjectId { get; set; } = string.Empty;
-    /// <summary>Service-account JSON (inline) or a path to the JSON file.</summary>
+    /// <summary>Service-account JSON (inline) or a path to the JSON file; a relative path is also looked for in the folders above.</summary>
     public string ServiceAccount { get; set; } = string.Empty;
 }
 
@@ -99,4 +109,23 @@ public sealed class RoutingOptions
     public int CacheMinutes { get; set; } = 10;
     /// <summary>After a router failure, straight lines are used for this long before the router is asked again.</summary>
     public int RetryAfterSeconds { get; set; } = 30;
+}
+
+/// <summary>Section <c>Weather</c> (BR-104): forecast of the Norwegian Meteorological Institute (free, also for commercial use).</summary>
+public sealed class WeatherOptions
+{
+    public const string Section = "Weather";
+    /// <summary>"MetNo", or "None" for no weather in the apps.</summary>
+    public string Provider { get; set; } = "None";
+    public string BaseUrl { get; set; } = "https://api.met.no";
+    /// <summary>The service wants to know which application asks. Before the launch: name or web address of the live service.</summary>
+    public string UserAgent { get; set; } = "weather-client/1.0";
+    public int TimeoutMilliseconds { get; set; } = 8000;
+    /// <summary>Decimals of the position sent to the service: 1 = about 11 km, enough for weather and says nothing about a person.</summary>
+    public int PositionDecimals { get; set; } = 1;
+    /// <summary>An answer is used at least this long (longer when the service says so).</summary>
+    public int CacheMinutes { get; set; } = 30;
+    /// <summary>When the service is down, its last answer is used for this long.</summary>
+    public int KeepHours { get; set; } = 6;
+    public int RetryAfterSeconds { get; set; } = 60;
 }

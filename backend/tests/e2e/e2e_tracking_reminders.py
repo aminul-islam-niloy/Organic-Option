@@ -44,7 +44,7 @@ check("labels in Bangla", s["groups"][0]["label"] == "পণ্যের সত�
 call("POST", "Profile/SaveNotificationSettings", {"mutedGroups": [], "expiryReminderHours": 500}, token=F, expect=422)
 call("POST", "Profile/SaveNotificationSettings", {"mutedGroups": ["none"]}, token=F, expect=422)
 cs = call("GET", "Profile/NotificationSettings", token=C)
-check("customer: money only, no shop", [g["group"] for g in cs["groups"]] == ["money"] and not cs["hasShop"], cs)
+check("customer: news and money, no shop", [g["group"] for g in cs["groups"]] == ["news", "money"] and not cs["hasShop"], cs)
 
 print("== BR-80 expiring soon on the dashboard")
 soon_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3 * 3600))
@@ -130,7 +130,7 @@ check("ETA shrinks near the door", t["etaMinutes"] is not None and t["etaMinutes
 
 print("== BR-78 delivered")
 active = call("GET", "RiderDelivery/Active", token=R)
-call("POST", "RiderDelivery/Confirm", {"deliveryId": active["deliveryId"]}, token=R)
+call("POST", "RiderDelivery/Confirm", {"deliveryId": active["deliveryId"], "otp": code_of(active["deliveryId"])}, token=R)
 t = call("GET", f"CustomerOrder/Track/{oid}", token=C)
 check("phase delivered, whole route passed", t["phase"] == "delivered" and t["passedIndex"] == len(t["route"]["points"]) - 1, (t["phase"], t["passedIndex"]))
 check("no rider route without a delivery", call("GET", "RiderDelivery/Route", token=R, expect=(200, 204)) in (None, "", {}))

@@ -137,11 +137,33 @@ internal static class ComplaintReader
     }
 }
 
+/// <summary>A line of an earlier complaint about the same shop part.</summary>
+internal sealed record ClaimedLine(ComplaintStatus Status, Guid OrderItemId, decimal Quantity);
+
+/// <summary>BR-44: the same goods are decided once.</summary>
+internal static class ClaimRules
+{
+    /// <summary>
+    /// The part of a line that no complaint was decided about. Nothing is left once the line was in a rejected complaint: the same
+    /// claim cannot be sent again.
+    /// </summary>
+    public static decimal Left(Guid orderItemId, decimal ordered, IEnumerable<ClaimedLine> earlier)
+    {
+        var lines = earlier.Where(e => e.OrderItemId == orderItemId).ToList();
+        return lines.Any(e => e.Status == ComplaintStatus.Rejected) ? 0 : Math.Max(0, ordered - lines.Sum(e => e.Quantity));
+    }
+
+    /// <summary>What was paid for the claimed part. All claims of a line together are never more than was paid for it, also after rounding.</summary>
+    public static decimal Value(decimal paid, decimal ordered, decimal left, decimal quantity) =>
+        Money.Round(paid * (ordered - left + quantity) / ordered) - Money.Round(paid * (ordered - left) / ordered);
+}
+
 // ------------------------------------------------------------------ customer
 
 /// <summary>
 /// BR-44: complaint or return about one shop's part of a delivered order, within <c>Complaint.WindowHours</c> of the
 /// delivery. A return is only possible when every item's category is returnable; perishables are complaint-only.
+/// One complaint at a time per shop part, and only about goods no earlier complaint was decided about (<see cref="ClaimRules"/>).
 /// </summary>
 public class CreateComplaintCommand : IRequest<Guid>
 {
@@ -174,13 +196,16 @@ public class CreateComplaintCommand : IRequest<Guid>
             var settings = await _settings.GetAsync(cancellationToken);
             if (order.Status != OrderStatus.Delivered || order.DeliveredAt is null)
                 throw new BadRequestException("Problems can be reported once the order is delivered.");
-            if (order.DeliveredAt.Value.AddHours(settings.ComplaintWindowHours) < DateTimeOffset.UtcNow)
+            // BR-102: a rider without internet told us later; nobody loses time to complain through that.
+            if ((order.DeliveryReportedAt ?? order.DeliveredAt.Value).AddHours(settings.ComplaintWindowHours) < DateTimeOffset.UtcNow)
                 throw new BadRequestException($"Problems can be reported up to {settings.ComplaintWindowHours} hours after delivery.");
 
             var shopOrder = await _service.Context.ShopOrders.AsNoTracking()
                                 .FirstOrDefaultAsync(s => s.Id == request.ShopOrderId && s.OrderId == order.Id, cancellationToken)
                             ?? throw new NotFoundException(ErrorMessages.ShopOrderNotFound);
-            if (await _service.Context.OrderComplaints.AnyAsync(c => c.ShopOrderId == shopOrder.Id && ComplaintReader.OpenStatuses.Contains(c.Status), cancellationToken))
+            var earlier = await _service.Context.OrderComplaints.AsNoTracking().Where(c => c.ShopOrderId == shopOrder.Id)
+                .SelectMany(c => c.Items, (c, i) => new ClaimedLine(c.Status, i.OrderItemId, i.Quantity)).ToListAsync(cancellationToken);
+            if (earlier.Any(e => ComplaintReader.OpenStatuses.Contains(e.Status)))
                 throw new ConflictException("A complaint about this shop's items is already open.");
 
             var ids = request.Items.Select(i => i.OrderItemId).ToList();
@@ -188,24 +213,28 @@ public class CreateComplaintCommand : IRequest<Guid>
                 .Where(i => ids.Contains(i.Id) && i.ShopOrderId == shopOrder.Id)
                 .Select(i => new
                 {
-                    i.Id, i.Quantity, Paid = i.LineTotal - i.CouponDiscount,
-                    Returnable = _service.Context.Products.IgnoreQueryFilters().Where(p => p.Id == i.ProductId)
-                        .Select(p => p.Category!.IsReturnable).FirstOrDefault()
+                    i.Id, i.ProductName, i.Quantity, Paid = i.LineTotal - i.CouponDiscount,
+                    Returnable = i.CategoryId != null
+                        ? _service.Context.ProductCategories.Any(c => c.Id == i.CategoryId && c.IsReturnable)
+                        : _service.Context.Products.IgnoreQueryFilters().Where(p => p.Id == i.ProductId).Select(p => p.Category!.IsReturnable).FirstOrDefault()
                 })
                 .ToListAsync(cancellationToken);
             if (items.Count != ids.Count)
                 throw new BadRequestException("Choose items of this shop's part of the order.");
+            var claim = 0m;
             foreach (var input in request.Items)
-                if (input.Quantity > items.First(i => i.Id == input.OrderItemId).Quantity)
+            {
+                var item = items.First(i => i.Id == input.OrderItemId);
+                if (input.Quantity > item.Quantity)
                     throw new BadRequestException("The quantity is more than you ordered.");
+                var left = ClaimRules.Left(item.Id, item.Quantity, earlier);
+                if (left == 0) throw new ConflictException(ErrorMessages.ComplaintLineDecided(item.ProductName));
+                if (input.Quantity > left) throw new BadRequestException(ErrorMessages.ComplaintQuantityLeft(left, item.ProductName));
+                claim += ClaimRules.Value(item.Paid, item.Quantity, left, input.Quantity);
+            }
             if (request.WantReturn && items.Any(i => !i.Returnable))
                 throw new BadRequestException("Fresh goods cannot be sent back. Report a complaint instead — you get a refund when it is accepted.");
 
-            var claim = Money.Round(request.Items.Sum(input =>
-            {
-                var item = items.First(i => i.Id == input.OrderItemId);
-                return item.Paid * input.Quantity / item.Quantity;
-            }));
             var complaint = new OrderComplaint
             {
                 Id = Guid.NewGuid(), OrderId = order.Id, ShopOrderId = shopOrder.Id, ShopId = shopOrder.ShopId, CustomerId = order.CustomerId,
@@ -451,8 +480,8 @@ public class ConfirmReturnReceivedCommand : IRequest<bool>
         private async Task<bool> ConfirmAsync(ConfirmReturnReceivedCommand request, CancellationToken cancellationToken)
         {
             // Lock first, read after: a second click finds the complaint already resolved.
-            await _stock.LockProductsAsync(await _service.Context.OrderComplaintItems.Where(i => i.ComplaintId == request.ComplaintId)
-                .Select(i => i.OrderItem!.ProductId).ToListAsync(cancellationToken), cancellationToken);
+            await _stock.LockProductsAsync(await _service.Context.OrderComplaintItems
+                .Where(i => i.ComplaintId == request.ComplaintId && i.OrderItem!.ProductId != null).Select(i => i.OrderItem!.ProductId!.Value).ToListAsync(cancellationToken), cancellationToken);
             var scope = _service.Context.OrderComplaints.Include(c => c.Order).Include(c => c.Items).ThenInclude(i => i.OrderItem)
                 .Where(c => c.Id == request.ComplaintId);
             if (!request.AsAdmin)
@@ -489,7 +518,7 @@ public class ConfirmReturnReceivedCommand : IRequest<bool>
             var products = await _service.Context.Products.IgnoreQueryFilters().Where(p => productIds.Contains(p.Id))
                 .ToDictionaryAsync(p => p.Id, cancellationToken);
             foreach (var item in returned)
-                if (products.TryGetValue(item.OrderItem!.ProductId, out var product))
+                if (item.OrderItem!.ProductId is { } productId && products.TryGetValue(productId, out var product)) // a request line may have no product (BR-46)
                     _stock.Move(product, StockMovementType.Returned, wanted[item.OrderItemId], item.OrderItem.UnitPrice, item.OrderItem.ShopOrderId,
                         $"Returned, order {complaint.Order!.OrderNo}", _service.CurrentUser.UserId);
         }
@@ -545,6 +574,7 @@ public class GetComplaintForAdminQuery : IRequest<ComplaintDetailModel>
 /// Admin decision (BR-44). Reject → the customer is told why. Approve → who is at fault, refund (up to the claim),
 /// action on the shop (warning / fine — the fine is taken from the farmer wallet now; repeated fines suspend the shop).
 /// A complaint is refunded at once; a return waits until the goods are back (<see cref="ConfirmReturnReceivedCommand"/>).
+/// The shop hears every decision once: <c>ShopFined</c>, <c>ReturnApproved</c> or else <c>ComplaintDecidedForShop</c>.
 /// </summary>
 public class DecideComplaintCommand : IRequest<bool>
 {
@@ -592,6 +622,7 @@ public class DecideComplaintCommand : IRequest<bool>
                 complaint.ResolvedAt = complaint.DecidedAt;
                 await _notifications.QueueAsync(new NotificationRequest(complaint.CustomerId, NotificationType.ComplaintRejected,
                     new object?[] { orderNo, note ?? string.Empty }, $"/complaints/{complaint.Id}", nameof(OrderComplaint), complaint.Id), cancellationToken);
+                await TellShopAsync(complaint, cancellationToken);
             }
             else
             {
@@ -599,6 +630,8 @@ public class DecideComplaintCommand : IRequest<bool>
                     throw new BadRequestException($"The refund cannot be more than the items' value (৳{complaint.ClaimAmount}).");
                 if (complaint.Kind != ComplaintKind.Return && request.ReturnCharge > 0)
                     throw new BadRequestException("A return charge only applies to returns.");
+                if (request.ShopAction == ShopAction.Fine && await _service.Context.Shops.AnyAsync(s => s.Id == complaint.ShopId && s.OwnHubId != null, cancellationToken))
+                    throw new BadRequestException(ErrorMessages.HubShopNoFine); // BR-107
                 complaint.Fault = request.Fault;
                 complaint.RefundAmount = Money.Round(request.RefundAmount);
                 complaint.ShopAction = request.ShopAction;
@@ -621,6 +654,7 @@ public class DecideComplaintCommand : IRequest<bool>
                 else
                 {
                     await _settlement.SettleRefundAsync(complaint, actor, cancellationToken);
+                    if (complaint.FineAmount == 0) await TellShopAsync(complaint, cancellationToken);
                 }
             }
 
@@ -634,6 +668,15 @@ public class DecideComplaintCommand : IRequest<bool>
             }
             await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
+        }
+
+        private async Task TellShopAsync(OrderComplaint complaint, CancellationToken cancellationToken)
+        {
+            var shop = await _service.Context.Shops.Where(s => s.Id == complaint.ShopId).Select(s => new { s.OwnerUserId, IsHubShop = s.OwnHubId != null }).FirstAsync(cancellationToken);
+            var decision = ComplaintDecisionText.For(complaint.Status != ComplaintStatus.Rejected, complaint.ShopAction == ShopAction.Warning,
+                complaint.Fault == FaultParty.Shop && !shop.IsHubShop ? complaint.RefundAmount : 0, complaint.DecisionNote);
+            await _notifications.QueueAsync(new NotificationRequest(shop.OwnerUserId, NotificationType.ComplaintDecidedForShop,
+                new object?[] { complaint.Order!.OrderNo, decision }, "/orders", nameof(OrderComplaint), complaint.Id), cancellationToken);
         }
     }
 }
@@ -649,7 +692,7 @@ public class DecideComplaintCommandValidator : AbstractValidator<DecideComplaint
         RuleFor(x => x.ReturnCharge).GreaterThanOrEqualTo(0);
         RuleFor(x => x.FineAmount).GreaterThan(0).When(x => x.Approve && x.ShopAction == ShopAction.Fine).WithMessage("Enter the fine amount.");
         RuleFor(x => x.Note).NotEmpty().When(x => !x.Approve).WithMessage("Tell the customer why.");
-        RuleFor(x => x.Note).MaximumLength(1000);
+        RuleFor(x => x.Note).MaximumLength(800); // it is part of a notification, and those hold 1000 characters
     }
 }
 
@@ -664,6 +707,7 @@ public interface IComplaintSettlement
     /// <summary>
     /// Refund to the customer's wallet, paid by whoever is at fault (shop → farmer wallet, rider → rider wallet, otherwise
     /// the platform). The return charge is paid by the farmer when the shop is at fault, else it is kept from the refund.
+    /// For a hub shop (BR-107) the platform pays what the farmer would pay.
     /// </summary>
     Task SettleRefundAsync(OrderComplaint complaint, string? actor, CancellationToken cancellationToken);
 }
@@ -683,6 +727,10 @@ public sealed class ComplaintSettlement : IComplaintSettlement
         _settings = settings;
         _notifications = notifications;
     }
+
+    /// <summary>What reaches the customer: the return charge is kept from the refund unless the shop pays it.</summary>
+    public static decimal CustomerGets(FaultParty? fault, decimal refund, decimal returnCharge) =>
+        Math.Max(0, refund - (fault == FaultParty.Shop ? 0 : returnCharge));
 
     public async Task ApplyShopActionAsync(OrderComplaint complaint, string? actor, CancellationToken cancellationToken)
     {
@@ -713,10 +761,10 @@ public sealed class ComplaintSettlement : IComplaintSettlement
     {
         var orderNo = complaint.Order?.OrderNo ?? string.Empty;
         var shopAtFault = complaint.Fault == FaultParty.Shop;
-        var customerGets = Math.Max(0, complaint.RefundAmount - (shopAtFault ? 0 : complaint.ReturnCharge));
+        var customerGets = CustomerGets(complaint.Fault, complaint.RefundAmount, complaint.ReturnCharge);
         var platform = await _ledger.GetPlatformWalletAsync(cancellationToken);
         Guid? farmerUser = shopAtFault
-            ? await _context.Shops.Where(s => s.Id == complaint.ShopId).Select(s => (Guid?)s.OwnerUserId).FirstAsync(cancellationToken)
+            ? await _context.Shops.Where(s => s.Id == complaint.ShopId).Select(s => s.OwnHubId == null ? (Guid?)s.OwnerUserId : null).FirstAsync(cancellationToken)
             : null;
 
         if (customerGets > 0)

@@ -258,11 +258,11 @@ public static class FileRules
     public static void EnsureImage(string contentType, Stream content)
     {
         if (!ImageTypes.Contains(contentType, StringComparer.OrdinalIgnoreCase))
-            throw new BadRequestException("Only JPEG, PNG or WebP images are allowed.");
+            throw new BadRequestException(PictureErrors.NotAnImage);
         if (content.CanSeek && content.Length > MaxImageBytes)
             throw new BadRequestException("The image must be 10 MB or smaller.");
         if (content.CanSeek && !HasImageSignature(content))
-            throw new BadRequestException("Only JPEG, PNG or WebP images are allowed.");
+            throw new BadRequestException(PictureErrors.NotAnImage);
     }
 
     /// <summary>Checks the file's magic bytes (the declared content type comes from the client).</summary>

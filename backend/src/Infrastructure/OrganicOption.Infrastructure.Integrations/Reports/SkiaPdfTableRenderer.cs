@@ -16,6 +16,8 @@ public sealed class SkiaPdfTableRenderer : IPdfTableRenderer
     private const int LandscapeFrom = 7, MeasuredRows = 400;
     private static readonly SKTypeface Regular = Load("HindSiliguri-Regular.ttf");
     private static readonly SKTypeface SemiBold = Load("HindSiliguri-SemiBold.ttf");
+    private static readonly SKTypeface DigitsRegular = Load("BanglaDigits-Regular.ttf"); // ০ to ৯ of Noto Sans Bengali
+    private static readonly SKTypeface DigitsSemiBold = Load("BanglaDigits-SemiBold.ttf");
     private static readonly SKColor Green = SKColor.Parse("#2E7D32"), Ink = SKColor.Parse("#1F2A20"), Muted = SKColor.Parse("#5B6B5D"),
         Tint = SKColor.Parse("#E8F3E9"), Rule = SKColor.Parse("#D5DED6");
 
@@ -246,7 +248,7 @@ public sealed class SkiaPdfTableRenderer : IPdfTableRenderer
     internal sealed class Pen : IDisposable
     {
         private readonly SKShaper _regular = new(Regular), _bold = new(SemiBold);
-        private readonly Dictionary<(float, bool), SKFont> _fonts = [];
+        private readonly Dictionary<(float, bool), SKFont> _fonts = [], _digits = [];
         private readonly Dictionary<(string, float, bool), float> _measured = [];
         private readonly SKPaint _fill = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
         private readonly SKPaint _stroke = new() { IsAntialias = true, Style = SKPaintStyle.Stroke };
@@ -258,17 +260,22 @@ public sealed class SkiaPdfTableRenderer : IPdfTableRenderer
         {
             if (text.Length == 0) return 0;
             if (_measured.TryGetValue((text, size, bold), out var width)) return width;
-            width = Runs(text).Sum(run => run.Bangla ? (bold ? _bold : _regular).Shape(run.Text, Font(size, bold)).Width : Font(size, bold).MeasureText(run.Text));
+            width = Runs(text).Sum(run => run.Script switch
+            {
+                Script.Bangla => (bold ? _bold : _regular).Shape(run.Text, Font(size, bold)).Width,
+                Script.Digits => Digits(size, bold).MeasureText(run.Text),
+                _ => Font(size, bold).MeasureText(run.Text)
+            });
             return _measured[(text, size, bold)] = width;
         }
 
         public void Draw(SKCanvas canvas, string text, float x, float y, float size, bool bold, SKColor color)
         {
             if (text.Length == 0) return;
-            foreach (var (run, bangla) in Runs(text))
+            foreach (var (run, script) in Runs(text))
             {
-                if (bangla) canvas.DrawShapedText(bold ? _bold : _regular, run, x, y, SKTextAlign.Left, Font(size, bold), Fill(color));
-                else canvas.DrawText(run, x, y, SKTextAlign.Left, Font(size, bold), Fill(color));
+                if (script == Script.Bangla) canvas.DrawShapedText(bold ? _bold : _regular, run, x, y, SKTextAlign.Left, Font(size, bold), Fill(color));
+                else canvas.DrawText(run, x, y, SKTextAlign.Left, script == Script.Digits ? Digits(size, bold) : Font(size, bold), Fill(color));
                 x += Measure(run, size, bold);
             }
         }
@@ -277,28 +284,40 @@ public sealed class SkiaPdfTableRenderer : IPdfTableRenderer
             ? font
             : _fonts[(size, bold)] = new SKFont(bold ? SemiBold : Regular, size) { Subpixel = true };
 
+        private SKFont Digits(float size, bool bold) => _digits.TryGetValue((size, bold), out var font)
+            ? font
+            : _digits[(size, bold)] = new SKFont(bold ? DigitsSemiBold : DigitsRegular, size) { Subpixel = true };
+
+        internal enum Script { Latin, Bangla, Digits }
+
         /// <summary>
         /// HarfBuzz takes one script for a whole text, the one of its first letter. "Potato ২ কেজি" would be shaped as Latin and
-        /// the vowel signs would stand in the wrong place, so Bangla and other letters are drawn as separate pieces. Spaces,
-        /// digits and signs stay with the letters before them.
+        /// the vowel signs would stand in the wrong place, so Bangla and other letters are drawn as separate pieces. Spaces and
+        /// signs stay with the letters before them. Bangla digits have their own font: the ১ of Hind Siliguri is hard to read.
         /// </summary>
-        private static List<(string Text, bool Bangla)> Runs(string text)
+        internal static List<(string Text, Script Script)> Runs(string text)
         {
-            var runs = new List<(string, bool)>();
+            var runs = new List<(string, Script)>();
             var start = 0;
-            bool? bangla = null;
+            Script? current = null;
             for (var i = 0; i < text.Length; i++)
             {
-                bool? letter = text[i] is >= '\u0980' and <= '\u09FF' ? true : char.IsLetter(text[i]) ? false : null;
-                if (letter is null || letter == bangla) continue;
-                if (bangla is not null)
+                var next = text[i] switch
                 {
-                    runs.Add((text[start..i], bangla.Value));
+                    >= '\u09E6' and <= '\u09EF' => Script.Digits,
+                    >= '\u0980' and <= '\u09FF' => Script.Bangla,
+                    var c when char.IsLetter(c) => Script.Latin,
+                    _ => current is null or Script.Digits ? Script.Latin : current.Value // the digits font has only the digits
+                };
+                if (next == current) continue;
+                if (current is not null)
+                {
+                    runs.Add((text[start..i], current.Value));
                     start = i;
                 }
-                bangla = letter;
+                current = next;
             }
-            runs.Add((text[start..], bangla ?? false));
+            runs.Add((text[start..], current ?? Script.Latin));
             return runs;
         }
 
@@ -308,7 +327,7 @@ public sealed class SkiaPdfTableRenderer : IPdfTableRenderer
             _bold.Dispose();
             _fill.Dispose();
             _stroke.Dispose();
-            foreach (var font in _fonts.Values) font.Dispose();
+            foreach (var font in _fonts.Values.Concat(_digits.Values)) font.Dispose();
         }
     }
 }

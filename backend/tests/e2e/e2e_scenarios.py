@@ -15,7 +15,7 @@ Shop is placed in Uttara (away from the happy-path data in Dhanmondi) so riders 
 import json, os, subprocess, sys, time, urllib.request, urllib.error, urllib.parse
 sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from e2e_common import sign_agreement
+from e2e_common import code_of, sign_agreement
 from signalr_sse import HubClient
 
 HOST = "http://localhost:5001"
@@ -269,7 +269,8 @@ try:
     call("POST", f'RiderOffer/Accept/{redo["offerId"]}', token=rider_token)
     so = next(i for i in call("POST", "FarmerOrder/GetAll", {"pageSize": 50}, token=F)["items"] if i["orderId"] == o2["orderId"])
     call("POST", f'FarmerOrder/Release/{so["shopOrderId"]}', token=F)
-    call("POST", "RiderDelivery/Confirm", {"deliveryId": call("GET", "RiderDelivery/Active", token=rider_token)["deliveryId"]}, token=rider_token)
+    active = call("GET", "RiderDelivery/Active", token=rider_token)["deliveryId"]
+    call("POST", "RiderDelivery/Confirm", {"deliveryId": active, "otp": code_of(active)}, token=rider_token)
     check("delivered after re-dispatch", order_status(o2["orderId"]) == "delivered")
     check("realtime: customer got delivered", status_event("customer", o2["orderId"], "delivered") is not None)
     history = call("GET", f'AdminOrder/Get/{o2["orderId"]}', token=A)

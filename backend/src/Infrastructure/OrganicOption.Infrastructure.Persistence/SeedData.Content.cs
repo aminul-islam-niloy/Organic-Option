@@ -50,14 +50,14 @@ internal static partial class SeedData
                 "Each shop has a few minutes to confirm a new order. If it does not answer, or the goods are not available, the order is cancelled and you are not charged. The notification tells you the reason.",
                 "প্রতিটি দোকান নতুন অর্ডার নিশ্চিত করার জন্য কয়েক মিনিট সময় পায়। দোকান সাড়া না দিলে বা পণ্য না থাকলে অর্ডার বাতিল হয় এবং কোনো টাকা কাটা হয় না। নোটিফিকেশনে কারণ জানানো হয়।"),
             (c, FaqTopic.Delivery, "How is the delivery charge calculated?", "ডেলিভারি চার্জ কীভাবে হিসাব হয়?",
-                "By the distance from each shop to your address, once per shop in the order. Checkout shows the exact charge before you confirm.",
-                "প্রতিটি দোকান থেকে আপনার ঠিকানার দূরত্ব অনুযায়ী, অর্ডারের প্রতিটি দোকানের জন্য একবার। নিশ্চিত করার আগেই চেকআউটে সঠিক চার্জ দেখানো হয়।"),
+                "One charge for each delivery, by the distance from the shop to your address and the size of the goods. Shops close to each other go in one delivery, with only a small amount for each further shop. Shops far from each other come in separate deliveries. Checkout shows the exact charge before you confirm.",
+                "প্রতি ডেলিভারিতে একটি চার্জ: দোকান থেকে আপনার ঠিকানার দূরত্ব ও পণ্যের পরিমাণ অনুযায়ী। কাছাকাছি দোকানের পণ্য এক ডেলিভারিতে আসে, তখন প্রতিটি বাড়তি দোকানের জন্য শুধু অল্প টাকা যোগ হয়। দূরের দোকানের পণ্য আলাদা ডেলিভারিতে আসে। নিশ্চিত করার আগেই চেকআউটে সঠিক চার্জ দেখানো হয়।"),
             (c, FaqTopic.Delivery, "What is the delivery code?", "ডেলিভারি কোড কী?",
                 "A short code in your order. Give it to the rider only after you have your goods in hand — it confirms the delivery.",
                 "আপনার অর্ডারে দেখানো একটি ছোট কোড। পণ্য হাতে পাওয়ার পরই কোডটি রাইডারকে দিন — এতে ডেলিভারি নিশ্চিত হয়।"),
             (c, FaqTopic.Payments, "Which payment methods can I use?", "কোন কোন পদ্ধতিতে পেমেন্ট করা যায়?",
-                "Cash on delivery and card. bKash and Nagad are coming soon.",
-                "ক্যাশ অন ডেলিভারি ও কার্ড। বিকাশ ও নগদ শিগগিরই আসছে।"),
+                "Cash on delivery, card and bKash; the checkout shows what is possible for your order. With bKash you send the amount to our number and write the transaction ID (TrxID) in the app. We check it and confirm your order.",
+                "ক্যাশ অন ডেলিভারি, কার্ড ও বিকাশ; আপনার অর্ডারে কোনগুলো চলবে তা চেকআউটে দেখা যায়। বিকাশে আমাদের নম্বরে টাকা পাঠিয়ে অ্যাপে ট্রানজেকশন আইডি (TrxID) লিখুন। আমরা যাচাই করে অর্ডার নিশ্চিত করি।"),
             (c, FaqTopic.Returns, "Something was spoiled or missing. What do I do?", "পণ্য নষ্ট বা কম এসেছে। কী করব?",
                 "Open the order within 24 hours of delivery and tap **Report a problem**. Choose the items and the reason and add photos. You see the decision in the app.",
                 "ডেলিভারির ২৪ ঘণ্টার মধ্যে অর্ডারটি খুলে **সমস্যা জানান** চাপুন। পণ্য ও কারণ বেছে নিয়ে ছবি যোগ করুন। সিদ্ধান্ত অ্যাপেই দেখতে পাবেন।"),
@@ -169,7 +169,7 @@ internal static partial class SeedData
         - Keep your password private. You are responsible for orders placed from your account.
 
         ## Orders
-        - An order can contain products from several shops. Each shop packs its own part, and the delivery charge is counted per shop.
+        - You can buy from several shops at once. Each shop packs its own part. Shops close to each other go in one delivery: one charge and a small amount for each further shop. Goods of shops far from each other come as separate orders, each with its own delivery charge.
         - A shop has a few minutes to confirm your order. If it does not, the order is cancelled and nothing is charged.
         - Shops set their own prices. All prices are in Taka (৳) and include discounts; the total you confirm at checkout is final.
 
@@ -201,7 +201,7 @@ internal static partial class SeedData
         - পাসওয়ার্ড গোপন রাখুন। আপনার অ্যাকাউন্ট থেকে দেওয়া অর্ডারের দায় আপনার।
 
         ## অর্ডার
-        - একটি অর্ডারে কয়েকটি দোকানের পণ্য থাকতে পারে। প্রতিটি দোকান নিজের অংশ প্যাক করে এবং ডেলিভারি চার্জ দোকানপ্রতি হিসাব হয়।
+        - একসাথে কয়েকটি দোকান থেকে কিনতে পারেন। প্রতিটি দোকান নিজের অংশ প্যাক করে। কাছাকাছি দোকানের পণ্য এক ডেলিভারিতে আসে: একটি চার্জ, আর প্রতিটি বাড়তি দোকানের জন্য অল্প টাকা। দূরের দোকানের পণ্য আলাদা অর্ডার হিসেবে আসে, প্রতিটির নিজের ডেলিভারি চার্জ থাকে।
         - দোকান কয়েক মিনিটের মধ্যে অর্ডার নিশ্চিত না করলে অর্ডারটি বাতিল হয়, কোনো টাকা কাটা হয় না।
         - দাম ঠিক করে দোকান। সব দাম টাকায় (৳), ছাড়সহ দেখানো হয়; চেকআউটে আপনি যে মোট টাকা নিশ্চিত করেন সেটিই চূড়ান্ত।
 

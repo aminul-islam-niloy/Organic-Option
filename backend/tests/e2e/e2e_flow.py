@@ -5,7 +5,7 @@ Run:   python backend/tests/e2e/e2e_flow.py "D:/Web Application/keycloak/.env"
 Creates real users/orders with unique e-mails (…@test.organicoption.local) on every run.
 """
 import json, sys, time, urllib.request, urllib.error, urllib.parse
-from e2e_common import sign_agreement
+from e2e_common import code_of, sign_agreement
 sys.stdout.reconfigure(encoding="utf-8")
 
 API = "http://localhost:5001/api"
@@ -149,7 +149,7 @@ call("POST", f'FarmerOrder/Release/{so["shopOrderId"]}', token=F)
 step("farmer released", call("GET", f'CustomerOrder/Get/{order["orderId"]}', token=C)["status"])
 track = call("GET", f'CustomerOrder/Track/{order["orderId"]}', token=C); step("customer tracking (rider shown)", track["rider"]["name"] if track["rider"] else None)
 active = call("GET", "RiderDelivery/Active", token=R)
-call("POST", "RiderDelivery/Confirm", {"deliveryId": active["deliveryId"]}, token=R)
+call("POST", "RiderDelivery/Confirm", {"deliveryId": active["deliveryId"], "otp": code_of(active["deliveryId"])}, token=R)
 final = call("GET", f'CustomerOrder/Get/{order["orderId"]}', token=C)
 step("delivered", f'{final["status"]}, payment {final["paymentStatus"]}, canReview {final["canReview"]}')
 

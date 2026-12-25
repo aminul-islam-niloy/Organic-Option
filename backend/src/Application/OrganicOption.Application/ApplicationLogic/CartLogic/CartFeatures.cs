@@ -38,6 +38,8 @@ public class CartItemModel
     public decimal AvailableStock { get; set; }
     /// <summary>Seconds the quantity stays kept for this customer; null = not kept.</summary>
     public int? HeldSeconds { get; set; }
+    /// <summary>BR-91: ready on this day; the order needs a delivery time on or after it. Null = ready now.</summary>
+    public DateOnly? PreOrderFrom { get; set; }
     public bool IsOrderable { get; set; }
     public CartProblemType? ProblemType { get; set; }
     /// <summary>The problem in the customer's language.</summary>
@@ -98,20 +100,21 @@ public class GetMyCartQuery : IRequest<CartModel>
                     ShopName = c.Product!.Shop!.Name,
                     ShopIsOpen = c.Product.Shop.IsOpen,
                     ShopNotice = c.Product.Shop.Notice,
-                    ShopActive = c.Product.Shop.Status == ShopStatus.Active
+                    ShopActive = c.Product.Shop.Status == ShopStatus.Active,
+                    c.Product.Shop.ShownToCustomers
                 })
                 .ToListAsync(cancellationToken);
             var held = await _stock.HeldByOthersAsync(rows.Select(r => r.ProductId).ToList(), customerId, now, cancellationToken);
             var sales = await SaleQueries.RunningAsync(_service.Context, rows.Select(r => r.ProductId).ToList(), customerId, now, bangla, cancellationToken);
             var holdsOn = (await _settings.GetAsync(cancellationToken)).CartHoldMinutes > 0;
 
-            var groups = rows.GroupBy(r => new { r.Product.ShopId, r.ShopName, r.ShopIsOpen, r.ShopActive, r.ShopNotice })
+            var groups = rows.GroupBy(r => new { r.Product.ShopId, r.ShopName, r.ShopIsOpen, r.ShopActive, r.ShopNotice, r.ShownToCustomers })
                 .Select(g =>
                 {
                     var items = g.Select(r =>
                     {
                         var others = held.GetValueOrDefault(r.ProductId);
-                        var problem = CartRules.Check(r.Product, r.Quantity, others, now, g.Key.ShopActive && g.Key.ShopIsOpen, bangla);
+                        var problem = CartRules.Check(r.Product, r.Quantity, others, now, g.Key.ShopActive && g.Key.ShopIsOpen, bangla, g.Key.ShownToCustomers);
                         var price = SaleRules.Price(r.Product, r.Quantity, sales.GetValueOrDefault(r.ProductId));
                         return new CartItemModel
                         {
@@ -122,12 +125,13 @@ public class GetMyCartQuery : IRequest<CartModel>
                             PreviousUnitPrice = r.PriceWhenAdded is { } before && before != price.Unit ? before : null,
                             MinOrderQuantity = r.Product.MinOrderQuantity, AvailableStock = CartRules.Available(r.Product, others),
                             HeldSeconds = r.HeldUntil > now ? (int)Math.Ceiling((r.HeldUntil.Value - now).TotalSeconds) : null,
+                            PreOrderFrom = r.Product.AvailableFrom > BangladeshTime.Today ? r.Product.AvailableFrom : null,
                             IsOrderable = problem is null, ProblemType = problem?.Type, Problem = problem?.Text
                         };
                     }).ToList();
                     return new CartShopGroupModel
                     {
-                        ShopId = g.Key.ShopId, ShopName = g.Key.ShopName, ShopIsOpen = g.Key.ShopIsOpen && g.Key.ShopActive, ShopNotice = g.Key.ShopNotice,
+                        ShopId = g.Key.ShopId, ShopName = g.Key.ShopName, ShopIsOpen = g.Key.ShopIsOpen && g.Key.ShopActive && g.Key.ShownToCustomers, ShopNotice = g.Key.ShopNotice,
                         Items = items, Subtotal = items.Where(i => i.IsOrderable).Sum(i => i.LineTotal)
                     };
                 })
@@ -216,7 +220,7 @@ public class SetCartItemCommand : IRequest<CartModel>
             var quantity = increment ? (line?.Quantity ?? 0) + change : change;
             var held = await _stock.HeldByOthersAsync(new[] { productId }, customerId, now, cancellationToken);
             var problem = CartRules.Check(product, quantity, held.GetValueOrDefault(productId), now, product.Shop.IsOrderable,
-                _service.CurrentLocale == "bn");
+                _service.CurrentLocale == "bn", product.Shop.ShownToCustomers);
             // Taking less than before is always allowed, also when it is still more than what is left.
             var takesLess = line is not null && quantity < line.Quantity;
             if (problem is { IsShortage: true } && !takesLess) throw new ConflictException(problem.Text);
@@ -302,7 +306,7 @@ public class HoldMyCartCommand : IRequest<CartModel>
             foreach (var line in lines)
             {
                 var problem = products.TryGetValue(line.ProductId, out var product)
-                    ? CartRules.Check(product, line.Quantity, held.GetValueOrDefault(line.ProductId), now, product.Shop!.IsOrderable, bangla: false)
+                    ? CartRules.Check(product, line.Quantity, held.GetValueOrDefault(line.ProductId), now, product.Shop!.IsOrderable, bangla: false, product.Shop.ShownToCustomers)
                     : new CartProblem(CartProblemType.Unavailable, string.Empty);
                 if (problem is null) CartHolds.Keep(line, now, minutes, settings.CartHoldMinutes + settings.CartCheckoutHoldMinutes);
                 else CartHolds.Release(line);

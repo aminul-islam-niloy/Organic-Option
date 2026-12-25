@@ -52,7 +52,7 @@
 | Event | Payload | Receivers |
 |---|---|---|
 | `NotificationReceived` | `{ id, type, title, message, route, referenceType, referenceId, createdDateTime }` (`type` snake_case like REST) | user |
-| `OfferCreated` | `{ offerId, orderId, expiresAt, estimatedEarning, estimatedMinutes, distanceToShopKm }` | rider |
+| `OfferCreated` | `{ offerId, orderId, expiresAt, estimatedEarning, estimatedMinutes, distanceToShopKm, isSameWay, metersFromWay }` | rider |
 | `OfferWithdrawn` | `{ offerId }` — expired, cancelled with the order, or taken | rider |
 | `OrderStatusChanged` | `{ orderId, status }` — sent after **every** saved status change (`OrderStatusRealtimeInterceptor` reads the new `OrderStatusHistory` rows) | customer, farmers of the order, assigned rider |
 | `RiderLocation` | `{ orderId, latitude, longitude, at }` | customer of the order |

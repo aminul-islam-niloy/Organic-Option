@@ -31,6 +31,8 @@ public class FarmerProductModel
     public bool IsAvailable { get; set; }
     public bool RequiresPreservation { get; set; }
     public DateTimeOffset? HarvestedAt { get; set; }
+    /// <summary>BR-91 pre-order: ready on this day (Bangladesh); null = now.</summary>
+    public DateOnly? AvailableFrom { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public ProductCampaigns Campaigns { get; set; }
     public ProductStatus Status { get; set; }
@@ -61,7 +63,7 @@ public static class FarmerProductProjection
             Id = p.Id, Name = p.Name, Description = p.Description, CategoryId = p.CategoryId, CategoryName = p.Category!.Name, TagId = p.TagId,
             Unit = p.Unit, UnitPrice = p.UnitPrice, DiscountPercent = p.DiscountPercent, StockQuantity = p.StockQuantity, SoldQuantity = p.SoldQuantity,
             MinOrderQuantity = p.MinOrderQuantity, IsAvailable = p.IsAvailable, RequiresPreservation = p.RequiresPreservation,
-            HarvestedAt = p.HarvestedAt, ExpiresAt = p.ExpiresAt, Campaigns = p.Campaigns, Status = p.Status, PrimaryImageUrl = p.PrimaryImageUrl,
+            HarvestedAt = p.HarvestedAt, AvailableFrom = p.AvailableFrom, ExpiresAt = p.ExpiresAt, Campaigns = p.Campaigns, Status = p.Status, PrimaryImageUrl = p.PrimaryImageUrl,
             BlockReason = p.Status == ProductStatus.Blocked ? p.BlockReason : null, Color = p.Color,
             Images = p.Images.OrderBy(i => i.SortOrder).Select(i => new ProductImageModel { Id = i.Id, Url = i.Url, SortOrder = i.SortOrder }).ToList(),
             HoursToExpiry = (p.ExpiresAt - now).TotalHours,
@@ -135,6 +137,8 @@ public class GetMyProductQuery : IRequest<FarmerProductModel>
 public class UpsertMyProductCommand : IRequest<Guid>
 {
     public Guid? Id { get; set; }
+    /// <summary>BR-101: the id a new product gets when a phone made it without internet; not part of the API.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public Guid? NewId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public Guid CategoryId { get; set; }
@@ -148,6 +152,8 @@ public class UpsertMyProductCommand : IRequest<Guid>
     public bool IsAvailable { get; set; } = true;
     public bool RequiresPreservation { get; set; }
     public DateTimeOffset? HarvestedAt { get; set; }
+    /// <summary>BR-91 pre-order: ready on this day (Bangladesh); null = now.</summary>
+    public DateOnly? AvailableFrom { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public ProductCampaigns Campaigns { get; set; }
     /// <summary>Optional colour (ignored while the setting Catalog.ProductColorEnabled is off).</summary>
@@ -194,7 +200,7 @@ public class UpsertMyProductCommand : IRequest<Guid>
             {
                 if (request.ExpiresAt <= now)
                     throw new ValidationException(nameof(ExpiresAt), "Expiration time cannot be in the past.");
-                product = new Product { Id = Guid.NewGuid(), ShopId = shop.Id, Status = ProductStatus.Active };
+                product = new Product { Id = request.NewId ?? Guid.NewGuid(), ShopId = shop.Id, Status = ProductStatus.Active };
                 _service.Context.Products.Add(product);
                 if (request.StockQuantity > 0)
                     _stock.Move(product, StockMovementType.Restock, request.StockQuantity, request.UnitPrice, null, "Initial stock",
@@ -223,10 +229,13 @@ public class UpsertMyProductCommand : IRequest<Guid>
             product.IsAvailable = request.IsAvailable;
             product.RequiresPreservation = request.RequiresPreservation;
             product.HarvestedAt = request.HarvestedAt;
+            var settings = await _settings.GetAsync(cancellationToken);
+            if (request.AvailableFrom > BangladeshTime.Today.AddDays(settings.PreOrderMaxDays) && request.AvailableFrom != product.AvailableFrom)
+                throw new ValidationException(nameof(AvailableFrom), ErrorMessages.PreOrderTooFar(settings.PreOrderMaxDays));
+            product.AvailableFrom = request.AvailableFrom > BangladeshTime.Today ? request.AvailableFrom : null;
             if (product.ExpiresAt != request.ExpiresAt) product.ExpiryReminderSentAt = null; // BR-80: remind again for the new expiry
             product.ExpiresAt = request.ExpiresAt;
             product.Campaigns = request.Campaigns;
-            var settings = await _settings.GetAsync(cancellationToken);
             if (settings.ProductColorEnabled) product.Color = request.Color;
             if (product.Status == ProductStatus.Expired && product.ExpiresAt > now)
                 product.Status = ProductStatus.Active; // expiry extended
@@ -261,6 +270,8 @@ public class UpsertMyProductCommandValidator : AbstractValidator<UpsertMyProduct
         RuleFor(x => x.StockQuantity).GreaterThanOrEqualTo(0);
         RuleFor(x => x.MinOrderQuantity).GreaterThan(0);
         RuleFor(x => x.ExpiresAt).GreaterThan(x => x.HarvestedAt ?? DateTimeOffset.MinValue).WithMessage("Expiry must be after harvest time.");
+        RuleFor(x => x.ExpiresAt).Must((command, expires) => expires >= BangladeshTime.StartOf(command.AvailableFrom!.Value.AddDays(1)))
+            .When(x => x.AvailableFrom > BangladeshTime.Today).WithMessage(ErrorMessages.PreOrderExpiry);
     }
 }
 
@@ -411,12 +422,12 @@ public class AddMyProductImageCommand : IRequest<ProductImageModel>
     public class Handler : IRequestHandler<AddMyProductImageCommand, ProductImageModel>
     {
         private readonly ICoreService _service;
-        private readonly IFileStorage _storage;
+        private readonly IPictureStorage _pictures;
 
-        public Handler(ICoreService service, IFileStorage storage)
+        public Handler(ICoreService service, IPictureStorage pictures)
         {
             _service = service;
-            _storage = storage;
+            _pictures = pictures;
         }
 
         public async Task<ProductImageModel> Handle(AddMyProductImageCommand request, CancellationToken cancellationToken)
@@ -429,7 +440,7 @@ public class AddMyProductImageCommand : IRequest<ProductImageModel>
             if (product.Images.Count >= MaxImages)
                 throw new BadRequestException($"A product can have at most {MaxImages} images.");
 
-            var stored = await _storage.SaveAsync(request.Content, request.FileName, request.ContentType, $"products/{product.Id}", cancellationToken);
+            var stored = await _pictures.SaveAsync(request.Content, $"products/{product.Id}", cancellationToken);
             var image = new ProductImage { Id = Guid.NewGuid(), ProductId = product.Id, Url = stored.Url, SortOrder = product.Images.Count + 1 };
             _service.Context.ProductImages.Add(image);
             product.PrimaryImageUrl ??= stored.Url;
@@ -448,12 +459,12 @@ public class DeleteMyProductImageCommand : IRequest<bool>
     public class Handler : IRequestHandler<DeleteMyProductImageCommand, bool>
     {
         private readonly ICoreService _service;
-        private readonly IFileStorage _storage;
+        private readonly IPictureStorage _pictures;
 
-        public Handler(ICoreService service, IFileStorage storage)
+        public Handler(ICoreService service, IPictureStorage pictures)
         {
             _service = service;
-            _storage = storage;
+            _pictures = pictures;
         }
 
         public async Task<bool> Handle(DeleteMyProductImageCommand request, CancellationToken cancellationToken)
@@ -468,7 +479,7 @@ public class DeleteMyProductImageCommand : IRequest<bool>
                 product.PrimaryImageUrl = await _service.Context.ProductImages.Where(i => i.ProductId == product.Id && i.Id != image.Id)
                     .OrderBy(i => i.SortOrder).Select(i => i.Url).FirstOrDefaultAsync(cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
-            await _storage.DeleteAsync(image.Url, cancellationToken);
+            await _pictures.DeleteAsync(image.Url, cancellationToken);
             return true;
         }
     }

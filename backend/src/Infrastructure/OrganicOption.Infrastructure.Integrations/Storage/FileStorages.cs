@@ -1,3 +1,4 @@
+using System.Net;
 using Amazon;
 using Amazon.Runtime;
 using Amazon.S3;
@@ -26,6 +27,8 @@ internal static class FileNames
 /// <see cref="FileStorageOptions.ServiceUrl"/> + <see cref="FileStorageOptions.ForcePathStyle"/>. Keys are written
 /// under <see cref="FileStorageOptions.FolderName"/> (e.g. <c>organic-option/dev</c>) so a bucket can be shared
 /// between projects and environments. Keys are unique (GUID), so objects are served with an immutable cache header.
+/// Files of <see cref="PrivateFolders"/> go to a second bucket without public access; their address is
+/// <c>s3://{bucket}/{key}</c>, which a browser cannot open.
 /// </summary>
 public sealed class S3FileStorage : IFileStorage, IDisposable
 {
@@ -33,13 +36,17 @@ public sealed class S3FileStorage : IFileStorage, IDisposable
     private readonly FileStorageOptions _options;
     private readonly AmazonS3Client _client;
     private readonly SemaphoreSlim _bucketLock = new(1, 1);
-    private volatile bool _bucketReady;
+    private readonly string _bucket;
+    private readonly string _privateBucket;
+    private readonly HashSet<string> _ready = [];
 
     public S3FileStorage(IOptions<FileStorageOptions> options)
     {
         _options = options.Value;
         if (string.IsNullOrWhiteSpace(_options.BucketName))
             throw new InvalidOperationException("AwsSettings:BucketName is required for the S3 provider.");
+        _bucket = _options.BucketName;
+        _privateBucket = string.IsNullOrWhiteSpace(_options.PrivateBucketName) ? $"{_bucket}-private" : _options.PrivateBucketName;
 
         var config = new AmazonS3Config();
         if (string.IsNullOrWhiteSpace(_options.ServiceUrl))
@@ -55,7 +62,6 @@ public sealed class S3FileStorage : IFileStorage, IDisposable
             config.ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED;
         }
         config.ForcePathStyle = _options.ForcePathStyle;
-        _bucketReady = !_options.CreateBucketIfMissing;
 
         _client = string.IsNullOrWhiteSpace(_options.AccessKey)
             ? new AmazonS3Client(config)
@@ -74,51 +80,86 @@ public sealed class S3FileStorage : IFileStorage, IDisposable
 
     public async Task<StoredFile> SaveAsync(Stream content, string originalFileName, string contentType, string folder, CancellationToken cancellationToken)
     {
-        await EnsureBucketAsync(cancellationToken);
         var key = $"{_options.FolderName.Trim('/')}/{FileNames.NewKey(folder, originalFileName)}";
+        var secret = PrivateFolders.Contains(folder);
+        await PutObjectAsync(secret ? _privateBucket : _bucket, key, content, contentType, cancellationToken);
+        return new StoredFile(secret ? $"{PrivateUrl}{key}" : $"{BaseUrl}/{key}", key, content.CanSeek ? content.Length : 0, contentType);
+    }
+
+    public async Task PutAsync(string url, byte[] content, string contentType, CancellationToken cancellationToken)
+    {
+        var (bucket, key) = Locate(url) ?? throw new InvalidOperationException("The address is not in this storage.");
+        using var stream = new MemoryStream(content);
+        await PutObjectAsync(bucket, key, stream, contentType, cancellationToken);
+    }
+
+    public async Task<bool> ExistsAsync(string url, CancellationToken cancellationToken)
+    {
+        if (Locate(url) is not var (bucket, key)) return false;
+        try
+        {
+            await _client.GetObjectMetadataAsync(bucket, key, cancellationToken);
+            return true;
+        }
+        // AWS answers 403 for a missing file when the account may not list the bucket.
+        catch (AmazonS3Exception ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+        {
+            return false;
+        }
+    }
+
+    private async Task PutObjectAsync(string bucket, string key, Stream content, string contentType, CancellationToken cancellationToken)
+    {
+        await EnsureBucketAsync(bucket, cancellationToken);
         var request = new PutObjectRequest
         {
-            BucketName = _options.BucketName,
+            BucketName = bucket,
             Key = key,
             InputStream = content,
             ContentType = contentType,
             AutoCloseStream = false
         };
-        request.Headers.CacheControl = ImmutableCache;
+        request.Headers.CacheControl = bucket == _privateBucket ? "private, no-store" : ImmutableCache;
         await _client.PutObjectAsync(request, cancellationToken);
+    }
 
-        return new StoredFile($"{BaseUrl}/{key}", key, content.CanSeek ? content.Length : 0, contentType);
+    private string PrivateUrl => $"s3://{_privateBucket}/";
+
+    /// <summary>Bucket and key behind an address; null outside this project's prefix (a bucket may be shared).</summary>
+    private (string Bucket, string Key)? Locate(string url)
+    {
+        var found = url.StartsWith(PrivateUrl, StringComparison.Ordinal) ? (Bucket: _privateBucket, Key: url[PrivateUrl.Length..])
+            : url.StartsWith(BaseUrl + "/", StringComparison.OrdinalIgnoreCase) ? (Bucket: _bucket, Key: url[(BaseUrl.Length + 1)..])
+            : default;
+        return found.Key?.StartsWith(_options.FolderName.Trim('/') + "/", StringComparison.Ordinal) == true ? found : null;
     }
 
     public async Task DeleteAsync(string url, CancellationToken cancellationToken)
     {
-        if (!url.StartsWith(BaseUrl + "/", StringComparison.OrdinalIgnoreCase)) return;
-        var key = url[(BaseUrl.Length + 1)..];
-        // Never delete outside this project's prefix (the bucket may be shared).
-        if (!key.StartsWith(_options.FolderName.Trim('/') + "/", StringComparison.Ordinal)) return;
-        await _client.DeleteObjectAsync(_options.BucketName, key, cancellationToken);
+        if (Locate(url) is not var (bucket, key)) return;
+        await _client.DeleteObjectAsync(bucket, key, cancellationToken);
     }
 
     public async Task<byte[]> ReadAsync(string url, CancellationToken cancellationToken)
     {
-        if (!url.StartsWith(BaseUrl + "/", StringComparison.OrdinalIgnoreCase)) throw new FileNotFoundException("The file is not in this storage.");
-        using var response = await _client.GetObjectAsync(_options.BucketName, url[(BaseUrl.Length + 1)..], cancellationToken);
+        var (bucket, key) = Locate(url) ?? throw new FileNotFoundException("The file is not in this storage.");
+        using var response = await _client.GetObjectAsync(bucket, key, cancellationToken);
         using var content = new MemoryStream();
         await response.ResponseStream.CopyToAsync(content, cancellationToken);
         return content.ToArray();
     }
 
-    private async Task EnsureBucketAsync(CancellationToken cancellationToken)
+    private async Task EnsureBucketAsync(string bucket, CancellationToken cancellationToken)
     {
-        if (_bucketReady) return;
+        if (!_options.CreateBucketIfMissing) return;
         await _bucketLock.WaitAsync(cancellationToken);
         try
         {
-            if (_bucketReady) return;
+            if (_ready.Contains(bucket)) return;
             var buckets = await _client.ListBucketsAsync(cancellationToken);
-            if (buckets.Buckets?.Any(b => b.BucketName == _options.BucketName) != true)
-                await _client.PutBucketAsync(new PutBucketRequest { BucketName = _options.BucketName, UseClientRegion = true }, cancellationToken);
-            _bucketReady = true;
+            if (buckets.Buckets?.Any(b => b.BucketName == bucket) != true)
+                await _client.PutBucketAsync(new PutBucketRequest { BucketName = bucket, UseClientRegion = true }, cancellationToken);
+            _ready.Add(bucket);
         }
         finally
         {
@@ -158,22 +199,25 @@ public sealed class LocalFileStorage : IFileStorage
         return new StoredFile($"{_options.LocalPublicBaseUrl.TrimEnd('/')}/{key}", key, new FileInfo(path).Length, contentType);
     }
 
+    public Task PutAsync(string url, byte[] content, string contentType, CancellationToken cancellationToken) =>
+        File.WriteAllBytesAsync(PathOf(url) ?? throw new InvalidOperationException("The address is not in this storage."), content, cancellationToken);
+
+    public Task<bool> ExistsAsync(string url, CancellationToken cancellationToken) => Task.FromResult(File.Exists(PathOf(url)));
+
     public Task DeleteAsync(string url, CancellationToken cancellationToken)
     {
-        var prefix = _options.LocalPublicBaseUrl.TrimEnd('/') + "/";
-        if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return Task.CompletedTask;
-        var path = Path.GetFullPath(Path.Combine(_root, url[prefix.Length..]));
-        if (path.StartsWith(_root, StringComparison.OrdinalIgnoreCase) && File.Exists(path))
-            File.Delete(path);
+        if (PathOf(url) is { } path && File.Exists(path)) File.Delete(path);
         return Task.CompletedTask;
     }
 
-    public Task<byte[]> ReadAsync(string url, CancellationToken cancellationToken)
+    public Task<byte[]> ReadAsync(string url, CancellationToken cancellationToken) =>
+        PathOf(url) is { } path ? File.ReadAllBytesAsync(path, cancellationToken) : throw new FileNotFoundException("The file is not in this storage.");
+
+    private string? PathOf(string url)
     {
         var prefix = _options.LocalPublicBaseUrl.TrimEnd('/') + "/";
-        var path = url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? Path.GetFullPath(Path.Combine(_root, url[prefix.Length..])) : string.Empty;
-        return path.StartsWith(_root, StringComparison.OrdinalIgnoreCase)
-            ? File.ReadAllBytesAsync(path, cancellationToken)
-            : throw new FileNotFoundException("The file is not in this storage.");
+        if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var path = Path.GetFullPath(Path.Combine(_root, url[prefix.Length..]));
+        return path.StartsWith(_root, StringComparison.OrdinalIgnoreCase) ? path : null;
     }
 }

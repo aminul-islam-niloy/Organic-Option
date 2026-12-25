@@ -9,6 +9,7 @@
 | 04 | [Business logic](04-business-logic/) | Shared rules (BR-xx) + customer, farmer, rider and admin apps |
 | 05 | [Frontend architecture](05-frontend-architecture.md) | Angular monorepo, Ionic/ng-zorro/Bootstrap, auth, push, i18n |
 | 06 | [Migration plan](06-migration-plan.md) | Phases, legacy feature map (no data migration — new development) |
+| 08 | [Shared delivery and offline](08-shared-delivery-and-offline.md) | Plan of 2026-12-25: one delivery for near shops, several for far ones, apps without internet (BR-98 … BR-102) |
 | 07 | [API conventions](07-api-conventions.md) | Routes, responses, errors, realtime events |
 | — | [Task tracker](TASK_TRACKER.md) | Tasks, priorities, status |
 | — | [Business guide (বাংলা)](business/organic-option-business-guide-bn.md) | How to run the business in a local area: profitability, funding, 90-day plan, student riders, shop partners, drones (also as .docx) |

@@ -28,8 +28,12 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
 {
     public void Configure(EntityTypeBuilder<Order> entity)
     {
-        entity.ToTable("Orders", Schemas.Sales, t => t.HasCheckConstraint("CK_Orders_Amounts",
-            "\"Subtotal\" >= 0 AND \"DiscountTotal\" >= 0 AND \"DeliveryCharge\" >= 0 AND \"CouponDiscount\" >= 0 AND \"Total\" >= 0"));
+        entity.ToTable("Orders", Schemas.Sales, t =>
+        {
+            t.HasCheckConstraint("CK_Orders_Amounts",
+                "\"Subtotal\" >= 0 AND \"DiscountTotal\" >= 0 AND \"DeliveryCharge\" >= 0 AND \"CouponDiscount\" >= 0 AND \"Total\" >= 0 AND \"WalletPaid\" >= 0 AND \"WalletPaid\" <= \"Total\"");
+            t.HasCheckConstraint("CK_Orders_Part", "\"PartNumber\" >= 1 AND \"PartNumber\" <= \"PartCount\"");
+        });
         entity.Property(e => e.CouponCode).HasMaxLength(30);
         entity.HasGuidKey();
         entity.ConfigureAudit();
@@ -47,11 +51,19 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         entity.HasOne(e => e.Customer).WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.Restrict);
         entity.HasMany(e => e.Items).WithOne().HasForeignKey(i => i.OrderId).OnDelete(DeleteBehavior.Cascade);
         entity.HasMany(e => e.StatusHistory).WithOne().HasForeignKey(h => h.OrderId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasMany(e => e.Payments).WithMany(p => p.Orders).UsingEntity<PaymentOrder>(
+            right => right.HasOne(p => p.Payment).WithMany(p => p.Parts).HasForeignKey(p => p.PaymentId).OnDelete(DeleteBehavior.Cascade),
+            left => left.HasOne(p => p.Order).WithMany().HasForeignKey(p => p.OrderId).OnDelete(DeleteBehavior.Cascade));
 
         entity.HasIndex(e => e.OrderNo).IsUnique();
+        entity.HasIndex(e => new { e.CheckoutId, e.PartNumber }).IsUnique(); // BR-99
         entity.HasIndex(e => new { e.CustomerId, e.ClientRequestId }).IsUnique().HasFilter("\"ClientRequestId\" IS NOT NULL");
         entity.HasIndex(e => new { e.CustomerId, e.PlacedAt });
         entity.HasIndex(e => new { e.Status, e.PlacedAt });
+        // BR-91: orders per time slot (limit) and the ones whose packing time comes.
+        entity.HasIndex(e => e.SlotStart, "IX_Orders_SlotStart").HasFilter("\"SlotStart\" IS NOT NULL");
+        entity.HasIndex(e => e.DispatchFrom, "IX_Orders_DispatchFrom_ToPack").HasFilter("\"DispatchFrom\" IS NOT NULL AND \"PackReminderAt\" IS NULL AND \"Status\" = 'placed'");
+        entity.HasIndex(e => e.DeliveredAt, "IX_Orders_DeliveredAt_ToReward").HasFilter("\"Status\" = 'delivered' AND \"RewardCheckedAt\" IS NULL");
         // Admin order list (newest first) and dashboard date ranges; avoids a full sort of all orders.
         entity.HasIndex(e => new { e.PlacedAt, e.Id }, "IX_Orders_PlacedAt_Id").IsDescending(true, false).HasFilter("\"IsDeleted\" = false");
         // Dashboard GMV / delivery revenue of delivered orders by delivery date.
@@ -73,9 +85,11 @@ public class ShopOrderConfiguration : IEntityTypeConfiguration<ShopOrder>
         entity.Property(e => e.CommissionPercent).HasPrecision(5, 2);
         entity.HasOne(e => e.Order).WithMany(o => o.ShopOrders).HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
         entity.HasOne(e => e.Shop).WithMany().HasForeignKey(e => e.ShopId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasOne(e => e.Hub).WithMany().HasForeignKey(e => e.HubId).OnDelete(DeleteBehavior.Restrict);
         entity.HasMany(e => e.Items).WithOne(i => i.ShopOrder).HasForeignKey(i => i.ShopOrderId).OnDelete(DeleteBehavior.Cascade);
         entity.HasIndex(e => new { e.ShopId, e.Status, e.CreatedDateTime });
         entity.HasIndex(e => e.OrderId);
+        entity.HasIndex(e => e.HubId).HasFilter("\"HubId\" IS NOT NULL");
         // BR-48 reminder scan: only shop orders with a running freshness timer.
         entity.HasIndex(e => e.HandOverBy, "IX_ShopOrders_HandOverBy_Open")
             .HasFilter("\"HandOverBy\" IS NOT NULL AND \"HandOverReminderAt\" IS NULL AND \"ReleasedAt\" IS NULL");
@@ -94,6 +108,7 @@ public class OrderItemConfiguration : IEntityTypeConfiguration<OrderItem>
         entity.Property(e => e.Quantity).HasColumnType(ConfigurationExtensions.QuantityType);
         entity.Property(e => e.SaleQuantity).HasColumnType(ConfigurationExtensions.QuantityType);
         entity.HasOne<Product>().WithMany().HasForeignKey(e => e.ProductId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasOne<ProductCategory>().WithMany().HasForeignKey(e => e.CategoryId).OnDelete(DeleteBehavior.Restrict);
         entity.HasOne<ProductSale>().WithMany().HasForeignKey(e => e.SaleId).OnDelete(DeleteBehavior.Restrict);
         entity.HasIndex(e => e.ProductId);
         // The quantity sold in a sale is counted from here for every price (BR-88).
@@ -190,9 +205,31 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         entity.Property(e => e.RefundNote).HasMaxLength(500);
         entity.Property(e => e.FailureReason).HasMaxLength(1000);
         entity.Property(e => e.RawResponse).HasColumnType("jsonb");
-        entity.HasOne(e => e.Order).WithMany(o => o.Payments).HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne(e => e.Order).WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
         entity.HasIndex(e => e.OrderId);
+        entity.HasIndex(e => e.CheckoutId);
         entity.HasIndex(e => e.ProviderSessionId);
         entity.HasIndex(e => new { e.Method, e.Status, e.CreatedDateTime });
+
+        // BR-95: payments made by hand. One transaction ID counts once in the whole platform, also when two requests come
+        // together; after a rejection it can be sent again (a mistake in the number, for example).
+        entity.Property(e => e.SenderNumber).HasMaxLength(20);
+        entity.HasOne(e => e.ReviewedBy).WithMany().HasForeignKey(e => e.ReviewedById).OnDelete(DeleteBehavior.SetNull);
+        entity.HasIndex(e => e.ProviderPaymentId, "UX_Payments_TransactionId").IsUnique().HasFilter("\"SubmittedAt\" IS NOT NULL AND \"Status\" <> 'failed'");
+        entity.HasIndex(e => e.SubmittedAt, "IX_Payments_ToCheck").HasFilter("\"SubmittedAt\" IS NOT NULL AND \"Status\" = 'pending'");
+        entity.HasIndex(e => e.CreatedDateTime, "IX_Payments_ToAsk").HasFilter("\"Provider\" = 'ssl_commerz' AND \"Status\" IN ('pending', 'failed', 'cancelled')");
+    }
+}
+
+public class PaymentOrderConfiguration : IEntityTypeConfiguration<PaymentOrder>
+{
+    public void Configure(EntityTypeBuilder<PaymentOrder> entity)
+    {
+        entity.ToTable("PaymentOrders", Schemas.Sales, t => t.HasCheckConstraint("CK_PaymentOrders_Amount", "\"Amount\" >= 0"));
+        entity.HasKey(e => new { e.PaymentId, e.OrderId });
+        entity.Property(e => e.RefundReference).HasMaxLength(100);
+        entity.Property(e => e.RefundNote).HasMaxLength(500);
+        entity.HasIndex(e => e.OrderId);
+        entity.HasIndex(e => e.RefundAskedAt, "IX_PaymentOrders_RefundsOnTheirWay").HasFilter("\"RefundStep\" = 'processing' AND \"RefundedAt\" IS NULL");
     }
 }

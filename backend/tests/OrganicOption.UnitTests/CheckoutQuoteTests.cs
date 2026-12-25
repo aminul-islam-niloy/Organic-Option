@@ -1,6 +1,7 @@
 using OrganicOption.Application.ApplicationLogic.CheckoutLogic;
 using OrganicOption.Application.ApplicationLogic.SaleLogic;
 using OrganicOption.Common.Pricing;
+using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Common;
 using OrganicOption.Domain.Entities;
 using OrganicOption.Domain.Enums;
@@ -36,7 +37,7 @@ public class CheckoutQuoteTests
         };
         var target = new ResolvedTarget("Customer", "01700000000", new PostalAddress(), 23.7330, 90.4172); // ~4.5 km
 
-        var (quote, _) = CheckoutCalculator.Quote(lines, target, new DeliveryChargeCalculator(DeliveryChargeCalculator.DefaultRules()), DateTimeOffset.UtcNow);
+        var (quote, _) = CheckoutCalculator.Quote(lines, target, new DeliveryPlanner(new DeliveryChargeCalculator(DeliveryChargeCalculator.DefaultRules()), new PlatformSettingsSnapshot()), DateTimeOffset.UtcNow);
 
         Assert.Single(quote.Shops);
         Assert.Equal(320m, quote.Subtotal);

@@ -123,3 +123,25 @@ public class UserLoginLog : BaseEntity
     public string? UserAgent { get; set; }
     public DateTimeOffset LoggedInAt { get; set; }
 }
+
+/// <summary>
+/// BR-101: one change that a phone made while it had no internet. The phone chooses the number, so the same change that is
+/// sent twice is done once and gets the first answer again.
+/// </summary>
+public class SyncOperation
+{
+    public Guid OperationId { get; set; }
+    public Guid UserId { get; set; }
+    public string DeviceId { get; set; } = string.Empty;
+    public SyncOperationKind Kind { get; set; }
+    /// <summary>When the person did it, by the phone's clock (never after <see cref="ReceivedAt"/>).</summary>
+    public DateTimeOffset OccurredAt { get; set; }
+    public DateTimeOffset ReceivedAt { get; set; }
+    /// <summary>The first answer: applied, conflict or rejected.</summary>
+    public SyncOperationStatus Status { get; set; }
+    public string? Message { get; set; }
+    /// <summary>JSON of what the server has now, as it was sent to the phone.</summary>
+    public string? Current { get; set; }
+    /// <summary>SHA-256 of the photos that arrived for this change: the same photo sent again is not saved twice.</summary>
+    public string[] PhotoHashes { get; set; } = Array.Empty<string>();
+}

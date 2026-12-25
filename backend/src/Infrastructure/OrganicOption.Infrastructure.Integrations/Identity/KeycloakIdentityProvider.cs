@@ -11,8 +11,8 @@ using OrganicOption.Shared.Exceptions;
 namespace OrganicOption.Infrastructure.Integrations.Identity;
 
 /// <summary>
-/// Keycloak client. Token calls use the confidential API client (password / refresh grant, like the reference
-/// <c>IdentityService.LoginAsync</c>); Admin REST calls use the <c>backend-admin</c> service account
+/// Keycloak client. Token calls use the confidential client of the kind of app (password / refresh grant, like the reference
+/// <c>IdentityService.LoginAsync</c>), because the sign-in time belongs to the client; Admin REST calls use the <c>backend-admin</c> service account
 /// (client-credentials token cached until shortly before expiry).
 /// </summary>
 public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
@@ -31,21 +31,56 @@ public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
         _logger = logger;
     }
 
-    private void EnsureConfigured(bool admin)
+    private void EnsureConfigured(string? secret, string setting)
     {
-        static bool Missing(string? v) => string.IsNullOrWhiteSpace(v) || v.StartsWith("WAITING_", StringComparison.Ordinal);
-        if (string.IsNullOrWhiteSpace(_options.Authority) || Missing(_options.ClientSecret) || (admin && Missing(_options.AdminSecret)))
-            throw new Shared.Exceptions.ServiceUnavailableException("Keycloak is not configured yet: set Keycloak:ClientSecret and Keycloak:AdminSecret in appsettings.json.");
+        if (string.IsNullOrWhiteSpace(_options.Authority) || string.IsNullOrWhiteSpace(secret) || secret.StartsWith("WAITING_", StringComparison.Ordinal))
+            throw new Shared.Exceptions.ServiceUnavailableException($"Keycloak is not configured yet: set Keycloak:{setting} in appsettings.json.");
     }
 
-    public async Task<TokenResult> PasswordLoginAsync(string userName, string password, CancellationToken cancellationToken)
+    private (string Id, string Secret) ClientFor(SignInClient client)
     {
-        EnsureConfigured(admin: false);
+        var (id, secret, setting) = client switch
+        {
+            SignInClient.Mobile => (_options.MobileClientId, _options.MobileClientSecret, nameof(KeycloakOptions.MobileClientSecret)),
+            SignInClient.Staff => (_options.StaffClientId, _options.StaffClientSecret, nameof(KeycloakOptions.StaffClientSecret)),
+            _ => (_options.ClientId, _options.ClientSecret, nameof(KeycloakOptions.ClientSecret))
+        };
+        EnsureConfigured(secret, setting);
+        return (id, secret);
+    }
+
+    /// <summary>Keycloak takes a refresh token only from the client it was made for; the token names it (<c>azp</c>).</summary>
+    private (string Id, string Secret) ClientOf(string refreshToken)
+    {
+        var name = AuthorizedParty(refreshToken);
+        return ClientFor(name == _options.StaffClientId ? SignInClient.Staff : name == _options.MobileClientId ? SignInClient.Mobile : SignInClient.Web);
+    }
+
+    /// <summary>Read without a check: it only chooses the client, Keycloak checks the token itself.</summary>
+    internal static string? AuthorizedParty(string token)
+    {
+        var parts = token.Split('.');
+        if (parts.Length != 3) return null;
+        try
+        {
+            var body = parts[1].Replace('-', '+').Replace('_', '/');
+            using var payload = JsonDocument.Parse(Convert.FromBase64String(body.PadRight((body.Length + 3) / 4 * 4, '=')));
+            return payload.RootElement.ValueKind == JsonValueKind.Object && payload.RootElement.TryGetProperty("azp", out var azp) ? azp.ToString() : null;
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    public async Task<TokenResult> PasswordLoginAsync(string userName, string password, SignInClient signInClient, CancellationToken cancellationToken)
+    {
+        var client = ClientFor(signInClient);
         var response = await _http.RequestPasswordTokenAsync(new PasswordTokenRequest
         {
             Address = _options.TokenEndpoint,
-            ClientId = _options.ClientId,
-            ClientSecret = _options.ClientSecret,
+            ClientId = client.Id,
+            ClientSecret = client.Secret,
             UserName = userName,
             Password = password,
             Scope = "openid profile email"
@@ -66,11 +101,12 @@ public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
 
     public async Task<TokenResult> RefreshAsync(string refreshToken, CancellationToken cancellationToken)
     {
+        var client = ClientOf(refreshToken);
         var response = await _http.RequestRefreshTokenAsync(new RefreshTokenRequest
         {
             Address = _options.TokenEndpoint,
-            ClientId = _options.ClientId,
-            ClientSecret = _options.ClientSecret,
+            ClientId = client.Id,
+            ClientSecret = client.Secret,
             RefreshToken = refreshToken
         }, cancellationToken);
 
@@ -82,10 +118,11 @@ public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
 
     public async Task LogoutAsync(string refreshToken, CancellationToken cancellationToken)
     {
+        var client = ClientOf(refreshToken);
         using var content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["client_id"] = _options.ClientId,
-            ["client_secret"] = _options.ClientSecret,
+            ["client_id"] = client.Id,
+            ["client_secret"] = client.Secret,
             ["refresh_token"] = refreshToken
         });
         using var response = await _http.PostAsync(_options.LogoutEndpoint, content, cancellationToken);
@@ -141,6 +178,22 @@ public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
         using var response = await _http.SendAsync(request, cancellationToken);
         if (response.StatusCode != HttpStatusCode.NotFound)
             await EnsureSuccessAsync(response, "delete user", cancellationToken);
+    }
+
+    public async Task<bool> DeleteUnfinishedUserAsync(string email, CancellationToken cancellationToken)
+    {
+        using var request = await AdminRequestAsync(HttpMethod.Get, $"/users?email={Uri.EscapeDataString(email)}&exact=true", cancellationToken);
+        using var response = await SendAdminAsync(request, cancellationToken);
+        var user = (await response.Content.ReadFromJsonAsync<JsonArray>(cancellationToken))?.FirstOrDefault();
+        if (user is null || !Guid.TryParse(user["id"]?.GetValue<string>(), out var id)) return false;
+        if (user["emailVerified"]?.GetValue<bool>() != false) return false;
+        var created = DateTimeOffset.FromUnixTimeMilliseconds(user["createdTimestamp"]?.GetValue<long>() ?? long.MaxValue / 1_000_000);
+        if (DateTimeOffset.UtcNow - created < TimeSpan.FromMinutes(1)) return false;
+        if ((await GetRealmRolesAsync(id, cancellationToken)).Intersect(Shared.Security.AppRoles.Staff).Any()) return false;
+
+        await DeleteUserAsync(id, cancellationToken);
+        _logger.LogInformation("Removed Keycloak user {UserId} of an unfinished registration", id);
+        return true;
     }
 
     public async Task UpdateUserAsync(Guid userId, string firstName, string lastName, CancellationToken cancellationToken)
@@ -237,6 +290,26 @@ public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
             _logger.LogWarning("Keycloak user logout returned {Status}", response.StatusCode);
     }
 
+    public async Task EndOtherSessionsAsync(Guid userId, string? currentSessionId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(currentSessionId))
+        {
+            await LogoutUserAsync(userId, cancellationToken);
+            return;
+        }
+        using var request = await AdminRequestAsync(HttpMethod.Get, $"/users/{userId}/sessions", cancellationToken);
+        using var response = await SendAdminAsync(request, cancellationToken);
+        foreach (var session in await response.Content.ReadFromJsonAsync<JsonArray>(cancellationToken) ?? new JsonArray())
+        {
+            if (session?["id"]?.GetValue<string>() is not { } id || id == currentSessionId) continue;
+            using var end = await AdminRequestAsync(HttpMethod.Delete, $"/sessions/{Uri.EscapeDataString(id)}", cancellationToken);
+            using var ended = await _http.SendAsync(end, cancellationToken);
+            // 404: it ended by itself in the meantime.
+            if (!ended.IsSuccessStatusCode && ended.StatusCode != HttpStatusCode.NotFound)
+                _logger.LogWarning("Keycloak session end returned {Status}", ended.StatusCode);
+        }
+    }
+
     public void Dispose() => _adminTokenLock.Dispose();
 
     // ------------------------------------------------------------------ helpers
@@ -282,7 +355,7 @@ public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
 
     private async Task<string> GetAdminTokenAsync(CancellationToken cancellationToken)
     {
-        EnsureConfigured(admin: true);
+        EnsureConfigured(_options.AdminSecret, nameof(KeycloakOptions.AdminSecret));
         if (_adminToken is not null && DateTimeOffset.UtcNow < _adminTokenExpires)
             return _adminToken;
 

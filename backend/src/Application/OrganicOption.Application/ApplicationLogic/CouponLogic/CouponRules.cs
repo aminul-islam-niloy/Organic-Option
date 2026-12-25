@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.VipLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Domain.Common;
@@ -23,12 +24,13 @@ internal static class CouponRules
 
     /// <summary>What the coupon gives for these goods, or why it cannot be used (in the customer's language).</summary>
     public static CouponCheck Check(Coupon coupon, IReadOnlyCollection<CouponLine> lines, decimal deliveryCharge, int uses, int usesByCustomer,
-        bool hasOrders, DateTimeOffset now, bool bangla)
+        bool hasOrders, bool isVip, DateTimeOffset now, bool bangla)
     {
         CouponCheck No(string en, string bn) => new(coupon, 0, bangla ? bn : en, Nothing);
         string Taka(decimal value) => "৳" + BangladeshTime.Digits(value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), bangla);
 
         if (coupon.IsDeleted || !coupon.IsActive || coupon.EndsAt <= now) return No("This coupon is over", "এই কুপনের মেয়াদ শেষ");
+        if (coupon.VipOnly && !isVip) return No("Only for VIP customers of this shop", "শুধু এই দোকানের ভিআইপি ক্রেতাদের জন্য");
         if (coupon.StartsAt > now)
             return No($"This coupon starts on {BangladeshTime.Format(coupon.StartsAt, false)}", $"কুপনটি চালু হবে {BangladeshTime.Format(coupon.StartsAt, true)}");
         if (coupon.TotalLimit is { } limit && uses >= limit) return No("This coupon is used up", "এই কুপন শেষ হয়ে গেছে");
@@ -63,7 +65,10 @@ internal static class CouponRules
     }
 }
 
-/// <summary>Reads coupons with their uses. Uses are counted from the redemptions, never kept in a second counter.</summary>
+/// <summary>
+/// Reads coupons with their uses. Uses are counted from the redemptions, never kept in a second counter. The orders of one
+/// checkout are one use (BR-99); it is free again when all of them are cancelled.
+/// </summary>
 internal static class CouponQueries
 {
     public static async Task<IReadOnlyList<CouponCheck>> CheckAsync(ICoreDbContext context, IReadOnlyCollection<Coupon> coupons, Guid customerId,
@@ -72,12 +77,17 @@ internal static class CouponQueries
         if (coupons.Count == 0) return Array.Empty<CouponCheck>();
         var ids = coupons.Select(c => c.Id).ToList();
         var uses = await context.CouponRedemptions.AsNoTracking().Where(r => ids.Contains(r.CouponId) && r.ReleasedAt == null)
-            .GroupBy(r => r.CouponId).Select(g => new { g.Key, All = g.Count(), Mine = g.Count(r => r.CustomerId == customerId) })
+            .Select(r => new { r.CouponId, r.CustomerId, r.Order!.CheckoutId }).GroupBy(r => r.CouponId).Select(g => new
+            {
+                g.Key, All = g.Select(r => r.CheckoutId).Distinct().Count(), Mine = g.Where(r => r.CustomerId == customerId).Select(r => r.CheckoutId).Distinct().Count()
+            })
             .ToDictionaryAsync(g => g.Key, cancellationToken);
         var hasOrders = coupons.Any(c => c.FirstOrderOnly)
                         && await context.Orders.AnyAsync(o => o.CustomerId == customerId && o.Status != OrderStatus.Cancelled, cancellationToken);
+        // Only asked when a coupon needs it. The order asks again inside its transaction (BR-94).
+        var vipShops = await VipCustomers.ShopsOfAsync(context, customerId, coupons.Where(c => c is { VipOnly: true, ShopId: not null }).Select(c => c.ShopId!.Value), now, cancellationToken);
         return coupons.Select(c => CouponRules.Check(c, lines, deliveryCharge, uses.GetValueOrDefault(c.Id)?.All ?? 0, uses.GetValueOrDefault(c.Id)?.Mine ?? 0,
-            hasOrders, now, bangla)).ToList();
+            hasOrders, c.ShopId is { } shop && vipShops.Contains(shop), now, bangla)).ToList();
     }
 
     /// <summary>

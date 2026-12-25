@@ -91,3 +91,19 @@ public class UserLoginLogConfiguration : IEntityTypeConfiguration<UserLoginLog>
         entity.HasIndex(e => e.LoggedInAt, "BRIN_UserLoginLogs_LoggedInAt").HasMethod("brin");
     }
 }
+
+public class SyncOperationConfiguration : IEntityTypeConfiguration<SyncOperation>
+{
+    public void Configure(EntityTypeBuilder<SyncOperation> entity)
+    {
+        entity.ToTable("SyncOperations", Schemas.Identity);
+        entity.HasKey(e => e.OperationId);
+        entity.Property(e => e.OperationId).ValueGeneratedNever(); // the phone makes it
+        entity.Property(e => e.DeviceId).IsRequired().HasMaxLength(200);
+        entity.Property(e => e.Message).HasMaxLength(1000);
+        entity.Property(e => e.Current).HasColumnType("jsonb");
+        entity.HasOne<UserProfile>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasIndex(e => new { e.UserId, e.ReceivedAt });
+        entity.HasIndex(e => e.ReceivedAt, "BRIN_SyncOperations_ReceivedAt").HasMethod("brin");
+    }
+}

@@ -31,35 +31,44 @@ public sealed class StripePaymentGateway : IPaymentGateway
 
         var client = new StripeClient(_options.SecretKey);
         var service = new SessionService(client);
-        var session = await service.CreateAsync(new SessionCreateOptions
+        Session session;
+        try
         {
-            Mode = "payment",
-            PaymentMethodTypes = new List<string> { "card" },
-            CustomerEmail = request.CustomerEmail,
-            ClientReferenceId = request.PaymentId.ToString(),
-            SuccessUrl = request.SuccessUrl,
-            CancelUrl = request.CancelUrl,
-            ExpiresAt = DateTime.UtcNow.AddMinutes(30),
-            Metadata = new Dictionary<string, string>
+            session = await service.CreateAsync(new SessionCreateOptions
             {
-                ["paymentId"] = request.PaymentId.ToString(),
-                ["orderId"] = request.OrderId.ToString(),
-                ["orderNo"] = request.OrderNo
-            },
-            LineItems = new List<SessionLineItemOptions>
-            {
-                new()
+                Mode = "payment",
+                PaymentMethodTypes = new List<string> { "card" },
+                CustomerEmail = request.CustomerEmail,
+                ClientReferenceId = request.PaymentId.ToString(),
+                SuccessUrl = request.SuccessUrl,
+                CancelUrl = request.CancelUrl,
+                ExpiresAt = DateTime.UtcNow.AddMinutes(30),
+                Metadata = new Dictionary<string, string>
                 {
-                    Quantity = 1,
-                    PriceData = new SessionLineItemPriceDataOptions
+                    ["paymentId"] = request.PaymentId.ToString(),
+                    ["orderId"] = request.OrderId.ToString(),
+                    ["orderNo"] = request.OrderNo
+                },
+                LineItems = new List<SessionLineItemOptions>
+                {
+                    new()
                     {
-                        Currency = "bdt", // BDT only
-                        UnitAmount = (long)Math.Round(request.Amount * 100m, MidpointRounding.AwayFromZero),
-                        ProductData = new SessionLineItemPriceDataProductDataOptions { Name = $"Organic Option order {request.OrderNo}" }
+                        Quantity = 1,
+                        PriceData = new SessionLineItemPriceDataOptions
+                        {
+                            Currency = "bdt", // BDT only
+                            UnitAmount = (long)Math.Round(request.Amount * 100m, MidpointRounding.AwayFromZero),
+                            ProductData = new SessionLineItemPriceDataProductDataOptions { Name = $"Organic Option order {request.OrderNo}" }
+                        }
                     }
                 }
-            }
-        }, cancellationToken: cancellationToken);
+            }, cancellationToken: cancellationToken);
+        }
+        catch (StripeException ex) // the package has already tried a lost connection again
+        {
+            _logger.LogError(ex, "Stripe did not open a payment page");
+            throw new Shared.Exceptions.ServiceUnavailableException(PaymentServiceMessages.NoAnswer);
+        }
 
         return new CheckoutSessionResult(session.Id, session.Url);
     }

@@ -358,6 +358,79 @@
         ]
       }
     },
+    "/api/RiderOffer/History": {
+      "post": {
+        "tags": [
+          "RiderOffer"
+        ],
+        "operationId": "RiderOffer_History",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetMyOfferHistoryQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfOfferHistoryItemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/RiderOffer/Summary": {
+      "get": {
+        "tags": [
+          "RiderOffer"
+        ],
+        "operationId": "RiderOffer_Summary",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferSummaryModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/RiderDelivery/Active": {
       "get": {
         "tags": [
@@ -371,6 +444,34 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ActiveDeliveryModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/RiderDelivery/ActiveAll": {
+      "get": {
+        "tags": [
+          "RiderDelivery"
+        ],
+        "operationId": "RiderDelivery_ActiveAll",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ActiveDeliveryModel"
+                  }
                 }
               }
             }
@@ -409,6 +510,16 @@
               "nullable": true
             },
             "x-position": 2
+          },
+          {
+            "name": "deliveryId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
           }
         ],
         "responses": {
@@ -418,6 +529,173 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RiderRouteModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/RiderDelivery/Nearby": {
+      "get": {
+        "tags": [
+          "RiderDelivery"
+        ],
+        "operationId": "RiderDelivery_Nearby",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TakeAlongModel"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/RiderDelivery/TakeAlong/{orderId}": {
+      "post": {
+        "tags": [
+          "RiderDelivery"
+        ],
+        "operationId": "RiderDelivery_TakeAlong",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/RiderDelivery/CollectFromHub/{shopOrderId}": {
+      "post": {
+        "tags": [
+          "RiderDelivery"
+        ],
+        "operationId": "RiderDelivery_CollectFromHub",
+        "parameters": [
+          {
+            "name": "shopOrderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/RiderDelivery/UploadProof/{deliveryId}": {
+      "post": {
+        "tags": [
+          "RiderDelivery"
+        ],
+        "operationId": "RiderDelivery_UploadProof",
+        "parameters": [
+          {
+            "name": "deliveryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "nullable": true
+                  },
+                  "latitude": {
+                    "type": "number",
+                    "format": "double",
+                    "nullable": true
+                  },
+                  "longitude": {
+                    "type": "number",
+                    "format": "double",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "guid"
                 }
               }
             }
@@ -934,6 +1212,73 @@
         }
       }
     },
+    "/api/PublicCatalog/DeliveryEstimate": {
+      "post": {
+        "tags": [
+          "PublicCatalog"
+        ],
+        "operationId": "PublicCatalog_DeliveryEstimate",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetDeliveryEstimateQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryEstimateModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/PublicCatalog/SameWay": {
+      "post": {
+        "tags": [
+          "PublicCatalog"
+        ],
+        "operationId": "PublicCatalog_SameWay",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetSameWayProductsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SameWayProductModel"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/PublicShop/Nearby": {
       "post": {
         "tags": [
@@ -946,6 +1291,38 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/GetNearbyShopsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfShopCardModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/PublicShop/Featured": {
+      "post": {
+        "tags": [
+          "PublicShop"
+        ],
+        "operationId": "PublicShop_Featured",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetFeaturedShopsQuery"
               }
             }
           },
@@ -1328,6 +1705,46 @@
         }
       }
     },
+    "/api/PublicWeather/Forecast": {
+      "get": {
+        "tags": [
+          "PublicWeather"
+        ],
+        "operationId": "PublicWeather_Forecast",
+        "parameters": [
+          {
+            "name": "latitude",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "longitude",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeatherModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/PaymentWebhook/Stripe": {
       "post": {
         "tags": [
@@ -1522,6 +1939,31 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ShopDetailModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerShop/Hub": {
+      "get": {
+        "tags": [
+          "FarmerShop"
+        ],
+        "operationId": "FarmerShop_Hub",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubModel"
                 }
               }
             }
@@ -2462,6 +2904,204 @@
               "format": "guid"
             },
             "x-position": 1
+          },
+          {
+            "name": "way",
+            "in": "query",
+            "schema": {
+              "default": "RiderPicksUp",
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DeliveryWay"
+                }
+              ]
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrder/SetDeliveryWay": {
+      "post": {
+        "tags": [
+          "FarmerOrder"
+        ],
+        "operationId": "FarmerOrder_SetDeliveryWay",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDeliveryWayCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrder/StartDelivery/{shopOrderId}": {
+      "post": {
+        "tags": [
+          "FarmerOrder"
+        ],
+        "operationId": "FarmerOrder_StartDelivery",
+        "parameters": [
+          {
+            "name": "shopOrderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrder/ConfirmDelivery": {
+      "post": {
+        "tags": [
+          "FarmerOrder"
+        ],
+        "operationId": "FarmerOrder_ConfirmDelivery",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmShopDeliveryCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrder/DeliveryFailed": {
+      "post": {
+        "tags": [
+          "FarmerOrder"
+        ],
+        "operationId": "FarmerOrder_DeliveryFailed",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportShopDeliveryFailureCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrder/MarkAtHub/{shopOrderId}": {
+      "post": {
+        "tags": [
+          "FarmerOrder"
+        ],
+        "operationId": "FarmerOrder_MarkAtHub",
+        "parameters": [
+          {
+            "name": "shopOrderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
           }
         ],
         "responses": {
@@ -2953,6 +3593,142 @@
         ]
       }
     },
+    "/api/FarmerCustomer/GetAll": {
+      "post": {
+        "tags": [
+          "FarmerCustomer"
+        ],
+        "operationId": "FarmerCustomer_GetAll",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetMyCustomersQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfShopCustomerModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerCustomer/SetVip": {
+      "post": {
+        "tags": [
+          "FarmerCustomer"
+        ],
+        "operationId": "FarmerCustomer_SetVip",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetVipCustomerCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerCustomer/GetRule": {
+      "get": {
+        "tags": [
+          "FarmerCustomer"
+        ],
+        "operationId": "FarmerCustomer_GetRule",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopVipRuleModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerCustomer/SaveRule": {
+      "post": {
+        "tags": [
+          "FarmerCustomer"
+        ],
+        "operationId": "FarmerCustomer_SaveRule",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMyVipRuleCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/CustomerCart/Get": {
       "get": {
         "tags": [
@@ -3065,6 +3841,31 @@
               "application/json": {
                 "schema": {
                   "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerCheckout/Slots": {
+      "get": {
+        "tags": [
+          "CustomerCheckout"
+        ],
+        "operationId": "CustomerCheckout_Slots",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliverySlotsModel"
                 }
               }
             }
@@ -3299,6 +4100,54 @@
         ]
       }
     },
+    "/api/CustomerOrder/Received/{id}": {
+      "post": {
+        "tags": [
+          "CustomerOrder"
+        ],
+        "operationId": "CustomerOrder_Received",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderReceivedRequest"
+              }
+            }
+          },
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderReceivedModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/CustomerOrder/RequestCancel": {
       "post": {
         "tags": [
@@ -3363,6 +4212,68 @@
                   "items": {
                     "$ref": "#/components/schemas/FrequentCategoryModel"
                   }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerPayment/Options": {
+      "get": {
+        "tags": [
+          "CustomerPayment"
+        ],
+        "operationId": "CustomerPayment_Options",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOptionsModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerPayment/SubmitManual": {
+      "post": {
+        "tags": [
+          "CustomerPayment"
+        ],
+        "operationId": "CustomerPayment_SubmitManual",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitManualPaymentCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentStatusModel"
                 }
               }
             }
@@ -3850,6 +4761,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ComplaintDetailModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerReward/Get": {
+      "get": {
+        "tags": [
+          "CustomerReward"
+        ],
+        "operationId": "CustomerReward_Get",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRewardModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerReward/UseCode": {
+      "post": {
+        "tags": [
+          "CustomerReward"
+        ],
+        "operationId": "CustomerReward_UseCode",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseReferralCodeCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -6034,6 +7007,562 @@
         ]
       }
     },
+    "/api/CustomerOrderRequest/Options": {
+      "get": {
+        "tags": [
+          "CustomerOrderRequest"
+        ],
+        "operationId": "CustomerOrderRequest_Options",
+        "parameters": [
+          {
+            "name": "latitude",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "longitude",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderRequestOptionsModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/CustomerOrderRequest/Estimate": {
+      "post": {
+        "tags": [
+          "CustomerOrderRequest"
+        ],
+        "operationId": "CustomerOrderRequest_Estimate",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EstimateOrderRequestQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderRequestEstimateModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/CustomerOrderRequest/Create": {
+      "post": {
+        "tags": [
+          "CustomerOrderRequest"
+        ],
+        "operationId": "CustomerOrderRequest_Create",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrderRequestCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerOrderRequest/GetAll": {
+      "post": {
+        "tags": [
+          "CustomerOrderRequest"
+        ],
+        "operationId": "CustomerOrderRequest_GetAll",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetMyOrderRequestsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfOrderRequestListItemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerOrderRequest/Get/{id}": {
+      "get": {
+        "tags": [
+          "CustomerOrderRequest"
+        ],
+        "operationId": "CustomerOrderRequest_Get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderRequestDetailModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerOrderRequest/Cancel": {
+      "post": {
+        "tags": [
+          "CustomerOrderRequest"
+        ],
+        "operationId": "CustomerOrderRequest_Cancel",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelOrderRequestCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerOrderRequest/AcceptQuote": {
+      "post": {
+        "tags": [
+          "CustomerOrderRequest"
+        ],
+        "operationId": "CustomerOrderRequest_AcceptQuote",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptOrderRequestQuoteCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceOrderResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrderRequest/Open": {
+      "post": {
+        "tags": [
+          "FarmerOrderRequest"
+        ],
+        "operationId": "FarmerOrderRequest_Open",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetOpenOrderRequestsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfFarmerOrderRequestModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrderRequest/MyQuotes": {
+      "post": {
+        "tags": [
+          "FarmerOrderRequest"
+        ],
+        "operationId": "FarmerOrderRequest_MyQuotes",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetMyRequestQuotesQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfFarmerOrderRequestModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrderRequest/Get/{id}": {
+      "get": {
+        "tags": [
+          "FarmerOrderRequest"
+        ],
+        "operationId": "FarmerOrderRequest_Get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarmerOrderRequestModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrderRequest/Quote": {
+      "post": {
+        "tags": [
+          "FarmerOrderRequest"
+        ],
+        "operationId": "FarmerOrderRequest_Quote",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteOrderRequestCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderRequestQuoteModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerOrderRequest/Decline": {
+      "post": {
+        "tags": [
+          "FarmerOrderRequest"
+        ],
+        "operationId": "FarmerOrderRequest_Decline",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineOrderRequestCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminOrderRequest/GetAll": {
+      "post": {
+        "tags": [
+          "AdminOrderRequest"
+        ],
+        "operationId": "AdminOrderRequest_GetAll",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetOrderRequestsForAdminQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfOrderRequestListItemModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminOrderRequest/Get/{id}": {
+      "get": {
+        "tags": [
+          "AdminOrderRequest"
+        ],
+        "operationId": "AdminOrderRequest_Get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderRequestDetailModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminOrderRequest/Cancel": {
+      "post": {
+        "tags": [
+          "AdminOrderRequest"
+        ],
+        "operationId": "AdminOrderRequest_Cancel",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelOrderRequestCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/CustomerReport/Get": {
       "post": {
         "tags": [
@@ -6881,6 +8410,137 @@
         ]
       }
     },
+    "/api/Sync/Push": {
+      "post": {
+        "tags": [
+          "Sync"
+        ],
+        "operationId": "Sync_Push",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushSyncOperationsCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SyncOperationResultModel"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/Sync/Photo/{operationId}": {
+      "post": {
+        "tags": [
+          "Sync"
+        ],
+        "operationId": "Sync_Photo",
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/DeliveryProof/Photo/{id}": {
+      "get": {
+        "tags": [
+          "DeliveryProof"
+        ],
+        "operationId": "DeliveryProof_Photo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/AdminDashboard/Summary": {
       "get": {
         "tags": [
@@ -7351,6 +9011,43 @@
         ]
       }
     },
+    "/api/AdminShop/SetFeatured": {
+      "post": {
+        "tags": [
+          "AdminShop"
+        ],
+        "operationId": "AdminShop_SetFeatured",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetShopFeaturedCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/AdminShop/Get/{id}": {
       "get": {
         "tags": [
@@ -7742,6 +9439,43 @@
         ]
       }
     },
+    "/api/AdminOrder/CheckProof": {
+      "post": {
+        "tags": [
+          "AdminOrder"
+        ],
+        "operationId": "AdminOrder_CheckProof",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckDeliveryProofCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/AdminOrder/Redispatch/{id}": {
       "post": {
         "tags": [
@@ -7953,6 +9687,80 @@
               "application/json": {
                 "schema": {
                   "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminPayment/Refund": {
+      "post": {
+        "tags": [
+          "AdminPayment"
+        ],
+        "operationId": "AdminPayment_Refund",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundPaymentCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayRefundResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminPayment/Review": {
+      "post": {
+        "tags": [
+          "AdminPayment"
+        ],
+        "operationId": "AdminPayment_Review",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewManualPaymentCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualPaymentReviewResult"
                 }
               }
             }
@@ -9833,6 +11641,512 @@
           }
         ]
       }
+    },
+    "/api/AdminDeliverySlot/GetAll": {
+      "get": {
+        "tags": [
+          "AdminDeliverySlot"
+        ],
+        "operationId": "AdminDeliverySlot_GetAll",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminDeliverySlotModel"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminDeliverySlot/Save": {
+      "post": {
+        "tags": [
+          "AdminDeliverySlot"
+        ],
+        "operationId": "AdminDeliverySlot_Save",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDeliverySlotCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminDeliverySlot/Delete/{id}": {
+      "post": {
+        "tags": [
+          "AdminDeliverySlot"
+        ],
+        "operationId": "AdminDeliverySlot_Delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminHub/GetAll": {
+      "get": {
+        "tags": [
+          "AdminHub"
+        ],
+        "operationId": "AdminHub_GetAll",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminHubModel"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminHub/Save": {
+      "post": {
+        "tags": [
+          "AdminHub"
+        ],
+        "operationId": "AdminHub_Save",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveHubCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminHub/Delete/{id}": {
+      "post": {
+        "tags": [
+          "AdminHub"
+        ],
+        "operationId": "AdminHub_Delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminHub/OpenShop": {
+      "post": {
+        "tags": [
+          "AdminHub"
+        ],
+        "operationId": "AdminHub_OpenShop",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenHubShopCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminHub/SetShopManager": {
+      "post": {
+        "tags": [
+          "AdminHub"
+        ],
+        "operationId": "AdminHub_SetShopManager",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetHubShopManagerCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminHub/SetShopOpen": {
+      "post": {
+        "tags": [
+          "AdminHub"
+        ],
+        "operationId": "AdminHub_SetShopOpen",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetHubShopOpenCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminHub/ShowShop": {
+      "post": {
+        "tags": [
+          "AdminHub"
+        ],
+        "operationId": "AdminHub_ShowShop",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShowHubShopCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminHub/ForShop/{shopId}": {
+      "get": {
+        "tags": [
+          "AdminHub"
+        ],
+        "operationId": "AdminHub_ForShop",
+        "parameters": [
+          {
+            "name": "shopId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HubChoiceModel"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminHub/SetForShop": {
+      "post": {
+        "tags": [
+          "AdminHub"
+        ],
+        "operationId": "AdminHub_SetForShop",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetShopHubCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminTop/Shops": {
+      "post": {
+        "tags": [
+          "AdminTop"
+        ],
+        "operationId": "AdminTop_Shops",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetTopShopsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfAdminTopShopModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminTop/Riders": {
+      "post": {
+        "tags": [
+          "AdminTop"
+        ],
+        "operationId": "AdminTop_Riders",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetTopRidersQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfAdminTopRiderModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -9893,6 +12207,14 @@
           "completedDeliveries": {
             "type": "integer",
             "format": "int32"
+          },
+          "top": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TopRiderModel"
+              }
+            ]
           }
         }
       },
@@ -9977,6 +12299,67 @@
           "large",
           "container"
         ]
+      },
+      "TopRiderModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "isTop": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "until": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "deliveriesNeeded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "deliveries": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "acceptedPercentNeeded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "acceptedPercent": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "givenUp": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraHours": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxOrders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxHoursPerDay": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
+        }
       },
       "UpsertMyRiderProfileCommand": {
         "type": "object",
@@ -10124,6 +12507,21 @@
           "blockedReason": {
             "type": "string",
             "nullable": true
+          },
+          "maxHoursPerDay": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "workedMinutesToday": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "onlineAgainAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         }
       },
@@ -10199,6 +12597,14 @@
             "type": "number",
             "format": "decimal"
           },
+          "shopCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "furtherShopsEarning": {
+            "type": "number",
+            "format": "decimal"
+          },
           "cashToCollect": {
             "type": "number",
             "format": "decimal"
@@ -10221,6 +12627,24 @@
                 "$ref": "#/components/schemas/BagType"
               }
             ]
+          },
+          "isSameWay": {
+            "type": "boolean"
+          },
+          "metersFromWay": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "pickups": {
             "type": "array",
@@ -10245,6 +12669,14 @@
             "type": "string",
             "nullable": true
           },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
           "latitude": {
             "type": "number",
             "format": "double"
@@ -10259,6 +12691,260 @@
           },
           "requiresPreservation": {
             "type": "boolean"
+          }
+        }
+      },
+      "PagedResultOfOfferHistoryItemModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferHistoryItemModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OfferHistoryItemModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "offerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DeliveryOfferStatus"
+          },
+          "offeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "shopNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dropOffArea": {
+            "type": "string"
+          },
+          "distanceToShopKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "estimatedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "estimatedEarning": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "delivery": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryHistoryItemModel"
+              }
+            ]
+          }
+        }
+      },
+      "DeliveryOfferStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Pending",
+          "Accepted",
+          "Declined",
+          "Expired",
+          "Cancelled"
+        ],
+        "enum": [
+          "pending",
+          "accepted",
+          "declined",
+          "expired",
+          "cancelled"
+        ]
+      },
+      "DeliveryHistoryItemModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "deliveryId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DeliveryStatus"
+          },
+          "assignedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deliveredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "distanceKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "riderEarning": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "dropOffArea": {
+            "type": "string"
+          },
+          "customerReceivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "DeliveryStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Assigned",
+          "PickedUp",
+          "Delivered",
+          "Failed",
+          "Cancelled"
+        ],
+        "enum": [
+          "assigned",
+          "picked_up",
+          "delivered",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "GetMyOfferHistoryQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "period": {
+                "type": "string",
+                "nullable": true
+              },
+              "status": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DeliveryOfferStatus"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "PagedRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "searchValue": {
+            "type": "string",
+            "nullable": true
+          },
+          "sortFieldName": {
+            "type": "string",
+            "nullable": true
+          },
+          "sortDirection": {
+            "type": "string",
+            "nullable": true
+          },
+          "isDescending": {
+            "type": "boolean"
+          },
+          "skip": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "OfferSummaryModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "declined": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "missed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "withdrawn": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "acceptancePercent": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         }
       },
@@ -10279,6 +12965,10 @@
           },
           "status": {
             "$ref": "#/components/schemas/DeliveryStatus"
+          },
+          "assignedAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "customerName": {
             "type": "string"
@@ -10309,11 +12999,44 @@
             "type": "number",
             "format": "decimal"
           },
+          "shopCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "furtherShopsEarning": {
+            "type": "number",
+            "format": "decimal"
+          },
           "requiresOtp": {
             "type": "boolean"
           },
+          "proofMode": {
+            "$ref": "#/components/schemas/DeliveryProofMode"
+          },
+          "riderCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasProofPhoto": {
+            "type": "boolean"
+          },
+          "customerReceivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "needsColdBox": {
             "type": "boolean"
+          },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "pickups": {
             "type": "array",
@@ -10323,22 +13046,18 @@
           }
         }
       },
-      "DeliveryStatus": {
+      "DeliveryProofMode": {
         "type": "string",
         "description": "",
         "x-enumNames": [
-          "Assigned",
-          "PickedUp",
-          "Delivered",
-          "Failed",
-          "Cancelled"
+          "None",
+          "CodeOrPhoto",
+          "Code"
         ],
         "enum": [
-          "assigned",
-          "picked_up",
-          "delivered",
-          "failed",
-          "cancelled"
+          "none",
+          "code_or_photo",
+          "code"
         ]
       },
       "ActiveDeliveryStopModel": {
@@ -10354,6 +13073,37 @@
           },
           "shopPhone": {
             "type": "string"
+          },
+          "hubId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubOpensAt": {
+            "type": "string",
+            "format": "time",
+            "nullable": true
+          },
+          "hubClosesAt": {
+            "type": "string",
+            "format": "time",
+            "nullable": true
           },
           "address": {
             "$ref": "#/components/schemas/AddressModel"
@@ -10460,6 +13210,14 @@
           "name": {
             "type": "string"
           },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
           "phone": {
             "type": "string",
             "nullable": true
@@ -10520,6 +13278,66 @@
           }
         }
       },
+      "TakeAlongModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "shops": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "itemCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "dropOffArea": {
+            "type": "string"
+          },
+          "extraKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "pickupMeters": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "earning": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashToCollect": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "loadKg": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "needsColdBox": {
+            "type": "boolean"
+          },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
       "ConfirmDeliveryCommand": {
         "type": "object",
         "additionalProperties": false,
@@ -10535,6 +13353,16 @@
           "cashCollected": {
             "type": "number",
             "format": "decimal",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
             "nullable": true
           }
         }
@@ -10613,46 +13441,6 @@
           }
         }
       },
-      "DeliveryHistoryItemModel": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "deliveryId": {
-            "type": "string",
-            "format": "guid"
-          },
-          "orderNo": {
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/DeliveryStatus"
-          },
-          "assignedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "deliveredAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "distanceKm": {
-            "type": "number",
-            "format": "double"
-          },
-          "riderEarning": {
-            "type": "number",
-            "format": "decimal"
-          },
-          "cashCollected": {
-            "type": "number",
-            "format": "decimal"
-          },
-          "dropOffArea": {
-            "type": "string"
-          }
-        }
-      },
       "GetMyDeliveryHistoryQuery": {
         "allOf": [
           {
@@ -10677,39 +13465,6 @@
             }
           }
         ]
-      },
-      "PagedRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "pageIndex": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "pageSize": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "searchValue": {
-            "type": "string",
-            "nullable": true
-          },
-          "sortFieldName": {
-            "type": "string",
-            "nullable": true
-          },
-          "sortDirection": {
-            "type": "string",
-            "nullable": true
-          },
-          "isDescending": {
-            "type": "boolean"
-          },
-          "skip": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
       },
       "WalletModel": {
         "type": "object",
@@ -10741,6 +13496,11 @@
           "minWithdrawal": {
             "type": "number",
             "format": "decimal"
+          },
+          "nextWithdrawalOn": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
           },
           "cashInHandLimit": {
             "type": "number",
@@ -10856,7 +13616,10 @@
           "Adjustment",
           "Fine",
           "ReturnCharge",
-          "CouponCost"
+          "CouponCost",
+          "WalletPayment",
+          "Bonus",
+          "CashKept"
         ],
         "enum": [
           "order_revenue",
@@ -10870,7 +13633,10 @@
           "adjustment",
           "fine",
           "return_charge",
-          "coupon_cost"
+          "coupon_cost",
+          "wallet_payment",
+          "bonus",
+          "cash_kept"
         ]
       },
       "GetMyWalletTransactionsQuery": {
@@ -11301,6 +14067,11 @@
           "campaigns": {
             "$ref": "#/components/schemas/ProductCampaigns"
           },
+          "preOrderFrom": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
           "shopId": {
             "type": "string",
             "format": "guid"
@@ -11585,6 +14356,9 @@
                 "type": "number",
                 "format": "decimal"
               },
+              "shopCanReview": {
+                "type": "boolean"
+              },
               "shopIsOpen": {
                 "type": "boolean"
               },
@@ -11645,6 +14419,302 @@
           "pink",
           "mixed"
         ]
+      },
+      "DeliveryEstimateModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopDeliveryEstimateModel"
+            }
+          },
+          "total": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryBlockModel"
+            }
+          },
+          "adding": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AddingDeliveryModel"
+              }
+            ]
+          }
+        }
+      },
+      "ShopDeliveryEstimateModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "distanceKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "baseCharge": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "extraCharge": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "furtherCharge": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "furtherSaving": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "charge": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "DeliveryBlockModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "partNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "shops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryStopModel"
+            }
+          },
+          "distanceCharge": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "furtherShopsCharge": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "sizeCharge": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "slotSaving": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "charge": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "togetherSaving": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "splitReason": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliverySplitReason"
+              }
+            ]
+          },
+          "apartKm": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          }
+        }
+      },
+      "DeliveryStopModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "shopName": {
+            "type": "string"
+          },
+          "distanceKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "fromFirstKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "extraCharge": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "DeliverySplitReason": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "TooFar",
+          "TooHeavy",
+          "TooManyShops"
+        ],
+        "enum": [
+          "too_far",
+          "too_heavy",
+          "too_many_shops"
+        ]
+      },
+      "AddingDeliveryModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shop": {
+            "$ref": "#/components/schemas/ShopDeliveryEstimateModel"
+          },
+          "chargeNow": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "more": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/DeliveryBlockModel"
+          },
+          "togetherWithShops": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "newDelivery": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GetDeliveryEstimateQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryEstimateLine"
+            }
+          },
+          "adding": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryEstimateLine"
+              }
+            ]
+          }
+        }
+      },
+      "DeliveryEstimateLine": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "SameWayProductModel": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProductCardModel"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "adds": {
+                "type": "number",
+                "format": "decimal"
+              },
+              "quantity": {
+                "type": "number",
+                "format": "decimal"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/SuggestionReason"
+              },
+              "fromFirstKm": {
+                "type": "number",
+                "format": "double"
+              }
+            }
+          }
+        ]
+      },
+      "SuggestionReason": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "SameShop",
+          "SameWay"
+        ],
+        "enum": [
+          "same_shop",
+          "same_way"
+        ]
+      },
+      "GetSameWayProductsQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "lines": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/DeliveryEstimateLine"
+            }
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "PagedResultOfShopCardModel": {
         "type": "object",
@@ -11733,6 +14803,12 @@
             "type": "number",
             "format": "double",
             "nullable": true
+          },
+          "isFeatured": {
+            "type": "boolean"
+          },
+          "canReview": {
+            "type": "boolean"
           }
         }
       },
@@ -11769,6 +14845,37 @@
               },
               "openOnly": {
                 "type": "boolean"
+              },
+              "featured": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "GetFeaturedShopsQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "format": "double",
+                "nullable": true
+              },
+              "longitude": {
+                "type": "number",
+                "format": "double",
+                "nullable": true
+              },
+              "radiusKm": {
+                "type": "number",
+                "format": "double",
+                "nullable": true
               }
             }
           }
@@ -11806,6 +14913,23 @@
               },
               "isFavorite": {
                 "type": "boolean"
+              },
+              "isVipForMe": {
+                "type": "boolean"
+              },
+              "isHubShop": {
+                "type": "boolean"
+              },
+              "shownToCustomers": {
+                "type": "boolean"
+              },
+              "top": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TopShopModel"
+                  }
+                ]
               }
             }
           }
@@ -11826,6 +14950,69 @@
           "suspended",
           "closed"
         ]
+      },
+      "TopShopModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "isTop": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "until": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ordersNeeded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ratingNeeded": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "rating": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "reviewsNeeded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reviews": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fines": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "commissionOff": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "agreedPercent": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "commissionPercent": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
       },
       "ShopCategoryModel": {
         "type": "object",
@@ -12352,6 +15539,214 @@
           "other"
         ]
       },
+      "WeatherModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "now": {
+            "$ref": "#/components/schemas/WeatherNowModel"
+          },
+          "hours": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeatherHourModel"
+            }
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeatherDayModel"
+            }
+          },
+          "advice": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeatherAdviceModel"
+            }
+          }
+        }
+      },
+      "WeatherNowModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "condition": {
+            "$ref": "#/components/schemas/WeatherCondition"
+          },
+          "isNight": {
+            "type": "boolean"
+          },
+          "temperature": {
+            "type": "number",
+            "format": "double"
+          },
+          "feelsLike": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "humidity": {
+            "type": "number",
+            "format": "double"
+          },
+          "windKmh": {
+            "type": "number",
+            "format": "double"
+          },
+          "rainMm": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "WeatherCondition": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Clear",
+          "Fair",
+          "PartlyCloudy",
+          "Cloudy",
+          "Fog",
+          "LightRain",
+          "Rain",
+          "HeavyRain",
+          "Thunder"
+        ],
+        "enum": [
+          "clear",
+          "fair",
+          "partly_cloudy",
+          "cloudy",
+          "fog",
+          "light_rain",
+          "rain",
+          "heavy_rain",
+          "thunder"
+        ]
+      },
+      "WeatherHourModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/WeatherCondition"
+          },
+          "isNight": {
+            "type": "boolean"
+          },
+          "temperature": {
+            "type": "number",
+            "format": "double"
+          },
+          "rainMm": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "WeatherDayModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/WeatherCondition"
+          },
+          "low": {
+            "type": "number",
+            "format": "double"
+          },
+          "high": {
+            "type": "number",
+            "format": "double"
+          },
+          "rainMm": {
+            "type": "number",
+            "format": "double"
+          },
+          "windKmh": {
+            "type": "number",
+            "format": "double"
+          },
+          "humidity": {
+            "type": "number",
+            "format": "double"
+          },
+          "hasFog": {
+            "type": "boolean"
+          },
+          "hasThunder": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WeatherAdviceModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/AppType"
+          },
+          "level": {
+            "$ref": "#/components/schemas/WeatherAdviceLevel"
+          },
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        }
+      },
+      "AppType": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Customer",
+          "Farmer",
+          "Rider",
+          "Admin"
+        ],
+        "enum": [
+          "customer",
+          "farmer",
+          "rider",
+          "admin"
+        ]
+      },
+      "WeatherAdviceLevel": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Good",
+          "Watch",
+          "Warning"
+        ],
+        "enum": [
+          "good",
+          "watch",
+          "warning"
+        ]
+      },
       "FarmerProfileModel": {
         "type": "object",
         "additionalProperties": false,
@@ -12396,6 +15791,48 @@
           "farmingExperienceYears": {
             "type": "integer",
             "format": "int32",
+            "nullable": true
+          }
+        }
+      },
+      "HubModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameBn": {
+            "type": "string"
+          },
+          "contactPhone": {
+            "type": "string"
+          },
+          "address": {
+            "$ref": "#/components/schemas/AddressModel"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "opensAt": {
+            "type": "string",
+            "format": "time"
+          },
+          "closesAt": {
+            "type": "string",
+            "format": "time"
+          },
+          "note": {
+            "type": "string",
             "nullable": true
           }
         }
@@ -12541,6 +15978,11 @@
           "harvestedAt": {
             "type": "string",
             "format": "date-time",
+            "nullable": true
+          },
+          "availableFrom": {
+            "type": "string",
+            "format": "date",
             "nullable": true
           },
           "expiresAt": {
@@ -12709,6 +16151,11 @@
           "harvestedAt": {
             "type": "string",
             "format": "date-time",
+            "nullable": true
+          },
+          "availableFrom": {
+            "type": "string",
+            "format": "date",
             "nullable": true
           },
           "expiresAt": {
@@ -13715,6 +17162,13 @@
           "customerArea": {
             "type": "string"
           },
+          "togetherWithShops": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isVipCustomer": {
+            "type": "boolean"
+          },
           "subtotal": {
             "type": "number",
             "format": "decimal"
@@ -13743,6 +17197,21 @@
             "type": "string",
             "format": "date-time"
           },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "packFrom": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "releasedAt": {
             "type": "string",
             "format": "date-time",
@@ -13762,6 +17231,41 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "atHubAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "way": {
+            "$ref": "#/components/schemas/DeliveryWay"
+          },
+          "canBringToHub": {
+            "type": "boolean"
+          },
+          "canDeliverMyself": {
+            "type": "boolean"
+          },
+          "deliveryEarning": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "delivery": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShopDeliveryModel"
+              }
+            ]
           },
           "cancelRequestReason": {
             "type": "string",
@@ -13811,13 +17315,60 @@
         "x-enumNames": [
           "CashOnDelivery",
           "Card",
-          "MobileBanking"
+          "MobileBanking",
+          "Wallet"
         ],
         "enum": [
           "cash_on_delivery",
           "card",
-          "mobile_banking"
+          "mobile_banking",
+          "wallet"
         ]
+      },
+      "DeliveryWay": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "RiderPicksUp",
+          "BringToHub",
+          "ShopDelivers"
+        ],
+        "enum": [
+          "rider_picks_up",
+          "bring_to_hub",
+          "shop_delivers"
+        ]
+      },
+      "ShopDeliveryModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recipientName": {
+            "type": "string"
+          },
+          "recipientPhone": {
+            "type": "string"
+          },
+          "address": {
+            "$ref": "#/components/schemas/AddressModel"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "customerNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "cashToCollect": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
       },
       "OrderRiderModel": {
         "type": "object",
@@ -13870,7 +17421,8 @@
           },
           "productId": {
             "type": "string",
-            "format": "guid"
+            "format": "guid",
+            "nullable": true
           },
           "productName": {
             "type": "string"
@@ -13907,6 +17459,11 @@
           },
           "isReturnable": {
             "type": "boolean"
+          },
+          "claimableQuantity": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -13940,6 +17497,45 @@
             }
           }
         ]
+      },
+      "SetDeliveryWayCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopOrderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "way": {
+            "$ref": "#/components/schemas/DeliveryWay"
+          }
+        }
+      },
+      "ConfirmShopDeliveryCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopOrderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "otp": {
+            "type": "string"
+          }
+        }
+      },
+      "ReportShopDeliveryFailureCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopOrderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
       },
       "RejectShopOrderCommand": {
         "type": "object",
@@ -14354,6 +17950,165 @@
           }
         }
       },
+      "PagedResultOfShopCustomerModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopCustomerModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ShopCustomerModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "orderCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "goodsAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lastOrderAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "recentOrderCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "recentGoodsAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isVip": {
+            "type": "boolean"
+          },
+          "setByHand": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "GetMyCustomersQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "vipOnly": {
+                "type": "boolean"
+              },
+              "sortBy": {
+                "$ref": "#/components/schemas/ShopCustomerSort"
+              }
+            }
+          }
+        ]
+      },
+      "ShopCustomerSort": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "GoodsAmount",
+          "LastOrder"
+        ],
+        "enum": [
+          "goods_amount",
+          "last_order"
+        ]
+      },
+      "SetVipCustomerCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "isVip": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ShopVipRuleModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "minOrders": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "minSpend": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SaveMyVipRuleCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "minOrders": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "minSpend": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          }
+        }
+      },
       "CartModel": {
         "type": "object",
         "additionalProperties": false,
@@ -14495,6 +18250,11 @@
             "format": "int32",
             "nullable": true
           },
+          "preOrderFrom": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
           "isOrderable": {
             "type": "boolean"
           },
@@ -14560,6 +18320,70 @@
           }
         }
       },
+      "DeliverySlotsModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "asSoonAsPossible": {
+            "type": "boolean"
+          },
+          "preOrderDay": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "discountPercent": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliverySlotDayModel"
+            }
+          }
+        }
+      },
+      "DeliverySlotDayModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliverySlotOptionModel"
+            }
+          }
+        }
+      },
+      "DeliverySlotOptionModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "slotId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isAvailable": {
+            "type": "boolean"
+          },
+          "isFull": {
+            "type": "boolean"
+          }
+        }
+      },
       "CheckoutQuoteModel": {
         "type": "object",
         "additionalProperties": false,
@@ -14568,6 +18392,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ShopQuoteModel"
+            }
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryQuoteModel"
             }
           },
           "subtotal": {
@@ -14581,6 +18411,36 @@
           "deliveryCharge": {
             "type": "number",
             "format": "decimal"
+          },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotSaving": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "walletBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "walletPart": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "amountDue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "slotProblem": {
+            "type": "string",
+            "nullable": true
           },
           "coupon": {
             "nullable": true,
@@ -14632,8 +18492,49 @@
           "deliveryCharge": {
             "type": "number",
             "format": "decimal"
+          },
+          "deliverySaving": {
+            "type": "number",
+            "format": "decimal"
           }
         }
+      },
+      "DeliveryQuoteModel": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DeliveryBlockModel"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "subtotal": {
+                "type": "number",
+                "format": "decimal"
+              },
+              "discountTotal": {
+                "type": "number",
+                "format": "decimal"
+              },
+              "couponDiscount": {
+                "type": "number",
+                "format": "decimal"
+              },
+              "total": {
+                "type": "number",
+                "format": "decimal"
+              },
+              "walletPart": {
+                "type": "number",
+                "format": "decimal"
+              },
+              "amountDue": {
+                "type": "number",
+                "format": "decimal"
+              }
+            }
+          }
+        ]
       },
       "CouponQuoteModel": {
         "type": "object",
@@ -14666,6 +18567,17 @@
           "couponCode": {
             "type": "string",
             "nullable": true
+          },
+          "slot": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliverySlotChoice"
+              }
+            ]
+          },
+          "useWallet": {
+            "type": "boolean"
           }
         }
       },
@@ -14706,7 +18618,52 @@
           }
         }
       },
+      "DeliverySlotChoice": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "slotId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "PlaceOrderResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PlacedOrderModel"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "checkoutId": {
+                "type": "string",
+                "format": "guid"
+              },
+              "checkoutTotal": {
+                "type": "number",
+                "format": "decimal"
+              },
+              "checkoutAmountDue": {
+                "type": "number",
+                "format": "decimal"
+              },
+              "orders": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PlacedOrderModel"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "PlacedOrderModel": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -14717,10 +18674,18 @@
           "orderNo": {
             "type": "string"
           },
+          "partNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
           "status": {
             "$ref": "#/components/schemas/OrderStatus"
           },
           "total": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "amountDue": {
             "type": "number",
             "format": "decimal"
           },
@@ -14745,6 +18710,22 @@
           },
           "couponCode": {
             "type": "string",
+            "nullable": true
+          },
+          "slot": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliverySlotChoice"
+              }
+            ]
+          },
+          "useWallet": {
+            "type": "boolean"
+          },
+          "expectedDue": {
+            "type": "number",
+            "format": "decimal",
             "nullable": true
           },
           "expectedTotal": {
@@ -14800,6 +18781,24 @@
           "orderNo": {
             "type": "string"
           },
+          "checkoutId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "partNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "partCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "otherParts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderPartModel"
+            }
+          },
           "status": {
             "$ref": "#/components/schemas/OrderStatus"
           },
@@ -14831,6 +18830,47 @@
           "placedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "deliveredByShop": {
+            "type": "boolean"
+          },
+          "customerReceivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "proofToCheck": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OrderPartModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "partNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
           }
         }
       },
@@ -14842,14 +18882,16 @@
           "Paid",
           "Refunded",
           "Failed",
-          "RefundPending"
+          "RefundPending",
+          "Checking"
         ],
         "enum": [
           "unpaid",
           "paid",
           "refunded",
           "failed",
-          "refund_pending"
+          "refund_pending",
+          "checking"
         ]
       },
       "GetMyOrdersQuery": {
@@ -14879,6 +18921,24 @@
           },
           "orderNo": {
             "type": "string"
+          },
+          "checkoutId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "partNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "partCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "otherParts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderPartModel"
+            }
           },
           "status": {
             "$ref": "#/components/schemas/OrderStatus"
@@ -14934,9 +18994,16 @@
             "type": "number",
             "format": "decimal"
           },
+          "walletPaid": {
+            "type": "number",
+            "format": "decimal"
+          },
           "customerNote": {
             "type": "string",
             "nullable": true
+          },
+          "deliveredByShop": {
+            "type": "boolean"
           },
           "deliveryOtp": {
             "type": "string",
@@ -14946,10 +19013,46 @@
             "type": "string",
             "format": "date-time"
           },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotSaving": {
+            "type": "number",
+            "format": "decimal"
+          },
           "deliveredAt": {
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "deliveryReportedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "customerReceivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "canConfirmReceived": {
+            "type": "boolean"
+          },
+          "pleaseConfirmReceived": {
+            "type": "boolean"
+          },
+          "proofs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryProofModel"
+            }
           },
           "cancelledAt": {
             "type": "string",
@@ -15012,6 +19115,122 @@
             }
           }
         }
+      },
+      "DeliveryProofModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/DeliveryProofStage"
+          },
+          "riderName": {
+            "type": "string"
+          },
+          "happenedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "wasOffline": {
+            "type": "boolean"
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "codeWasRight": {
+            "type": "boolean"
+          },
+          "byCustomer": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": "string",
+            "nullable": true
+          },
+          "cashCollected": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "photoAvailable": {
+            "type": "boolean"
+          },
+          "photoMissing": {
+            "type": "boolean"
+          },
+          "photoAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "checkReason": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProofCheckReason"
+              }
+            ]
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "checkedByCustomer": {
+            "type": "boolean"
+          },
+          "checkNote": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "DeliveryProofStage": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Pickup",
+          "HandOver"
+        ],
+        "enum": [
+          "pickup",
+          "hand_over"
+        ]
+      },
+      "ProofCheckReason": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "PhotoOnly",
+          "WrongCode",
+          "OrderCancelled",
+          "OtherRider",
+          "DeliveryClosed"
+        ],
+        "enum": [
+          "photo_only",
+          "wrong_code",
+          "order_cancelled",
+          "other_rider",
+          "delivery_closed"
+        ]
       },
       "CancelRequestModel": {
         "type": "object",
@@ -15098,6 +19317,15 @@
           "shopPhone": {
             "type": "string"
           },
+          "isHubShop": {
+            "type": "boolean"
+          },
+          "shopShownToCustomers": {
+            "type": "boolean"
+          },
+          "canReview": {
+            "type": "boolean"
+          },
           "status": {
             "$ref": "#/components/schemas/ShopOrderStatus"
           },
@@ -15116,6 +19344,19 @@
           "distanceKm": {
             "type": "number",
             "format": "double"
+          },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "atHubAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "releasedAt": {
             "type": "string",
@@ -15166,6 +19407,9 @@
           "status": {
             "$ref": "#/components/schemas/OrderStatus"
           },
+          "deliveredByShop": {
+            "type": "boolean"
+          },
           "rider": {
             "nullable": true,
             "oneOf": [
@@ -15187,6 +19431,9 @@
             "items": {
               "$ref": "#/components/schemas/ShopPinModel"
             }
+          },
+          "riderHasOtherOrders": {
+            "type": "boolean"
           },
           "phase": {
             "$ref": "#/components/schemas/TrackingPhase"
@@ -15295,6 +19542,19 @@
           "status": {
             "$ref": "#/components/schemas/ShopOrderStatus"
           },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "atHubAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "releasedAt": {
             "type": "string",
             "format": "date-time",
@@ -15333,6 +19593,37 @@
           }
         }
       },
+      "OrderReceivedModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "orderStatus": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "customerReceivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "OrderReceivedRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "riderCode": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
       "RequestCancelMyOrderCommand": {
         "type": "object",
         "additionalProperties": false,
@@ -15367,18 +19658,28 @@
           }
         ]
       },
-      "PaymentSessionModel": {
+      "PaymentOptionsModel": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "paymentId": {
-            "type": "string",
-            "format": "guid"
-          },
-          "checkoutUrl": {
-            "type": "string"
+          "mobileBanking": {
+            "$ref": "#/components/schemas/MobileBankingWay"
           }
         }
+      },
+      "MobileBankingWay": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Off",
+          "Online",
+          "Manual"
+        ],
+        "enum": [
+          "off",
+          "online",
+          "manual"
+        ]
       },
       "PaymentStatusModel": {
         "type": "object",
@@ -15401,6 +19702,27 @@
                 "$ref": "#/components/schemas/PaymentRecordStatus"
               }
             ]
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "amountDue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlacedOrderModel"
+            }
+          },
+          "manual": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManualPaymentModel"
+              }
+            ]
           }
         }
       },
@@ -15421,6 +19743,130 @@
           "cancelled",
           "refunded"
         ]
+      },
+      "ManualPaymentModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/PaymentProvider"
+          },
+          "number": {
+            "type": "string"
+          },
+          "accountKind": {
+            "$ref": "#/components/schemas/MobileAccountKind"
+          },
+          "payUntil": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "canSubmit": {
+            "type": "boolean"
+          },
+          "last": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManualSubmissionModel"
+              }
+            ]
+          }
+        }
+      },
+      "PaymentProvider": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Cash",
+          "Stripe",
+          "SslCommerz",
+          "Bkash"
+        ],
+        "enum": [
+          "cash",
+          "stripe",
+          "ssl_commerz",
+          "bkash"
+        ]
+      },
+      "MobileAccountKind": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Personal",
+          "Merchant"
+        ],
+        "enum": [
+          "personal",
+          "merchant"
+        ]
+      },
+      "ManualSubmissionModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "transactionId": {
+            "type": "string"
+          },
+          "senderNumber": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaymentRecordStatus"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SubmitManualPaymentCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "transactionId": {
+            "type": "string"
+          },
+          "senderNumber": {
+            "type": "string"
+          }
+        }
+      },
+      "PaymentSessionModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paymentId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "checkoutUrl": {
+            "type": "string"
+          },
+          "manual": {
+            "type": "boolean"
+          }
+        }
       },
       "CreateShopReviewCommand": {
         "type": "object",
@@ -15541,6 +19987,80 @@
           }
         ]
       },
+      "CustomerRewardModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "inviteOn": {
+            "type": "boolean"
+          },
+          "referralCode": {
+            "type": "string"
+          },
+          "inviterBonus": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "friendBonus": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "inviteMinOrder": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "friendsInvited": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "friendsRewarded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "canUseCode": {
+            "type": "boolean"
+          },
+          "friendBonusWaiting": {
+            "type": "boolean"
+          },
+          "stampsOn": {
+            "type": "boolean"
+          },
+          "stamps": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stampsNeeded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stampBonus": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "stampMinOrder": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "bonusTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "hoursAfterDelivery": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "UseReferralCodeCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        }
+      },
       "MyAgreementModel": {
         "type": "object",
         "additionalProperties": false,
@@ -15572,6 +20092,9 @@
           "percent": {
             "type": "number",
             "format": "decimal"
+          },
+          "isFixed": {
+            "type": "boolean"
           },
           "plannedPercent": {
             "type": "number",
@@ -15755,6 +20278,9 @@
           "percent": {
             "type": "number",
             "format": "decimal"
+          },
+          "isFixed": {
+            "type": "boolean"
           },
           "plannedPercent": {
             "type": "number",
@@ -16022,22 +20548,6 @@
           }
         }
       },
-      "AppType": {
-        "type": "string",
-        "description": "",
-        "x-enumNames": [
-          "Customer",
-          "Farmer",
-          "Rider",
-          "Admin"
-        ],
-        "enum": [
-          "customer",
-          "farmer",
-          "rider",
-          "admin"
-        ]
-      },
       "UserStatus": {
         "type": "string",
         "description": "",
@@ -16064,6 +20574,10 @@
           },
           "appType": {
             "$ref": "#/components/schemas/AppType"
+          },
+          "platform": {
+            "type": "string",
+            "nullable": true
           },
           "userAgent": {
             "type": "string",
@@ -16585,6 +21099,29 @@
           "nearbyNotifyMeters": {
             "type": "integer",
             "format": "int32"
+          },
+          "furtherItemDiscountPercent": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "sharedDeliveryEnabled": {
+            "type": "boolean"
+          },
+          "maxShopsPerDelivery": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "slotDiscountPercent": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "preOrderMaxDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "orderRequestMaxLines": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -16622,11 +21159,13 @@
         "description": "",
         "x-enumNames": [
           "Distance",
-          "Quantity"
+          "Quantity",
+          "ExtraStop"
         ],
         "enum": [
           "distance",
-          "quantity"
+          "quantity",
+          "extra_stop"
         ]
       },
       "PagedResultOfNotificationModel": {
@@ -16763,7 +21302,38 @@
           "AgreementPaused",
           "SupportAnswered",
           "SupportWaiting",
-          "SupportAssigned"
+          "SupportAssigned",
+          "OrderRequestNew",
+          "OrderRequestQuoted",
+          "OrderRequestAccepted",
+          "OrderRequestQuoteLost",
+          "OrderRequestExpired",
+          "OrderRequestCancelled",
+          "OrderScheduledForShop",
+          "OrderPackNow",
+          "ComplaintDecidedForShop",
+          "InviteBonus",
+          "WelcomeBonus",
+          "LoyaltyBonus",
+          "PaymentToCheck",
+          "PaymentCheckDue",
+          "PaymentRejected",
+          "OrderTakenFromHub",
+          "ShopOnTheWay",
+          "OrderRequestOrdered",
+          "OrderTakenFromShop",
+          "DeliveryProofToCheck",
+          "SameWayOffer",
+          "ConfirmGoodsReceived",
+          "DeliveryConfirmedByCustomer",
+          "PaymentRisky",
+          "RefundRefused",
+          "TopShopWon",
+          "TopShopEnded",
+          "TopRiderWon",
+          "TopRiderEnded",
+          "HubShopManager",
+          "HubShopManagerEnded"
         ],
         "enum": [
           "general",
@@ -16827,7 +21397,38 @@
           "agreement_paused",
           "support_answered",
           "support_waiting",
-          "support_assigned"
+          "support_assigned",
+          "order_request_new",
+          "order_request_quoted",
+          "order_request_accepted",
+          "order_request_quote_lost",
+          "order_request_expired",
+          "order_request_cancelled",
+          "order_scheduled_for_shop",
+          "order_pack_now",
+          "complaint_decided_for_shop",
+          "invite_bonus",
+          "welcome_bonus",
+          "loyalty_bonus",
+          "payment_to_check",
+          "payment_check_due",
+          "payment_rejected",
+          "order_taken_from_hub",
+          "shop_on_the_way",
+          "order_request_ordered",
+          "order_taken_from_shop",
+          "delivery_proof_to_check",
+          "same_way_offer",
+          "confirm_goods_received",
+          "delivery_confirmed_by_customer",
+          "payment_risky",
+          "refund_refused",
+          "top_shop_won",
+          "top_shop_ended",
+          "top_rider_won",
+          "top_rider_ended",
+          "hub_shop_manager",
+          "hub_shop_manager_ended"
         ]
       },
       "GetMyNotificationsQuery": {
@@ -17257,6 +21858,9 @@
           "firstOrderOnly": {
             "type": "boolean"
           },
+          "vipOnly": {
+            "type": "boolean"
+          },
           "endsAt": {
             "type": "string",
             "format": "date-time"
@@ -17387,6 +21991,9 @@
           "firstOrderOnly": {
             "type": "boolean"
           },
+          "vipOnly": {
+            "type": "boolean"
+          },
           "isPublic": {
             "type": "boolean"
           },
@@ -17493,7 +22100,12 @@
           },
           {
             "type": "object",
-            "additionalProperties": false
+            "additionalProperties": false,
+            "properties": {
+              "vipOnly": {
+                "type": "boolean"
+              }
+            }
           }
         ]
       },
@@ -17632,6 +22244,916 @@
           }
         ]
       },
+      "OrderRequestOptionsModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nearbyKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "slotDiscountPercent": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliverySlotDayModel"
+            }
+          },
+          "hubs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestHubModel"
+            }
+          }
+        }
+      },
+      "RequestHubModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameBn": {
+            "type": "string"
+          },
+          "area": {
+            "type": "string",
+            "nullable": true
+          },
+          "addressLine": {
+            "type": "string",
+            "nullable": true
+          },
+          "opensAt": {
+            "type": "string",
+            "format": "time"
+          },
+          "closesAt": {
+            "type": "string",
+            "format": "time"
+          },
+          "distanceKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "shopCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "OrderRequestEstimateModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subtotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "shopCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "deliveryMin": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "deliveryMax": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "nearestKm": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          }
+        }
+      },
+      "EstimateOrderRequestQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "shopId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "hubId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "withTime": {
+            "type": "boolean"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderRequestLineInput"
+            }
+          }
+        }
+      },
+      "OrderRequestLineInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "unit": {
+            "$ref": "#/components/schemas/ProductUnit"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "expectedUnitPrice": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "CreateOrderRequestCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/DeliveryTarget"
+          },
+          "shopId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "hubId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "slot": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliverySlotChoice"
+              }
+            ]
+          },
+          "orderDirectly": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderRequestLineInput"
+            }
+          },
+          "clientRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfOrderRequestListItemModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderRequestListItemModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OrderRequestListItemModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "requestNo": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderRequestStatus"
+          },
+          "createdDateTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "shopName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "itemNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "estimatedSubtotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "quoteCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "bestTotal": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "orderId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "district": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "OrderRequestStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Open",
+          "Quoted",
+          "Accepted",
+          "Expired",
+          "Cancelled"
+        ],
+        "enum": [
+          "open",
+          "quoted",
+          "accepted",
+          "expired",
+          "cancelled"
+        ]
+      },
+      "GetMyOrderRequestsQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OrderRequestStatus"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "OrderRequestDetailModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "requestNo": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderRequestStatus"
+          },
+          "createdDateTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "shopId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "shopName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "orderDirectly": {
+            "type": "boolean"
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "recipientPhone": {
+            "type": "string"
+          },
+          "address": {
+            "$ref": "#/components/schemas/AddressModel"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "cancelReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "estimatedSubtotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "estimatedDeliveryMin": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "estimatedDeliveryMax": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "orderNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderRequestItemModel"
+            }
+          },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderRequestQuoteModel"
+            }
+          }
+        }
+      },
+      "OrderRequestItemModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "categoryName": {
+            "type": "string",
+            "nullable": true
+          },
+          "categoryNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "unit": {
+            "$ref": "#/components/schemas/ProductUnit"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "expectedUnitPrice": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "OrderRequestQuoteModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderRequestQuoteStatus"
+          },
+          "shopId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "shopName": {
+            "type": "string"
+          },
+          "shopLogoUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "shopRating": {
+            "type": "number",
+            "format": "double"
+          },
+          "shopReviewCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isHubShop": {
+            "type": "boolean"
+          },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "shopShownToCustomers": {
+            "type": "boolean"
+          },
+          "distanceKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "subtotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "deliveryCharge": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "slotSaving": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "total": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "deliveryWay": {
+            "$ref": "#/components/schemas/DeliveryWay"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "answeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderRequestQuoteItemModel"
+            }
+          }
+        }
+      },
+      "OrderRequestQuoteStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Sent",
+          "Accepted",
+          "Lost",
+          "Expired",
+          "Declined"
+        ],
+        "enum": [
+          "sent",
+          "accepted",
+          "lost",
+          "expired",
+          "declined"
+        ]
+      },
+      "OrderRequestQuoteItemModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestItemId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "quantity": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unitPrice": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineTotal": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "CancelOrderRequestCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AcceptOrderRequestQuoteCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "quoteId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "paymentMethod": {
+            "$ref": "#/components/schemas/PaymentMethod"
+          },
+          "useWallet": {
+            "type": "boolean"
+          },
+          "expectedDue": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "expectedTotal": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfFarmerOrderRequestModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FarmerOrderRequestModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FarmerOrderRequestModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "requestNo": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderRequestStatus"
+          },
+          "createdDateTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "onlyMyShop": {
+            "type": "boolean"
+          },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "orderDirectly": {
+            "type": "boolean"
+          },
+          "canBringToHub": {
+            "type": "boolean"
+          },
+          "canDeliverMyself": {
+            "type": "boolean"
+          },
+          "distanceKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "area": {
+            "type": "string",
+            "nullable": true
+          },
+          "district": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedSubtotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderRequestItemModel"
+            }
+          },
+          "myQuote": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrderRequestQuoteModel"
+              }
+            ]
+          },
+          "orderId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          }
+        }
+      },
+      "GetOpenOrderRequestsQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false
+          }
+        ]
+      },
+      "GetMyRequestQuotesQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OrderRequestQuoteStatus"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "QuoteOrderRequestCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteLineInput"
+            }
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "way": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryWay"
+              }
+            ]
+          }
+        }
+      },
+      "QuoteLineInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestItemId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unitPrice": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "DeclineOrderRequestCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "guid"
+          }
+        }
+      },
+      "GetOrderRequestsForAdminQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OrderRequestStatus"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
       "ReportModel": {
         "type": "object",
         "additionalProperties": false,
@@ -17714,7 +23236,8 @@
           "OrderSlip",
           "Payments",
           "ShopSales",
-          "RiderEarnings"
+          "RiderEarnings",
+          "Complaints"
         ],
         "enum": [
           "orders",
@@ -17730,7 +23253,8 @@
           "order_slip",
           "payments",
           "shop_sales",
-          "rider_earnings"
+          "rider_earnings",
+          "complaints"
         ]
       },
       "ReportFactModel": {
@@ -18380,6 +23904,107 @@
           }
         ]
       },
+      "SyncOperationResultModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SyncOperationStatus"
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "current": {
+            "nullable": true
+          },
+          "firstStatus": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SyncOperationStatus"
+              }
+            ]
+          }
+        }
+      },
+      "SyncOperationStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Applied",
+          "AlreadyApplied",
+          "Conflict",
+          "Rejected"
+        ],
+        "enum": [
+          "applied",
+          "already_applied",
+          "conflict",
+          "rejected"
+        ]
+      },
+      "PushSyncOperationsCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncOperationModel"
+            }
+          }
+        }
+      },
+      "SyncOperationModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SyncOperationKind"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {}
+        }
+      },
+      "SyncOperationKind": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "ProductCreate",
+          "ProductUpdate",
+          "ProductStock",
+          "ProductDelete",
+          "PickupConfirm",
+          "DeliveryConfirm",
+          "DeliveryFailed",
+          "OrderReceived"
+        ],
+        "enum": [
+          "product_create",
+          "product_update",
+          "product_stock",
+          "product_delete",
+          "pickup_confirm",
+          "delivery_confirm",
+          "delivery_failed",
+          "order_received"
+        ]
+      },
       "AdminDashboardModel": {
         "type": "object",
         "additionalProperties": false,
@@ -18427,6 +24052,10 @@
           "pendingWithdrawalAmount": {
             "type": "number",
             "format": "decimal"
+          },
+          "paymentsToCheck": {
+            "type": "integer",
+            "format": "int32"
           },
           "riderCashInHandTotal": {
             "type": "number",
@@ -18993,6 +24622,39 @@
           "createdDateTime": {
             "type": "string",
             "format": "date-time"
+          },
+          "featuredFrom": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "featuredUntil": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "featuredOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "hubId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "isHubShop": {
+            "type": "boolean"
+          },
+          "shownToCustomers": {
+            "type": "boolean"
           }
         }
       },
@@ -19012,6 +24674,9 @@
                     "$ref": "#/components/schemas/ShopStatus"
                   }
                 ]
+              },
+              "featured": {
+                "type": "boolean"
               }
             }
           }
@@ -19031,6 +24696,30 @@
           "reason": {
             "type": "string",
             "nullable": true
+          }
+        }
+      },
+      "SetShopFeaturedCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "until": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "order": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -19341,6 +25030,10 @@
                 "type": "string",
                 "format": "date-time",
                 "nullable": true
+              },
+              "proofToCheck": {
+                "type": "boolean",
+                "nullable": true
               }
             }
           }
@@ -19356,6 +25049,20 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "CheckDeliveryProofCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "proofId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -19404,6 +25111,21 @@
             "type": "string",
             "format": "date-time"
           },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "searchFrom": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "dispatchAttempts": {
             "type": "integer",
             "format": "int32"
@@ -19419,6 +25141,17 @@
           },
           "pickupShop": {
             "type": "string"
+          },
+          "hubName": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "waitingForHub": {
+            "type": "boolean"
           },
           "dropOffArea": {
             "type": "string"
@@ -19608,6 +25341,30 @@
           "orderPaymentStatus": {
             "$ref": "#/components/schemas/PaymentStatus"
           },
+          "checkoutId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentOrderModel"
+            }
+          },
+          "refundDue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "refundedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "canRefundOnline": {
+            "type": "boolean"
+          },
+          "isRisky": {
+            "type": "boolean"
+          },
           "providerPaymentId": {
             "type": "string",
             "nullable": true
@@ -19633,21 +25390,118 @@
           "refundNote": {
             "type": "string",
             "nullable": true
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "customerPhone": {
+            "type": "string"
+          },
+          "orderStatus": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "slotStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "slotEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "senderNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reviewedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
-      "PaymentProvider": {
+      "PaymentOrderModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "partNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "orderStatus": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "paymentStatus": {
+            "$ref": "#/components/schemas/PaymentStatus"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "refundedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "refundReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "paidTwice": {
+            "type": "boolean"
+          },
+          "refundStep": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GatewayRefundStep"
+              }
+            ]
+          },
+          "refundRequestedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "refundNote": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "GatewayRefundStep": {
         "type": "string",
         "description": "",
         "x-enumNames": [
-          "Cash",
-          "Stripe",
-          "SslCommerz"
+          "Sent",
+          "Processing",
+          "Refused"
         ],
         "enum": [
-          "cash",
-          "stripe",
-          "ssl_commerz"
+          "sent",
+          "processing",
+          "refused"
         ]
       },
       "GetPaymentsQuery": {
@@ -19678,6 +25532,9 @@
               "refundPendingOnly": {
                 "type": "boolean"
               },
+              "toCheckOnly": {
+                "type": "boolean"
+              },
               "from": {
                 "type": "string",
                 "format": "date-time",
@@ -19700,10 +25557,106 @@
             "type": "string",
             "format": "guid"
           },
+          "orderId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
           "reference": {
             "type": "string"
           },
           "note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "GatewayRefundResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/GatewayRefundState"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "GatewayRefundState": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Unknown",
+          "Refused",
+          "Processing",
+          "Refunded"
+        ],
+        "enum": [
+          "unknown",
+          "refused",
+          "processing",
+          "refunded"
+        ]
+      },
+      "RefundPaymentCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paymentId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "checkedNotSent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ManualPaymentReviewResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderStatus": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaymentRecordStatus"
+          },
+          "toWallet": {
+            "type": "boolean"
+          },
+          "walletAmount": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "ReviewManualPaymentCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paymentId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "reason": {
             "type": "string",
             "nullable": true
           }
@@ -21297,6 +27250,501 @@
             "nullable": true
           }
         }
+      },
+      "AdminDeliverySlotModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "startTime": {
+            "type": "string",
+            "format": "time"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "time"
+          },
+          "maxOrders": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "plannedOrders": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SaveDeliverySlotCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "startTime": {
+            "type": "string",
+            "format": "time"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "time"
+          },
+          "maxOrders": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdminHubModel": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/HubModel"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "isActive": {
+                "type": "boolean"
+              },
+              "shopCount": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "waitingCount": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "canDelete": {
+                "type": "boolean"
+              },
+              "ownShop": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/HubShopModel"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "HubShopModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "managerUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "managerName": {
+            "type": "string"
+          },
+          "managerEmail": {
+            "type": "string"
+          },
+          "managerPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/ShopStatus"
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "shownToCustomers": {
+            "type": "boolean"
+          },
+          "productCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SaveHubCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameBn": {
+            "type": "string"
+          },
+          "contactPhone": {
+            "type": "string"
+          },
+          "address": {
+            "$ref": "#/components/schemas/AddressModel"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "opensAt": {
+            "type": "string",
+            "format": "time"
+          },
+          "closesAt": {
+            "type": "string",
+            "format": "time"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OpenHubShopCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hubId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "managerUserId": {
+            "type": "string",
+            "format": "guid"
+          }
+        }
+      },
+      "SetHubShopManagerCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hubId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "managerUserId": {
+            "type": "string",
+            "format": "guid"
+          }
+        }
+      },
+      "SetHubShopOpenCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hubId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ShowHubShopCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hubId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "shown": {
+            "type": "boolean"
+          }
+        }
+      },
+      "HubChoiceModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hubId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameBn": {
+            "type": "string"
+          },
+          "distanceKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SetShopHubCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "hubId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfAdminTopShopModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminTopShopModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdminTopShopModel": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TopShopNumbers"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "isTop": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "TopShopNumbers": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "contactPhone": {
+            "type": "string"
+          },
+          "topSince": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "topUntil": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rating": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "reviews": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fines": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "GetTopShopsQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "all": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "PagedResultOfAdminTopRiderModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminTopRiderModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdminTopRiderModel": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TopRiderNumbers"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "isTop": {
+                "type": "boolean"
+              },
+              "acceptedPercent": {
+                "type": "integer",
+                "format": "int32",
+                "nullable": true
+              }
+            }
+          }
+        ]
+      },
+      "TopRiderNumbers": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "riderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "phoneNumber": {
+            "type": "string"
+          },
+          "topSince": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "topUntil": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "deliveries": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "accepted": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "givenUp": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "GetTopRidersQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "all": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
       }
     },
     "securitySchemes": {

@@ -18,5 +18,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Application\OrganicOption.Application\OrganicOption.Application.csproj" />
     <ProjectReference Include="..\..\src\Infrastructure\OrganicOption.Infrastructure.Persistence\OrganicOption.Infrastructure.Persistence.csproj" />
+    <ProjectReference Include="..\..\src\Infrastructure\OrganicOption.Infrastructure.Integrations\OrganicOption.Infrastructure.Integrations.csproj" />
   </ItemGroup>
 </Project>

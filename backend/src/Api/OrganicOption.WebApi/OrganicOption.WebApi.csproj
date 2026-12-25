@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.AspNetCore.OutputCaching.StackExchangeRedis" />
     <PackageReference Include="NSwag.AspNetCore" />
     <PackageReference Include="YamlDotNet" />
     <PackageReference Include="NSwag.MSBuild">

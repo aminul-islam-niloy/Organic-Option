@@ -23,6 +23,8 @@ public class WalletModel
     public decimal Available { get; set; }
     /// <summary>BR-51: the smallest amount that can be asked for.</summary>
     public decimal MinWithdrawal { get; set; }
+    /// <summary>BR-109, farmers only: the next payout can be asked for from this day; null = now.</summary>
+    public DateOnly? NextWithdrawalOn { get; set; }
     /// <summary>BR-53, riders only: above this much collected cash no new offers come.</summary>
     public decimal? CashInHandLimit { get; set; }
 }
@@ -91,6 +93,21 @@ internal static class WalletAccess
         return wallet;
     }
 
+    /// <summary>
+    /// BR-109: farmers are paid once a week (<c>Withdrawal.FarmerEveryDays</c>), counted in days of Bangladesh from the last
+    /// request, so that the same weekday always works. A rejected or cancelled request does not count. Null = now.
+    /// </summary>
+    public static async Task<DateOnly?> NextWithdrawalOnAsync(ICoreDbContext context, Wallet wallet, PlatformSettingsSnapshot settings, CancellationToken cancellationToken)
+    {
+        if (wallet.OwnerType != WalletOwnerType.Farmer || settings.WithdrawalFarmerEveryDays <= 0) return null;
+        var last = await context.WithdrawalRequests.AsNoTracking()
+            .Where(w => w.WalletId == wallet.Id && w.Status != WithdrawalStatus.Rejected && w.Status != WithdrawalStatus.Cancelled)
+            .MaxAsync(w => (DateTimeOffset?)w.CreatedDateTime, cancellationToken);
+        if (last is null) return null;
+        var next = BangladeshTime.DayOf(last.Value).AddDays(settings.WithdrawalFarmerEveryDays);
+        return next > BangladeshTime.Today ? next : null;
+    }
+
     public static IQueryable<WithdrawalModel> ToModels(this IQueryable<WithdrawalRequest> query, ICoreDbContext context) =>
         query.Select(w => new WithdrawalModel
         {
@@ -131,7 +148,8 @@ public class GetMyWalletQuery : IRequest<WalletModel>
             {
                 Id = wallet.Id, OwnerType = wallet.OwnerType, Balance = wallet.Balance, CashInHand = wallet.CashInHand,
                 PendingWithdrawal = pending, Available = Math.Max(0, wallet.Balance - pending),
-                MinWithdrawal = settings.WithdrawalMinAmount, CashInHandLimit = wallet.OwnerType == WalletOwnerType.Rider ? settings.RiderCashInHandLimit : null
+                MinWithdrawal = settings.WithdrawalMinAmount, NextWithdrawalOn = await WalletAccess.NextWithdrawalOnAsync(_service.Context, wallet, settings, cancellationToken),
+                CashInHandLimit = wallet.OwnerType == WalletOwnerType.Rider ? settings.RiderCashInHandLimit : null
             };
         }
     }
@@ -156,13 +174,22 @@ public class GetMyWalletTransactionsQuery : PagedRequest, IRequest<PagedResult<W
         public async Task<PagedResult<WalletTransactionModel>> Handle(GetMyWalletTransactionsQuery request, CancellationToken cancellationToken)
         {
             var wallet = await WalletAccess.MyWalletAsync(_service, _ledger, request.OwnerType, cancellationToken);
-            return await WalletQueries.Transactions(_service.Context, wallet.Id, request.Type).ToPagedResultAsync(request, cancellationToken);
+            return await WalletQueries.PageAsync(_service, wallet.Id, request.Type, request, cancellationToken);
         }
     }
 }
 
 internal static class WalletQueries
 {
+    /// <summary>One page of the ledger with its texts in the language of the reader.</summary>
+    public static async Task<PagedResult<WalletTransactionModel>> PageAsync(ICoreService service, Guid walletId, WalletTransactionType? type, PagedRequest request, CancellationToken cancellationToken)
+    {
+        var page = await Transactions(service.Context, walletId, type).ToPagedResultAsync(request, cancellationToken);
+        var bangla = service.CurrentLocale == "bn";
+        foreach (var item in page.Items) item.Description = WalletTexts.Read(item.Description, bangla);
+        return page;
+    }
+
     public static IQueryable<WalletTransactionModel> Transactions(ICoreDbContext context, Guid walletId, WalletTransactionType? type)
     {
         var query = context.WalletTransactions.AsNoTracking().Where(t => t.WalletId == walletId);
@@ -204,19 +231,23 @@ public class RequestWithdrawalCommand : IRequest<Guid>
         public async Task<Guid> Handle(RequestWithdrawalCommand request, CancellationToken cancellationToken)
         {
             var wallet = await WalletAccess.MyWalletAsync(_service, _ledger, request.OwnerType, cancellationToken);
-            var min = (await _settings.GetAsync(cancellationToken)).WithdrawalMinAmount;
+            var settings = await _settings.GetAsync(cancellationToken);
+            var min = settings.WithdrawalMinAmount;
             if (request.Amount < min)
                 throw new ValidationException(nameof(Amount), ErrorMessages.WithdrawalTooSmall(min));
             if (await _service.Context.WithdrawalRequests.AnyAsync(w => w.WalletId == wallet.Id
                     && (w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Approved), cancellationToken))
                 throw new BadRequestException("You already have a withdrawal request in progress.");
+            if (await WalletAccess.NextWithdrawalOnAsync(_service.Context, wallet, settings, cancellationToken) is { } next)
+                throw new BadRequestException(ErrorMessages.WithdrawalTooSoon(settings.WithdrawalFarmerEveryDays, next));
             if (request.Amount > wallet.Balance)
                 throw new BadRequestException(ErrorMessages.InsufficientBalance);
 
             var withdrawal = new WithdrawalRequest
             {
                 Id = Guid.NewGuid(), WalletId = wallet.Id, RequestedBy = _service.CurrentUserId, Amount = Money.Round(request.Amount),
-                Method = request.Method, AccountNumber = request.AccountNumber.Trim(), AccountName = request.AccountName?.Trim(),
+                Method = request.Method, AccountNumber = request.AccountNumber.Trim(),
+                AccountNumberEnding = WithdrawalRequest.EndingOf(request.AccountNumber.Trim()), AccountName = request.AccountName?.Trim(),
                 Status = WithdrawalStatus.Pending
             };
             _service.Context.WithdrawalRequests.Add(withdrawal);

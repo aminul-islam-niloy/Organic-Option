@@ -31,6 +31,8 @@ public interface ICurrentUserService
     bool IsInRole(string role);
     string? UserIPAddress { get; }
     string? AuthenticationToken { get; }
+    /// <summary>Keycloak session of the access token (<c>sid</c>); null in the worker.</summary>
+    string? SessionId => null;
 }
 
 /// <summary>Generic mapper (reference pattern). Implement by subclassing <see cref="Models.BaseMapper{TSource,TDestination}"/>.</summary>

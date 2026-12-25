@@ -1,11 +1,18 @@
 using OrganicOption.Application.ApplicationLogic.AgreementLogic;
 using OrganicOption.Application.ApplicationLogic.CartLogic;
+using OrganicOption.Application.ApplicationLogic.CheckoutLogic;
+using OrganicOption.Application.ApplicationLogic.DeliveryLogic;
+using OrganicOption.Application.ApplicationLogic.RewardLogic;
 using OrganicOption.Application.ApplicationLogic.SupportLogic;
 using OrganicOption.Application.ApplicationLogic.EngagementLogic;
 using OrganicOption.Application.ApplicationLogic.JobLogic;
 using OrganicOption.Application.ApplicationLogic.OrderLogic;
+using OrganicOption.Application.ApplicationLogic.OrderRequestLogic;
 using OrganicOption.Application.ApplicationLogic.PaymentLogic;
 using OrganicOption.Application.ApplicationLogic.SaleLogic;
+using OrganicOption.Application.ApplicationLogic.SyncLogic;
+using OrganicOption.Application.ApplicationLogic.TopLogic;
+using OrganicOption.Application.Common;
 using OrganicOption.Shared.Mediator;
 
 namespace OrganicOption.Worker.Jobs;
@@ -32,6 +39,42 @@ internal sealed class UnpaidOrderExpiryJob : ScheduledJob
 
     protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
         services.GetRequiredService<IMediator>().Send(new ExpireUnpaidOrdersCommand(), cancellationToken);
+}
+
+/// <summary>Asks SSLCommerz about payments whose customer did not come back to the app (BR-106).</summary>
+internal sealed class WaitingPaymentJob : ScheduledJob
+{
+    public WaitingPaymentJob(IServiceScopeFactory scopeFactory, ILogger<WaitingPaymentJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "sales.waiting_payment_check";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(1);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new CheckWaitingPaymentsCommand(), cancellationToken);
+}
+
+/// <summary>Follows the refunds SSLCommerz accepted until the money is back (BR-106).</summary>
+internal sealed class RefundFollowJob : ScheduledJob
+{
+    public RefundFollowJob(IServiceScopeFactory scopeFactory, ILogger<RefundFollowJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "sales.refund_follow";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(10);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new FollowRefundsCommand(), cancellationToken);
+}
+
+/// <summary>Reminds the admins of bKash payments nobody checked within Payment.CheckReminderHours (BR-95).</summary>
+internal sealed class ManualPaymentReminderJob : ScheduledJob
+{
+    public ManualPaymentReminderJob(IServiceScopeFactory scopeFactory, ILogger<ManualPaymentReminderJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "sales.manual_payment_reminder";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(1);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new RemindManualPaymentsCommand(), cancellationToken);
 }
 
 /// <summary>Cancels orders a shop did not accept within Shop.AcceptTimeoutMinutes (BR-37).</summary>
@@ -106,6 +149,42 @@ internal sealed class SaleUpkeepJob : ScheduledJob
         services.GetRequiredService<IMediator>().Send(new RunSaleUpkeepCommand(), cancellationToken);
 }
 
+/// <summary>BR-91: tells the shops to pack an order for a chosen delivery time.</summary>
+internal sealed class ScheduledPackingJob : ScheduledJob
+{
+    public ScheduledPackingJob(IServiceScopeFactory scopeFactory, ILogger<ScheduledPackingJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "sales.scheduled_packing";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(1);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new RemindScheduledPackingCommand(), cancellationToken);
+}
+
+/// <summary>BR-93: bonuses for invitations and frequent orders, when the time for complaints is over.</summary>
+internal sealed class RewardJob : ScheduledJob
+{
+    public RewardJob(IServiceScopeFactory scopeFactory, ILogger<RewardJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "sales.rewards";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(1);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new RewardDeliveredOrdersCommand(), cancellationToken);
+}
+
+/// <summary>BR-46: ends request orders and shop offers whose time is over.</summary>
+internal sealed class OrderRequestExpiryJob : ScheduledJob
+{
+    public OrderRequestExpiryJob(IServiceScopeFactory scopeFactory, ILogger<OrderRequestExpiryJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "sales.order_request_expiry";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(1);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new ExpireOrderRequestsCommand(), cancellationToken);
+}
+
 /// <summary>Removes cart lines nobody touched for <c>Cart.KeepDays</c>. Holds need no job: they end by their time (BR-82).</summary>
 internal sealed class CartCleanupJob : ScheduledJob
 {
@@ -142,6 +221,34 @@ internal sealed class UnsignedAgreementJob : ScheduledJob
         services.GetRequiredService<IMediator>().Send(new PauseUnsignedCommand(), cancellationToken);
 }
 
+/// <summary>
+/// BE-102: small forms for pictures stored without them. Goes through all public pictures once after the worker starts, a few
+/// per tick, then rests: new uploads get theirs from the API.
+/// </summary>
+internal sealed class PictureVariantJob : ScheduledJob
+{
+    private const int BatchSize = 25;
+    private Queue<string>? _left;
+
+    public PictureVariantJob(IServiceScopeFactory scopeFactory, ILogger<PictureVariantJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "catalog.picture_variants";
+    protected override TimeSpan Interval => TimeSpan.FromSeconds(10);
+
+    protected override async Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        var mediator = services.GetRequiredService<IMediator>();
+        _left ??= new Queue<string>(await mediator.Send(new GetPublicPictureUrlsQuery(), cancellationToken));
+        if (_left.Count == 0) return 0;
+
+        var batch = _left.Take(BatchSize).ToList();
+        var made = await mediator.Send(new AddPictureVariantsCommand { Urls = batch }, cancellationToken);
+        // Only now: when the storage is down, the next tick tries the same ones again.
+        foreach (var _ in batch) _left.Dequeue();
+        return made;
+    }
+}
+
 /// <summary>Notification retention: read after 90 days, all after 180 days.</summary>
 internal sealed class NotificationRetentionJob : ScheduledJob
 {
@@ -152,4 +259,53 @@ internal sealed class NotificationRetentionJob : ScheduledJob
 
     protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
         services.GetRequiredService<IMediator>().Send(new PurgeOldNotificationsCommand(), cancellationToken);
+}
+
+/// <summary>BR-101: the list of changes from phones is kept for 90 days.</summary>
+internal sealed class SyncRetentionJob : ScheduledJob
+{
+    public SyncRetentionJob(IServiceScopeFactory scopeFactory, ILogger<SyncRetentionJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "identity.sync_retention";
+    protected override TimeSpan Interval => TimeSpan.FromHours(6);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new PurgeOldSyncOperationsCommand(), cancellationToken);
+}
+
+/// <summary>BR-102: deletes the photos of hand-overs after <c>Delivery.ProofKeepDays</c>.</summary>
+internal sealed class ProofPhotoRetentionJob : ScheduledJob
+{
+    public ProofPhotoRetentionJob(IServiceScopeFactory scopeFactory, ILogger<ProofPhotoRetentionJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "delivery.proof_photo_retention";
+    protected override TimeSpan Interval => TimeSpan.FromHours(1);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new PurgeOldProofPhotosCommand(), cancellationToken);
+}
+
+/// <summary>
+/// BR-108: once a day, from eight in the morning (nobody wants the message at night), the best shops and riders of the last days. The
+/// days of the reward are compared with the calendar, so nothing depends on the hour of this job.
+/// </summary>
+internal sealed class TopShopsAndRidersJob : ScheduledJob
+{
+    private const int FromHour = 8;
+    private DateOnly? _done;
+
+    public TopShopsAndRidersJob(IServiceScopeFactory scopeFactory, ILogger<TopShopsAndRidersJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "shop.top_shops_and_riders";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(10);
+
+    protected override async Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var today = BangladeshTime.DayOf(now);
+        if (_done == today || now < BangladeshTime.StartOf(today).AddHours(FromHour)) return 0;
+        var changed = await services.GetRequiredService<IMediator>().Send(new RateTopShopsAndRidersCommand(), cancellationToken);
+        _done = today; // a failed run is tried again at the next tick
+        return changed;
+    }
 }

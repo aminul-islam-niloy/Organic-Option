@@ -4,11 +4,12 @@ Needs: API on http://localhost:5001 + worker, Keycloak (realm organic-option), l
 Run:   python backend/tests/e2e/e2e_complaints.py "D:/Web Application/keycloak/.env"
 Creates a farmer, a rider and a customer (…@test.organicoption.local), delivers one order with a perishable and a
 returnable item, then: complaint → shop accepts → admin approves with a fine (wallet rows); return → goods back →
-refund minus return charge; dispute → admin rejects; third fine suspends the shop. The honey/oil category is made
-returnable for the run and restored afterwards.
+refund minus return charge; dispute → admin rejects; warning; refund without a fine; third fine suspends the shop.
+Goods an earlier complaint was decided about cannot be claimed again, and the shop hears every decision once. The
+honey/oil category is made returnable for the run and restored afterwards.
 """
 import json, sys, time, uuid, struct, zlib, urllib.request, urllib.error, urllib.parse
-from e2e_common import sign_agreement
+from e2e_common import code_of, sign_agreement
 sys.stdout.reconfigure(encoding="utf-8")
 
 API = "http://localhost:5001/api"
@@ -84,6 +85,12 @@ def balance(path, token):
     return call("GET", path, token=token)["balance"]
 
 
+def decisions(locale="en"):
+    """What the shop heard through 'complaint_decided_for_shop', newest first."""
+    page = call("POST", "Notification/GetAll", {"pageSize": 50}, token=F, locale=locale)
+    return [n["message"] for n in page["items"] if n["type"] == "complaint_decided_for_shop"]
+
+
 A = call("POST", "Authentication/Login", {"userName": "superadmin@organicoption.local", "password": env["ORGANIC_SUPERADMIN_PASSWORD"], "appType": "admin"})["accessToken"]
 cats = {c["slug"]: c for c in call("GET", "AdminCatalog/Categories", token=A)}
 honey = cats["honey-oil"]
@@ -124,7 +131,7 @@ try:
     addr = call("POST", "Profile/UpsertAddress", {"label": "home", "recipientName": "Cmp Customer", "phoneNumber": "01711000000",
                                                  "address": {"district": "Dhaka", "area": "Mirpur", "addressLine": "Section 6"},
                                                  "latitude": 23.8150, "longitude": 90.3650, "isDefault": True}, token=C)
-    call("POST", "CustomerCart/SetItem", {"productId": veg, "quantity": 4, "increment": False}, token=C)
+    call("POST", "CustomerCart/SetItem", {"productId": veg, "quantity": 6, "increment": False}, token=C)
     call("POST", "CustomerCart/SetItem", {"productId": hon, "quantity": 2, "increment": False}, token=C)
     quote = call("POST", "CustomerCheckout/Quote", {"target": {"addressId": addr}}, token=C)
     order = call("POST", "CustomerCheckout/PlaceOrder", {"target": {"addressId": addr}, "paymentMethod": "cash_on_delivery", "expectedTotal": quote["total"]}, token=C)
@@ -138,7 +145,8 @@ try:
     check("rider got the offer", bool(offer))
     call("POST", f'RiderOffer/Accept/{offer["offerId"]}', token=R)
     call("POST", f'FarmerOrder/Release/{so["shopOrderId"]}', token=F)
-    call("POST", "RiderDelivery/Confirm", {"deliveryId": call("GET", "RiderDelivery/Active", token=R)["deliveryId"]}, token=R)
+    active = call("GET", "RiderDelivery/Active", token=R)["deliveryId"]
+    call("POST", "RiderDelivery/Confirm", {"deliveryId": active, "otp": code_of(active)}, token=R)
     detail = call("GET", f'CustomerOrder/Get/{order["orderId"]}', token=C)
     check("delivered, canComplain, deadline set", detail["status"] == "delivered" and detail["canComplain"] and detail.get("complaintUntil"), detail.get("complaintUntil"))
     items = {i["productName"].split(" ")[1]: i for sp in detail["shopOrders"] for i in sp["items"]}
@@ -178,6 +186,10 @@ try:
     check("farmer wallet −100 refund −20 fine", balance("FarmerWallet/Get", F) == farmer0 - 120, balance("FarmerWallet/Get", F))
     tx = call("POST", "CustomerWallet/Transactions", {"pageSize": 10}, token=C)["items"]
     check("customer transaction: refund", tx and tx[0]["type"] == "refund", [t["type"] for t in tx])
+    check("a fine has its own message, no second one", not decisions(), decisions())
+    twice = call("POST", "CustomerComplaint/Create", {**base, "reason": "not_fresh", "items": [{"orderItemId": items["Spinach"]["id"], "quantity": 5}]},
+                 token=C, expect=400)
+    check("2 of 6 kg are decided: 5 kg refused, 4 left", "report 4 of" in json.dumps(twice), twice)
 
     print("== 2. return of a returnable item, customer's fault -> goods back -> refund minus return charge")
     c2 = call("POST", "CustomerComplaint/Create", {**base, "reason": "other", "note": "Changed my mind", "wantReturn": True,
@@ -202,14 +214,38 @@ try:
     call("POST", "FarmerComplaint/ConfirmReturn", {"complaintId": c2}, token=F, expect=400)
     step("second confirm refused (400)")
     check("… and the stock did not grow twice", stock() == before + 1)
+    check("an approved return has its own message, no second one", not decisions(), decisions())
 
-    print("== 3. dispute -> admin rejects; fines 2 and 3 -> shop suspended")
-    c3 = call("POST", "CustomerComplaint/Create", {**base, "reason": "short_weight", "items": [{"orderItemId": items["Spinach"]["id"], "quantity": 1}]}, token=C)
-    call("POST", "FarmerComplaint/Answer", {"complaintId": c3, "answer": "disputed", "note": "Weighed 4 kg at packing"}, token=F)
+    print("== 3. dispute -> admin rejects")
+    c3 = call("POST", "CustomerComplaint/Create", {**base, "reason": "short_weight", "items": [{**honey_line, "quantity": 1}]}, token=C)
+    call("POST", "FarmerComplaint/Answer", {"complaintId": c3, "answer": "disputed", "note": "Weighed the jar at packing"}, token=F)
     call("POST", "AdminComplaint/Decide", {"complaintId": c3, "approve": False}, token=A, expect=422)
     step("reject without a note refused (422)")
     call("POST", "AdminComplaint/Decide", {"complaintId": c3, "approve": False, "note": "Shop photo shows full weight"}, token=A)
     check("rejected", call("GET", f"CustomerComplaint/Get/{c3}", token=C)["status"] == "rejected")
+    heard = decisions()
+    check("the shop hears it, with the reason", len(heard) == 1 and "not accepted: Shop photo shows full weight" in heard[0], heard)
+    check("… in Bangla for a Bangla reader", "অভিযোগটি গ্রহণ করা হয়নি" in decisions("bn")[0], decisions("bn")[0])
+    again = call("POST", "CustomerComplaint/Create", {**base, "reason": "damaged", "items": [{**honey_line, "quantity": 1}]}, token=C, expect=409)
+    check("a rejected line cannot be sent again (409)", "already decided" in json.dumps(again), again)
+
+    print("== 4. warning, refund without a fine")
+    spinach_line = {"orderItemId": items["Spinach"]["id"], "quantity": 1}
+    before = balance("FarmerWallet/Get", F)
+    c4 = call("POST", "CustomerComplaint/Create", {**base, "reason": "damaged", "items": [spinach_line]}, token=C)
+    call("POST", "AdminComplaint/Decide", {"complaintId": c4, "approve": True, "fault": "shop", "refundAmount": 50, "shopAction": "warning", "note": "Pack it dry"}, token=A)
+    seen = call("GET", f"FarmerComplaint/Get/{c4}", token=F)
+    check("the shop sees the warning", seen["shopAction"] == "warning" and seen["fineAmount"] == 0, seen["shopAction"])
+    check("the customer does not", call("GET", f"CustomerComplaint/Get/{c4}", token=C).get("shopAction") is None)
+    heard = decisions()
+    check("one message: warning, refund, reason", len(heard) == 2 and "a warning and pays the refund of ৳50: Pack it dry" in heard[0], heard[0])
+    c5 = call("POST", "CustomerComplaint/Create", {**base, "reason": "damaged", "items": [spinach_line]}, token=C)
+    call("POST", "AdminComplaint/Decide", {"complaintId": c5, "approve": True, "fault": "shop", "refundAmount": 50}, token=A)
+    heard = decisions()
+    check("one message: the shop pays the refund", len(heard) == 3 and "your shop pays the refund of ৳50." in heard[0], heard[0])
+    check("farmer wallet −50 −50", balance("FarmerWallet/Get", F) == before - 100, balance("FarmerWallet/Get", F))
+
+    print("== 5. fines 2 and 3 -> shop suspended")
     for n in (2, 3):
         cx = call("POST", "CustomerComplaint/Create", {**base, "reason": "damaged", "items": [{"orderItemId": items["Spinach"]["id"], "quantity": 1}]}, token=C)
         call("POST", "AdminComplaint/Decide", {"complaintId": cx, "approve": True, "fault": "shop", "refundAmount": 50,
@@ -219,6 +255,9 @@ try:
     check("admin list filters by status", call("POST", "AdminComplaint/GetAll", {"pageSize": 50, "status": "rejected"}, token=A)["totalCount"] >= 1)
     notes = [n["type"] for n in call("POST", "Notification/GetAll", {"pageSize": 20}, token=F)["items"]]
     check("farmer notified (fined, suspended)", "shop_fined" in notes and "shop_suspended" in notes, notes[:6])
+    check("the fines brought no second message", len(decisions()) == 3, len(decisions()))
+    call("POST", "CustomerComplaint/Create", {**base, "reason": "damaged", "items": [spinach_line]}, token=C, expect=409)
+    step("all 6 kg decided: nothing left to claim (409)")
     print(f"\nPASSED {len(results)} steps")
 finally:
     set_returnable(honey_was_returnable)

@@ -61,6 +61,8 @@ public sealed class TransactionRunner : ITransactionRunner
         var actions = _afterCommit.ToList();
         _afterCommit.Clear();
         foreach (var action in actions) await action();
+        // A handler that joined this transaction could not send its messages before the commit.
+        await _notifications.DispatchPendingAsync(cancellationToken);
         return result;
     }
 

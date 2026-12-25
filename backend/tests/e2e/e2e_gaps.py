@@ -64,9 +64,9 @@ try:
     check("rider got the offer", offer is not None)
     delivery = call("POST", f"RiderOffer/Accept/{offer['offerId']}", token=R)
     call("POST", f"FarmerOrder/Release/{so['shopOrderId']}", token=F)
-    text = call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery, "cashCollected": o["total"] - 10}, token=R, expect=(400, 422), locale="bn")["errorMessage"]
+    text = call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery, "otp": code_of(delivery), "cashCollected": o["total"] - 10}, token=R, expect=(400, 422), locale="bn")["errorMessage"]
     check("less cash than the total refused, amount in Bangla digits", any(d in text for d in "১২৩৪৫৬৭৮৯"), text)
-    call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery, "cashCollected": o["total"]}, token=R)
+    call("POST", "RiderDelivery/Confirm", {"deliveryId": delivery, "otp": code_of(delivery), "cashCollected": o["total"]}, token=R)
     for period in ("daily", "weekly", "monthly", None):
         check(f"history '{period}' has it", call("POST", "RiderDelivery/History", {"period": period, "pageSize": 10}, token=R)["totalCount"] == 1)
     perf = call("GET", "RiderProfile/Performance?months=6", token=R)

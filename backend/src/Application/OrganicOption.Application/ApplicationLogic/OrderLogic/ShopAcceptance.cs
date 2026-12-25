@@ -20,6 +20,8 @@ namespace OrganicOption.Application.ApplicationLogic.OrderLogic;
 public class AcceptShopOrderCommand : IRequest<bool>
 {
     public Guid ShopOrderId { get; set; }
+    /// <summary>BR-96: with the hub the rider search waits until the goods are there. BR-105: the shop brings them itself, no search.</summary>
+    public DeliveryWay Way { get; set; } = DeliveryWay.RiderPicksUp;
 
     public class Handler : IRequestHandler<AcceptShopOrderCommand, bool>
     {
@@ -53,12 +55,7 @@ public class AcceptShopOrderCommand : IRequest<bool>
 
             shopOrder.Status = ShopOrderStatus.Preparing;
             shopOrder.AcceptedAt = DateTimeOffset.UtcNow;
-            // BR-48 freshness timer: perishable ("kacha mal") or cold goods must leave the shop quickly.
-            var fresh = await _service.Context.OrderItems.AnyAsync(i => i.ShopOrderId == shopOrder.Id
-                && _service.Context.Products.IgnoreQueryFilters().Any(p => p.Id == i.ProductId && (p.RequiresPreservation || !p.Category!.IsReturnable)),
-                cancellationToken);
-            if (fresh)
-                shopOrder.HandOverBy = shopOrder.AcceptedAt.Value.AddMinutes((await _settings.GetAsync(cancellationToken)).FreshHandOverMinutes);
+            await DeliveryLogic.DeliveryWays.SetAsync(_service.Context, await _settings.GetAsync(cancellationToken), shop, shopOrder, request.Way, cancellationToken);
             await _notifications.QueueAsync(new NotificationRequest(order.CustomerId, NotificationType.OrderAcceptedByShop,
                 new object?[] { order.OrderNo, shop.Name }, $"/orders/{order.Id}", nameof(Order), order.Id), cancellationToken);
             try
@@ -239,7 +236,7 @@ public class RemindOverdueHandOversCommand : IRequest<int>
         {
             var now = DateTimeOffset.UtcNow;
             var due = await _service.Context.ShopOrders
-                .Where(s => s.HandOverBy != null && s.HandOverBy < now && s.HandOverReminderAt == null && s.ReleasedAt == null
+                .Where(s => s.HandOverBy != null && s.HandOverBy < now && s.HandOverReminderAt == null && s.ReleasedAt == null && s.AtHubAt == null
                             && (s.Status == ShopOrderStatus.Preparing || s.Status == ShopOrderStatus.ReadyForPickup)
                             && s.Order!.Status != OrderStatus.Cancelled)
                 .OrderBy(s => s.HandOverBy).ThenBy(s => s.Id)

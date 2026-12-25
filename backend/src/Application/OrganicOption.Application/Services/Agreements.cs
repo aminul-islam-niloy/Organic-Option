@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.TopLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Common.Settings;
@@ -30,6 +31,8 @@ public sealed class AgreementStanding
     /// <summary>While <see cref="AgreementState.Due"/>: the moment from which the old signature is no longer enough (null = no hurry).</summary>
     public DateTimeOffset? SignBy { get; init; }
     public Guid? LastSignedId { get; init; }
+    /// <summary>BR-107: the shop of a hub: always 100 % for the platform, nothing to sign and nothing to change.</summary>
+    public bool IsFixed { get; init; }
     public decimal PercentToSign => Planned?.Percent ?? Percent;
     public DateTimeOffset PercentToSignFrom => Planned?.ValidFrom ?? PercentFrom;
 }
@@ -39,6 +42,9 @@ public interface IAgreements
 {
     /// <summary>The shop's commission or the rider's share (%) at <paramref name="at"/>.</summary>
     Task<decimal> PercentAsync(AgreementParty party, Guid ownerId, DateTimeOffset at, CancellationToken cancellationToken);
+
+    /// <summary>The commission (%) that counts for an order of this shop: the agreed one, for one of the best shops less <c>Top.ShopCommissionOff</c> (BR-108).</summary>
+    Task<decimal> OrderPercentAsync(Guid shopId, DateTimeOffset at, CancellationToken cancellationToken);
 
     /// <summary>Gives a new shop or rider the percent of the platform settings (added to the context, saved by the caller).</summary>
     Task AddFirstTermAsync(AgreementParty party, Guid ownerId, CancellationToken cancellationToken);
@@ -57,6 +63,9 @@ public interface IAgreements
 
 public sealed class Agreements : IAgreements
 {
+    /// <summary>BR-107: what a hub shop sells belongs to the platform.</summary>
+    public const decimal HubShopPercent = 100;
+
     private readonly ICoreDbContext _context;
     private readonly IPlatformSettings _settings;
 
@@ -71,19 +80,26 @@ public sealed class Agreements : IAgreements
         party == AgreementParty.Farmer ? next > current : next < current;
 
     public async Task<decimal> PercentAsync(AgreementParty party, Guid ownerId, DateTimeOffset at, CancellationToken cancellationToken) =>
-        await Terms(party, ownerId).Where(t => t.ValidFrom <= at)
+        await IsHubShopAsync(party, ownerId, cancellationToken) ? HubShopPercent
+        : await Terms(party, ownerId).Where(t => t.ValidFrom <= at)
             .OrderByDescending(t => t.ValidFrom).ThenByDescending(t => t.CreatedDateTime)
             .Select(t => (decimal?)t.Percent).FirstOrDefaultAsync(cancellationToken)
         ?? await StartPercentAsync(party, cancellationToken);
 
+    public async Task<decimal> OrderPercentAsync(Guid shopId, DateTimeOffset at, CancellationToken cancellationToken) => TopRules.Commission(
+        await PercentAsync(AgreementParty.Farmer, shopId, at, cancellationToken),
+        await _context.Shops.Where(s => s.Id == shopId).Select(s => s.TopUntil).FirstOrDefaultAsync(cancellationToken),
+        await _settings.GetAsync(cancellationToken), BangladeshTime.DayOf(at));
+
     public async Task AddFirstTermAsync(AgreementParty party, Guid ownerId, CancellationToken cancellationToken)
     {
-        if (await Terms(party, ownerId).AnyAsync(cancellationToken)) return;
+        if (await IsHubShopAsync(party, ownerId, cancellationToken) || await Terms(party, ownerId).AnyAsync(cancellationToken)) return;
         Add(party, ownerId, await StartPercentAsync(party, cancellationToken), DateTimeOffset.UtcNow, null);
     }
 
     public async Task ChangePercentAsync(AgreementParty party, Guid ownerId, decimal percent, DateTimeOffset from, string? note, CancellationToken cancellationToken)
     {
+        if (await IsHubShopAsync(party, ownerId, cancellationToken)) return;
         var now = DateTimeOffset.UtcNow;
         foreach (var planned in await Terms(party, ownerId).AsTracking().Where(t => t.ValidFrom > now).ToListAsync(cancellationToken))
             planned.WithdrawnAt = now;
@@ -103,6 +119,8 @@ public sealed class Agreements : IAgreements
         var texts = await _context.AgreementTexts.AsNoTracking().Where(t => t.Party == party && t.PublishedAt != null)
             .OrderByDescending(t => t.Version).ToListAsync(cancellationToken);
         var newest = texts.First();
+        if (await IsHubShopAsync(party, ownerId, cancellationToken))
+            return new AgreementStanding { Percent = HubShopPercent, PercentFrom = now, Text = newest, State = AgreementState.Signed, IsFixed = true };
         var needed = texts.FirstOrDefault(t => t.ValidFrom <= now)?.Version ?? 0;
 
         var last = await Signed(party, ownerId).OrderByDescending(s => s.SignedAt)
@@ -133,6 +151,10 @@ public sealed class Agreements : IAgreements
         if (!await MayWorkAsync(party, ownerId, cancellationToken))
             throw new ForbiddenException(party == AgreementParty.Farmer ? ErrorMessages.AgreementNeededToSell : ErrorMessages.AgreementNeededToRide);
     }
+
+    private Task<bool> IsHubShopAsync(AgreementParty party, Guid ownerId, CancellationToken cancellationToken) => party == AgreementParty.Farmer
+        ? _context.Shops.AnyAsync(s => s.Id == ownerId && s.OwnHubId != null, cancellationToken)
+        : Task.FromResult(false);
 
     private async Task<decimal> StartPercentAsync(AgreementParty party, CancellationToken cancellationToken)
     {

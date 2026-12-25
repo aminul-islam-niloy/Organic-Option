@@ -119,14 +119,17 @@ internal static class SaleQueries
         return items.GroupBy(i => i.SaleId!.Value).Select(g => new SoldRow(g.Key, g.Sum(i => i.SaleQuantity)));
     }
 
+    /// <summary>Without the sold out ones.</summary>
+    public static IQueryable<ProductSale> WithSomethingLeft(this IQueryable<ProductSale> sales, ICoreDbContext context) =>
+        sales.Where(s => s.QuantityLimit == null
+                         || (context.OrderItems.Where(i => i.SaleId == s.Id && i.ShopOrder!.Status != ShopOrderStatus.Cancelled).Sum(i => (decimal?)i.SaleQuantity) ?? 0)
+                         < s.QuantityLimit);
+
     /// <summary>Products that can be had for a sale price now (for the lists).</summary>
     public static async Task<List<Guid>> ProductIdsAsync(ICoreDbContext context, Guid? campaignId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var sales = context.ProductSales.AsNoTracking().Running(now);
         if (campaignId is { } campaign) sales = sales.Where(s => s.CampaignId == campaign);
-        return await sales.Where(s => s.QuantityLimit == null
-                                      || (context.OrderItems.Where(i => i.SaleId == s.Id && i.ShopOrder!.Status != ShopOrderStatus.Cancelled).Sum(i => (decimal?)i.SaleQuantity) ?? 0)
-                                      < s.QuantityLimit)
-            .OrderBy(s => s.EndsAt).Select(s => s.ProductId).Take(5000).ToListAsync(cancellationToken);
+        return await sales.WithSomethingLeft(context).OrderBy(s => s.EndsAt).Select(s => s.ProductId).Take(5000).ToListAsync(cancellationToken);
     }
 }

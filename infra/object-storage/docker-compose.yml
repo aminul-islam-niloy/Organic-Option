@@ -4,6 +4,8 @@
 #
 #   cd infra/object-storage && docker compose up -d
 #   S3 endpoint:  http://localhost:8333   (bucket "organic-option", public read, created by the API on first upload)
+#   Bucket "organic-option-private" (signatures, photos of a hand-over): no public read, only the API reads it.
+#   On a server: never make that second bucket public.
 #   Capacity: limited only by the disk that holds the Docker volume "organic-seaweedfs-data".
 services:
   seaweedfs:

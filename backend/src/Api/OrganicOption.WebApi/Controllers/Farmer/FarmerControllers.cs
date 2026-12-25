@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using OrganicOption.Application.ApplicationLogic.DeliveryLogic;
+using OrganicOption.Application.ApplicationLogic.HubLogic;
 using OrganicOption.Application.ApplicationLogic.InventoryLogic;
 using OrganicOption.Application.ApplicationLogic.OrderLogic;
 using OrganicOption.Application.ApplicationLogic.ProductLogic;
@@ -28,6 +30,10 @@ public class FarmerShopController : BaseController
     /// <summary>The farmer's own shop; 204 (no content) while the farmer has none yet (onboarding).</summary>
     [HttpGet]
     public async Task<ActionResult<ShopDetailModel?>> Get(CancellationToken ct) => Ok(await Mediator.Send(new GetMyShopQuery(), ct));
+
+    /// <summary>BR-96: the collection hub of the shop; 204 (no content) when it has none.</summary>
+    [HttpGet]
+    public async Task<ActionResult<HubModel?>> Hub(CancellationToken ct) => Ok(await Mediator.Send(new GetMyShopHubQuery(), ct));
 
     [HttpPost]
     public async Task<ActionResult<Guid>> Save(SaveMyShopCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
@@ -138,10 +144,35 @@ public class FarmerOrderController : BaseController
     public async Task<ActionResult<FarmerShopOrderModel>> Get(Guid shopOrderId, CancellationToken ct) =>
         Ok(await Mediator.Send(new GetMyShopOrderQuery { ShopOrderId = shopOrderId }, ct));
 
-    /// <summary>Accept a new order (BR-37); the rider search starts when every shop of the order accepted.</summary>
+    /// <summary>
+    /// Accept a new order (BR-37); the rider search starts when every shop of the order accepted. With <c>bring_to_hub</c> it
+    /// waits until the goods are at the shop's hub (BR-96), with <c>shop_delivers</c> no rider is searched (BR-105).
+    /// </summary>
     [HttpPost("{shopOrderId:guid}")]
-    public async Task<ActionResult<bool>> Accept(Guid shopOrderId, CancellationToken ct) =>
-        Ok(await Mediator.Send(new AcceptShopOrderCommand { ShopOrderId = shopOrderId }, ct));
+    public async Task<ActionResult<bool>> Accept(Guid shopOrderId, CancellationToken ct, [FromQuery] DeliveryWay way = DeliveryWay.RiderPicksUp) =>
+        Ok(await Mediator.Send(new AcceptShopOrderCommand { ShopOrderId = shopOrderId, Way = way }, ct));
+
+    /// <summary>"The rider comes to me", "I bring it to the hub" (BR-96) or "I deliver it myself" (BR-105), until a rider has the order.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> SetDeliveryWay(SetDeliveryWayCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>BR-105: I leave with the goods now.</summary>
+    [HttpPost("{shopOrderId:guid}")]
+    public async Task<ActionResult<bool>> StartDelivery(Guid shopOrderId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new StartShopDeliveryCommand { ShopOrderId = shopOrderId }, ct));
+
+    /// <summary>BR-105: the customer has the goods and told me the code.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> ConfirmDelivery(ConfirmShopDeliveryCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>BR-105: I could not deliver it; an admin decides what happens.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> DeliveryFailed(ReportShopDeliveryFailureCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>BR-96: the goods are at the hub now.</summary>
+    [HttpPost("{shopOrderId:guid}")]
+    public async Task<ActionResult<bool>> MarkAtHub(Guid shopOrderId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new MarkShopOrderAtHubCommand { ShopOrderId = shopOrderId }, ct));
 
     /// <summary>Reject a new order with a reason; the whole order is cancelled and the customer told why.</summary>
     [HttpPost]

@@ -69,6 +69,8 @@ public class GetFarmerReportQuery : ReportRequest, IRequest<ReportModel>
                     return await ReportSources.WithdrawalsAsync(context, request, table, shop.OwnerUserId, WalletOwnerType.Farmer, shop.Name, details, cancellationToken);
                 case ReportKind.Products:
                     return await ReportSources.ProductsAsync(context, request, table, shop.Id, shop.Name, details, cancellationToken);
+                case ReportKind.Complaints:
+                    return await ReportSources.ComplaintsAsync(context, request, table, shop.Id, shop.Name, details, cancellationToken);
                 case ReportKind.StockMovements:
                 {
                     var rows = await context.StockMovements.AsNoTracking()

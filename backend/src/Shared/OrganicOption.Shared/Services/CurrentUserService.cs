@@ -47,4 +47,6 @@ public sealed class CurrentUserService : ICurrentUserService
     }
 
     public string? AuthenticationToken => _httpContextAccessor.HttpContext?.Request.Headers.Authorization.ToString();
+
+    public string? SessionId => User?.FindFirstValue("sid");
 }

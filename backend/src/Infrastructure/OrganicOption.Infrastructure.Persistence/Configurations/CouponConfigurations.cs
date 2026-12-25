@@ -13,6 +13,7 @@ public class CouponConfiguration : IEntityTypeConfiguration<Coupon>
             t.HasCheckConstraint("CK_Coupons_Period", "\"EndsAt\" > \"StartsAt\"");
             t.HasCheckConstraint("CK_Coupons_Value", "\"Value\" >= 0 AND (\"Kind\" <> 'percent' OR \"Value\" BETWEEN 1 AND 100)");
             t.HasCheckConstraint("CK_Coupons_Payer", "\"PaidBy\" <> 'shop' OR (\"ShopId\" IS NOT NULL AND \"Kind\" <> 'free_delivery')");
+            t.HasCheckConstraint("CK_Coupons_VipOnly", "NOT \"VipOnly\" OR \"PaidBy\" = 'shop'");
         });
         entity.HasGuidKey();
         entity.ConfigureAudit();

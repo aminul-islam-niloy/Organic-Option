@@ -60,6 +60,9 @@ public sealed class PublicCacheInvalidationInterceptor : SaveChangesInterceptor
                 case ProductCategory or ProductTag or DeliveryChargeRule or SaleCampaign or ProductSale:
                     _pending.Add(PublicCacheTags.Catalog);
                     break;
+                case Shop when entry.State == EntityState.Modified && entry.Property(nameof(Shop.ShownToCustomers)).IsModified: // BR-107: hidden at once
+                    _pending.Add(PublicCacheTags.Catalog);
+                    break;
                 case BlogPost or MarketPrice or ContentPage or FaqItem or AgriInputPrice:
                     _pending.Add(PublicCacheTags.Content);
                     break;

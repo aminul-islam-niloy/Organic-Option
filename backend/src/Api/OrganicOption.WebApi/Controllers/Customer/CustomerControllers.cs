@@ -2,6 +2,7 @@ using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using Microsoft.AspNetCore.Mvc;
 using OrganicOption.Application.ApplicationLogic.CartLogic;
 using OrganicOption.Application.ApplicationLogic.CheckoutLogic;
+using OrganicOption.Application.ApplicationLogic.RewardLogic;
 using OrganicOption.Application.ApplicationLogic.EngagementLogic;
 using OrganicOption.Application.ApplicationLogic.OrderLogic;
 using OrganicOption.Application.ApplicationLogic.PaymentLogic;
@@ -36,6 +37,10 @@ public class CustomerCartController : BaseController
 [AuthorizeCustomer]
 public class CustomerCheckoutController : BaseController
 {
+    /// <summary>Delivery times for the goods in the cart (BR-91).</summary>
+    [HttpGet]
+    public async Task<ActionResult<DeliverySlotsModel>> Slots(CancellationToken ct) => Ok(await Mediator.Send(new GetDeliverySlotsQuery(), ct));
+
     [HttpPost]
     public async Task<ActionResult<CheckoutQuoteModel>> Quote(GetCheckoutQuoteQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
 
@@ -58,6 +63,14 @@ public class CustomerOrderController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> Cancel(CancelMyOrderCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
+    /// <summary>
+    /// BR-102: "I have received the goods". Customer, rider and admin see it; without a code it moves no money. With the code the rider shows
+    /// (<c>riderCode</c>) the delivery is confirmed. The body can be left out. Pressed twice the first time stays.
+    /// </summary>
+    [HttpPost("{id:guid}")]
+    public async Task<ActionResult<OrderReceivedModel>> Received(Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] OrderReceivedRequest? body,
+        CancellationToken ct) => Ok(await Mediator.Send(new ConfirmOrderReceivedCommand { OrderId = id, RiderCode = body?.RiderCode }, ct));
+
     /// <summary>BR-02a: ask to cancel an order a shop already accepted; the shop or an admin answers.</summary>
     [HttpPost]
     public async Task<ActionResult<bool>> RequestCancel(RequestCancelMyOrderCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
@@ -71,6 +84,14 @@ public class CustomerOrderController : BaseController
 [AuthorizeCustomer]
 public class CustomerPaymentController : BaseController
 {
+    /// <summary>Which ways to pay work today; the checkout shows the others as "coming soon".</summary>
+    [HttpGet]
+    public async Task<ActionResult<PaymentOptionsModel>> Options(CancellationToken ct) => Ok(await Mediator.Send(new GetPaymentOptionsQuery(), ct));
+
+    /// <summary>BR-95: the customer paid in the bKash app and sends the transaction ID.</summary>
+    [HttpPost]
+    public async Task<ActionResult<PaymentStatusModel>> SubmitManual(SubmitManualPaymentCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
     [HttpPost("{orderId:guid}")]
     public async Task<ActionResult<PaymentSessionModel>> CreateSession(Guid orderId, CancellationToken ct) =>
         Ok(await Mediator.Send(new CreatePaymentSessionCommand { OrderId = orderId }, ct));
@@ -132,6 +153,17 @@ public class CustomerComplaintController : BaseController
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ComplaintDetailModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetMyComplaintQuery { Id = id }, ct));
+}
+
+/// <summary>Invitation code and the card for frequent orders (BR-93).</summary>
+[AuthorizeCustomer]
+public class CustomerRewardController : BaseController
+{
+    [HttpGet]
+    public async Task<ActionResult<CustomerRewardModel>> Get(CancellationToken ct) => Ok(await Mediator.Send(new GetMyRewardsQuery(), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> UseCode(UseReferralCodeCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 }
 
 /// <summary>The customer's wallet: refunds from complaints / returns (BR-44) and cancelled paid orders.</summary>

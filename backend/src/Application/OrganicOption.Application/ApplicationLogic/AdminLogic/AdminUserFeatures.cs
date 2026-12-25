@@ -101,6 +101,7 @@ public class SetUserStatusCommand : IRequest<bool>
             {
                 await _service.Context.RiderProfiles.Where(r => r.UserId == user.Id)
                     .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsOnShift, false), cancellationToken);
+                await CloseShopAsync(_service.Context, user.Id, cancellationToken);
                 await _notifications.QueueAsync(string.IsNullOrWhiteSpace(request.Reason)
                     ? new NotificationRequest(user.Id, NotificationType.AccountSuspended, Array.Empty<object?>())
                     : new NotificationRequest(user.Id, NotificationType.AccountSuspendedWithReason, new object?[] { request.Reason.Trim() }), cancellationToken);
@@ -110,6 +111,12 @@ public class SetUserStatusCommand : IRequest<bool>
             await _service.Context.SaveChangesAsync(cancellationToken);
             await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
+        }
+
+        /// <summary>A farmer who cannot sign in cannot answer orders: the shop takes none until the farmer opens it again.</summary>
+        internal static async Task CloseShopAsync(ICoreDbContext context, Guid ownerId, CancellationToken cancellationToken)
+        {
+            foreach (var shop in await context.Shops.Where(s => s.OwnerUserId == ownerId && s.IsOpen).ToListAsync(cancellationToken)) shop.IsOpen = false;
         }
     }
 }
@@ -156,6 +163,8 @@ public class SetUserRoleCommand : IRequest<UserRoles>
                 user.Roles &= ~flag;
                 if (request.AppType == AppType.Rider)
                     foreach (var rider in await _service.Context.RiderProfiles.Where(r => r.UserId == user.Id && r.IsOnShift).ToListAsync(cancellationToken)) rider.IsOnShift = false;
+                if (request.AppType == AppType.Farmer)
+                    await SetUserStatusCommand.Handler.CloseShopAsync(_service.Context, user.Id, cancellationToken);
             }
             await _service.Context.SaveChangesAsync(cancellationToken);
             return user.Roles;
@@ -345,7 +354,8 @@ public class GetVerificationQueueQuery : PagedRequest, IRequest<PagedResult<Veri
                         CreatedDateTime = f.CreatedDateTime, ReviewedAt = f.ReviewedAt, RejectionReason = f.RejectionReason,
                         ReviewedByName = _service.Context.UserProfiles.Where(u => u.Id == f.ReviewedBy).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault(),
                         ShopName = _service.Context.Shops.Where(sh => sh.OwnerUserId == f.UserId).Select(sh => sh.Name).FirstOrDefault(),
-                        Percent = _service.Context.CommissionTerms.Where(t => t.Shop!.OwnerUserId == f.UserId && t.WithdrawnAt == null && t.ValidFrom <= now)
+                        Percent = _service.Context.Shops.Any(sh => sh.OwnerUserId == f.UserId && sh.OwnHubId != null) ? Agreements.HubShopPercent // BR-107
+                            : _service.Context.CommissionTerms.Where(t => t.Shop!.OwnerUserId == f.UserId && t.WithdrawnAt == null && t.ValidFrom <= now)
                             .OrderByDescending(t => t.ValidFrom).Select(t => (decimal?)t.Percent).FirstOrDefault(),
                         AgreementSignedAt = _service.Context.SignedAgreements.Where(a => a.Shop!.OwnerUserId == f.UserId).Max(a => (DateTimeOffset?)a.SignedAt)
                     })
@@ -425,7 +435,9 @@ public class ReviewVerificationCommand : IRequest<bool>
                     : request.Decision == VerificationStatus.Suspended ? ShopStatus.Suspended : ShopStatus.PendingApproval;
                 if (await _service.Context.Shops.FirstOrDefaultAsync(s => s.OwnerUserId == userId, cancellationToken) is { } shop)
                 {
-                    shop.Status = newShopStatus;
+                    // BR-107: the hub of this shop may be switched off; then the shop stays closed until an admin opens both.
+                    shop.Status = newShopStatus == ShopStatus.Active && shop.IsHubShop && !await _service.Context.Hubs.AnyAsync(h => h.Id == shop.OwnHubId && h.IsActive, cancellationToken)
+                        ? ShopStatus.Closed : newShopStatus;
                     if (await SetPercentAsync(request, AgreementParty.Farmer, shop.Id, approvedBefore, cancellationToken))
                     {
                         route = "/agreement";
@@ -440,7 +452,7 @@ public class ReviewVerificationCommand : IRequest<bool>
             else
             {
                 var rider = await _service.Context.RiderProfiles.FirstOrDefaultAsync(r => r.Id == request.ProfileId, cancellationToken)
-                            ?? throw new NotFoundException(ErrorMessages.RiderProfileRequired);
+                            ?? throw new NotFoundException(ErrorMessages.RiderNotFound);
                 var approvedBefore = rider.VerificationStatus == VerificationStatus.Approved;
                 rider.VerificationStatus = request.Decision;
                 rider.ReviewedBy = _service.CurrentUserId;
@@ -489,11 +501,26 @@ public class AdminShopModel
     public decimal AverageRating { get; set; }
     public decimal Revenue { get; set; }
     public DateTimeOffset CreatedDateTime { get; set; }
+    /// <summary>BR-90: first day among the featured shops; null = not featured.</summary>
+    public DateOnly? FeaturedFrom { get; set; }
+    /// <summary>Last day among the featured shops; null = no end.</summary>
+    public DateOnly? FeaturedUntil { get; set; }
+    public int FeaturedOrder { get; set; }
+    /// <summary>BR-96: the collection hub the shop may use.</summary>
+    public Guid? HubId { get; set; }
+    public string? HubName { get; set; }
+    public string? HubNameBn { get; set; }
+    /// <summary>BR-107: the own shop of that hub: no reviews, commission always 100 %.</summary>
+    public bool IsHubShop { get; set; }
+    /// <summary>BR-107: false = customers see neither the shop nor its products.</summary>
+    public bool ShownToCustomers { get; set; }
 }
 
 public class GetShopsForAdminQuery : PagedRequest, IRequest<PagedResult<AdminShopModel>>
 {
     public ShopStatus? Status { get; set; }
+    /// <summary>BR-90: only shops that are featured now or planned to be, in the order customers see them.</summary>
+    public bool Featured { get; set; }
 
     public class Handler : IRequestHandler<GetShopsForAdminQuery, PagedResult<AdminShopModel>>
     {
@@ -504,6 +531,11 @@ public class GetShopsForAdminQuery : PagedRequest, IRequest<PagedResult<AdminSho
         {
             var query = _service.Context.Shops.AsNoTracking();
             if (request.Status is { } s) query = query.Where(x => x.Status == s);
+            if (request.Featured)
+            {
+                var today = BangladeshTime.Today;
+                query = query.Where(x => x.FeaturedFrom != null && (x.FeaturedUntil == null || x.FeaturedUntil >= today));
+            }
             if (!string.IsNullOrWhiteSpace(request.SearchValue))
             {
                 // Shop name, phone or place, or the owner's name, e-mail or phone. The owners are looked up first: one
@@ -516,11 +548,17 @@ public class GetShopsForAdminQuery : PagedRequest, IRequest<PagedResult<AdminSho
                 query = query.Where(x => EF.Functions.ILike(x.Name, term) || EF.Functions.ILike(x.ContactPhone!, term)
                     || EF.Functions.ILike(x.Address.District!, term) || EF.Functions.ILike(x.Address.Area!, term) || owners.Contains(x.OwnerUserId));
             }
-            return await query.OrderByDescending(x => x.CreatedDateTime).ThenBy(x => x.Id)
+            var ordered = request.Featured
+                ? query.OrderBy(x => x.FeaturedOrder).ThenBy(x => x.Name).ThenBy(x => x.Id)
+                : query.OrderByDescending(x => x.CreatedDateTime).ThenBy(x => x.Id);
+            return await ordered
                 .Select(x => new AdminShopModel
                 {
                     Id = x.Id, Name = x.Name, OwnerName = x.Owner!.FirstName + " " + x.Owner.LastName, ContactPhone = x.ContactPhone,
                     Status = x.Status, IsOpen = x.IsOpen, District = x.Address.District, AverageRating = x.AverageRating, CreatedDateTime = x.CreatedDateTime,
+                    FeaturedFrom = x.FeaturedFrom, FeaturedUntil = x.FeaturedUntil, FeaturedOrder = x.FeaturedOrder,
+                    HubId = x.HubId, HubName = x.Hub != null ? x.Hub.Name : null, HubNameBn = x.Hub != null ? x.Hub.NameBn : null,
+                    IsHubShop = x.OwnHubId != null, ShownToCustomers = x.ShownToCustomers,
                     ProductCount = x.Products.Count(p => p.Status == ProductStatus.Active),
                     Revenue = _service.Context.ShopOrders.Where(so => so.ShopId == x.Id && so.Status == ShopOrderStatus.Delivered).Sum(so => (decimal?)so.FarmerEarning) ?? 0
                 })
@@ -555,6 +593,8 @@ public class SetShopStatusCommand : IRequest<bool>
             if (request.Status == ShopStatus.Active && !await _service.Context.FarmerProfiles
                     .AnyAsync(f => f.UserId == shop.OwnerUserId && f.VerificationStatus == VerificationStatus.Approved, cancellationToken))
                 throw new BadRequestException(ErrorMessages.ShopFarmerNotApproved);
+            if (request.Status == ShopStatus.Active && shop.IsHubShop && !await _service.Context.Hubs.AnyAsync(h => h.Id == shop.OwnHubId && h.IsActive, cancellationToken))
+                throw new BadRequestException(ErrorMessages.HubSwitchedOff); // BR-107
             shop.Status = request.Status;
 
             var notice = request.Status switch
@@ -581,6 +621,50 @@ public class SetShopStatusCommandValidator : AbstractValidator<SetShopStatusComm
         RuleFor(x => x.Status).IsInEnum();
         RuleFor(x => x.Reason).NotEmpty().MinimumLength(5).MaximumLength(500)
             .When(x => x.Status is ShopStatus.Suspended or ShopStatus.Closed);
+    }
+}
+
+/// <summary>BR-90: puts a shop among the featured shops for some days, changes the days or the place, or takes it out.</summary>
+public class SetShopFeaturedCommand : IRequest<bool>
+{
+    public Guid ShopId { get; set; }
+    /// <summary>First day in Bangladesh; null takes the shop out of the featured shops at once.</summary>
+    public DateOnly? From { get; set; }
+    /// <summary>Last day, that day included; null = no end.</summary>
+    public DateOnly? Until { get; set; }
+    /// <summary>Place in the row, lowest first; shops with the same number are sorted by distance.</summary>
+    public int Order { get; set; }
+
+    public class Handler : IRequestHandler<SetShopFeaturedCommand, bool>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        /// <summary>True when customers see the shop as featured now.</summary>
+        public async Task<bool> Handle(SetShopFeaturedCommand request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.Context.Shops.FirstOrDefaultAsync(s => s.Id == request.ShopId, cancellationToken) ?? throw new NotFoundException(ErrorMessages.ShopNotFound);
+            if (request.From is not null && shop.Status != ShopStatus.Active) throw new BadRequestException(ErrorMessages.FeaturedNeedsActive);
+            if (request.From is not null && !shop.ShownToCustomers) throw new BadRequestException(ErrorMessages.FeaturedNeedsShown); // BR-107
+            shop.FeaturedFrom = request.From;
+            shop.FeaturedUntil = request.From is null ? null : request.Until;
+            shop.FeaturedOrder = request.From is null ? 0 : request.Order;
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            return shop.FeaturedFrom <= BangladeshTime.Today;
+        }
+    }
+}
+
+public class SetShopFeaturedCommandValidator : AbstractValidator<SetShopFeaturedCommand>
+{
+    public const int MaxOrder = 999;
+
+    public SetShopFeaturedCommandValidator()
+    {
+        RuleFor(x => x.ShopId).NotEmpty();
+        RuleFor(x => x.Until).Must((command, until) => until is null || (until >= BangladeshTime.Today && until >= command.From))
+            .When(x => x.From is not null).WithMessage(ErrorMessages.FeaturedPeriod);
+        RuleFor(x => x.Order).InclusiveBetween(0, MaxOrder);
     }
 }
 
@@ -618,6 +702,9 @@ public class GetShopForAdminQuery : IRequest<AdminShopDetailModel>
                 {
                     Id = x.Id, Name = x.Name, OwnerName = x.Owner!.FirstName + " " + x.Owner.LastName, ContactPhone = x.ContactPhone,
                     Status = x.Status, IsOpen = x.IsOpen, District = x.Address.District, AverageRating = x.AverageRating, CreatedDateTime = x.CreatedDateTime,
+                    FeaturedFrom = x.FeaturedFrom, FeaturedUntil = x.FeaturedUntil, FeaturedOrder = x.FeaturedOrder,
+                    HubId = x.HubId, HubName = x.Hub != null ? x.Hub.Name : null, HubNameBn = x.Hub != null ? x.Hub.NameBn : null,
+                    IsHubShop = x.OwnHubId != null, ShownToCustomers = x.ShownToCustomers,
                     ProductCount = x.Products.Count(p => p.Status == ProductStatus.Active),
                     Revenue = _service.Context.ShopOrders.Where(so => so.ShopId == x.Id && so.Status == ShopOrderStatus.Delivered).Sum(so => (decimal?)so.FarmerEarning) ?? 0,
                     OwnerUserId = x.OwnerUserId, OwnerEmail = x.Owner.Email, OwnerPhone = x.Owner.PhoneNumber,

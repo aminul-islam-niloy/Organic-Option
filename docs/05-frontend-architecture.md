@@ -27,7 +27,7 @@ organic-option-web-apps/
    │  ├─ lookup/                     # OptionSetService (Lookup/Options cache per locale)
    │  ├─ pipes/                      # taka (৳), appDate (Asia/Dhaka), localNumber, optionLabel — Bangla digits in bn
    │  ├─ realtime/                   # NotificationHubService (SignalR /hubs/notify) — stub
-   │  ├─ push/                       # DeviceRegistrationService (Device/Register) — stub
+   │  ├─ push/                       # PushNotificationService (browser: Firebase + push-sw.js; phone: Capacitor), DeviceRegistrationService
    │  ├─ location/                   # LocationService (Capacitor Geolocation, Profile/UpdateLocation)
    │  └─ provide-organic-core.ts     # provideOrganicCore(environment, { notifier })
    ├─ application-share/             # shared UI
@@ -36,9 +36,9 @@ organic-option-web-apps/
    │  ├─ zorro/                      # NzMessageNotifier, shared ng-zorro icons
    │  ├─ ionic/                      # Ionic-only: responsive shell, login wrapper, account page, toast notifier
    │  └─ styles/                     # _theme.scss (tokens, ng-zorro vars), _ionic-theme.scss
-   ├─ customer-app/                  # Ionic app — port 4201, appId com.organicoption.customer, capacitor.config.ts
-   ├─ farmer-app/                    # Ionic app — port 4202, appId com.organicoption.farmer
-   ├─ rider-app/                     # Ionic app — port 4203, appId com.organicoption.rider
+   ├─ customer-app/                  # Ionic app — port 4201, appId com.organicoptions.customer, capacitor.config.ts
+   ├─ farmer-app/                    # Ionic app — port 4202, appId com.organicoptions.farmer
+   ├─ rider-app/                     # Ionic app — port 4203, appId com.organicoptions.rider
    └─ admin-app/                     # Web app  — port 4204 (ng-zorro layout, no Ionic)
 ```
 
@@ -55,7 +55,7 @@ npm run start:rider      # ng serve rider-app    --port 4203
 npm run start:admin      # ng serve admin-app    --port 4204
 npm run build:<app>      # ng build <app> -c production → dist/<app>
 npm run build:all
-cd projects/<app> && npx cap add android && npx cap sync android
+# Android / iPhone projects: later (tracker OI-07)
 ```
 
 ## 2. Technology (versions pinned exactly, 2026-12-04)
@@ -126,8 +126,8 @@ search terms) is in `features/category/category-scenes.ts`; an unknown slug gets
 Routes: `/category/:slug` (C3 scene → shops selling the item → products), `/shops/:id` (tabs products/about/
 reviews/delivery), `/products/:id` (tabs details/shop/delivery/more from this shop).
 **Delivery estimate.** `GET api/Lookup/DeliveryCharges` + `application-core/pricing/delivery-charge.ts`
-(`estimateDelivery`, `baseDeliveryCharge`) mirror the API's `DeliveryChargeCalculator`; the checkout quote stays
-authoritative. `CatalogReferenceStore` caches categories and tiers for all pages.
+(`baseDeliveryCharge`) give the charge by distance for shop cards. The live charge of the cart and the product page comes from
+`PublicCatalog/DeliveryEstimate` through `DeliveryEstimateStore` (BR-89); the checkout quote is final. `CatalogReferenceStore` caches categories and tiers for all pages.
 
 **Location (customer).** `LocationService.start()` runs at app start: restores the last fix, asks for the position
 (Capacitor Geolocation — the native permission prompt on device, the browser prompt on web), and locates again when
@@ -135,6 +135,17 @@ the app resumes or the tab becomes visible if the fix is older than 5 minutes. H
 to ~100 m) for nearby shops, distances and `nearest` sorting; when signed in, `Profile/UpdateLocation` is called
 whenever the user has moved 100 m or more. Each app sets its `appType` (`customer|farmer|rider|admin`) in its environment,
 used by login/refresh and by the role guard.
+
+**Location (rider, in the background, BR-43).** In the installed app `LocationTracker` follows the shift and shares the
+position also when the phone is locked (`@capgo/background-geolocation`, loaded on phones only); in a browser the page has to
+stay open. Not tested on a phone yet. Needed for the native build later; details, store texts and the test list are in
+`projects/rider-app/NATIVE-LOCATION.md`:
+- Android: permissions (location, foreground service of type `location`, notifications, wake lock) come with the plugin; do
+  not add `ACCESS_BACKGROUND_LOCATION`. Own parts: a white notification icon `drawable/ic_stat_rider`, its colour and the
+  channel name (en, bn) in `strings.xml`. `android.useLegacyBridge` stays `true`. SDK platform 37.
+- iPhone: `NSLocationWhenInUseUsageDescription`, `NSLocationAlwaysAndWhenInUseUsageDescription` and the background mode
+  `location` in `Info.plist`.
+- Google Play asks for a foreground service declaration with a video, the App Store for a review note.
 
 ## 4. Auth in the apps (mirrors reference `vonome-identity`)
 
@@ -162,5 +173,9 @@ used by login/refresh and by the role guard.
   writes to `../organic-option-web-apps/projects/api-services/organic-api-service.ts`).
 - Errors: every API failure is an `ApiError`; show `userMessage` (already in the user's language) or translate
   `messageKey`. 403/5xx/network errors are also shown as a toast (Ionic) or message (ng-zorro) by the interceptor.
+  A refused field (422) is one sentence in `userMessage` and its name in `field`; never show the API's JSON.
 - Colours: primary green `#2e7d32`, accent orange `#f57c00`, status colours shared via `status-tag`.
-- Accessibility: min 44 px touch targets, Bangla-capable font (Hind Siliguri / Noto Sans Bengali).
+- Accessibility: min 44 px touch targets, Bangla-capable font: Hind Siliguri for the letters, and the
+  digits ০ to ৯ from Noto Sans Bengali (`application-share/styles/fonts/bangla-digits.woff2`, `@font-face` in `_theme.scss`),
+  because the ১ of Hind Siliguri is hard to read. The PDF files use the same digits (`Reports/Fonts/BanglaDigits-*.ttf`).
+- A bar that a page pins to its own bottom edge gets the class `oo-bottom-bar`: the chat bubble then stands above it.

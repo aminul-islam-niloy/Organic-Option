@@ -2,6 +2,8 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.CheckoutLogic;
 using OrganicOption.Application.ApplicationLogic.SaleLogic;
+using OrganicOption.Application.ApplicationLogic.ShopLogic;
+using OrganicOption.Application.ApplicationLogic.VipLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
@@ -30,6 +32,8 @@ public class CouponCardModel
     /// <summary>Only for some products of the shop.</summary>
     public bool OnlySomeProducts { get; set; }
     public bool FirstOrderOnly { get; set; }
+    /// <summary>BR-94: only for VIP customers of the shop; nobody else gets it in a list.</summary>
+    public bool VipOnly { get; set; }
     public DateTimeOffset EndsAt { get; set; }
 }
 
@@ -42,7 +46,7 @@ public class CartCouponModel : CouponCardModel
     public string? Problem { get; set; }
 }
 
-/// <summary>Coupons shown to everybody: of one shop, or without a shop those of the platform.</summary>
+/// <summary>Coupons shown to everybody: of one shop, or without a shop those of the platform. A VIP of the shop also sees those for VIPs.</summary>
 public class GetPublicCouponsQuery : IRequest<IReadOnlyList<CouponCardModel>>
 {
     public Guid? ShopId { get; set; }
@@ -56,9 +60,10 @@ public class GetPublicCouponsQuery : IRequest<IReadOnlyList<CouponCardModel>>
         {
             var now = DateTimeOffset.UtcNow;
             var bangla = _service.CurrentLocale == "bn";
+            var isVip = request.ShopId is { } shop && _service.CurrentUserIdOrNull is { } me && await VipCustomers.IsVipAsync(_service.Context, shop, me, now, cancellationToken);
             var coupons = await _service.Context.Coupons.AsNoTracking().Include(c => c.Shop).Running(now)
-                .Where(c => c.IsPublic && c.ShopId == request.ShopId)
-                .Where(c => c.TotalLimit == null || _service.Context.CouponRedemptions.Count(r => r.CouponId == c.Id && r.ReleasedAt == null) < c.TotalLimit)
+                .Where(c => c.IsPublic && c.ShopId == request.ShopId && (!c.VipOnly || isVip))
+                .Where(c => c.TotalLimit == null || _service.Context.CouponRedemptions.Where(r => r.CouponId == c.Id && r.ReleasedAt == null).Select(r => r.Order!.CheckoutId).Distinct().Count() < c.TotalLimit)
                 .OrderBy(c => c.EndsAt).ThenBy(c => c.Id).Take(20).ToListAsync(cancellationToken);
             return coupons.Select(c => c.Fill(new CouponCardModel(), bangla)).ToList();
         }
@@ -84,8 +89,9 @@ public class GetCartCouponsQuery : IRequest<IReadOnlyList<CartCouponModel>>
             var sales = await SaleQueries.RunningAsync(_service.Context, cart.Select(c => c.ProductId).ToList(), profile.Id, now, bangla, cancellationToken);
             var lines = cart.Select(c => new CouponLine(c.ProductId, c.Product!.ShopId, SaleRules.Price(c.Product, c.Quantity, sales.GetValueOrDefault(c.ProductId)).Total)).ToList();
             var shopIds = lines.Select(l => (Guid?)l.ShopId).Distinct().ToList();
+            var vipShops = (await VipCustomers.ShopsOfAsync(_service.Context, profile.Id, lines.Select(l => l.ShopId), now, cancellationToken)).Select(id => (Guid?)id).ToList();
             var coupons = await _service.Context.Coupons.AsNoTracking().Include(c => c.Shop).Running(now)
-                .Where(c => c.IsPublic && (c.ShopId == null || shopIds.Contains(c.ShopId))).OrderBy(c => c.EndsAt).ThenBy(c => c.Id).Take(50).ToListAsync(cancellationToken);
+                .Where(c => c.IsPublic && (c.ShopId == null || shopIds.Contains(c.ShopId)) && (!c.VipOnly || vipShops.Contains(c.ShopId))).OrderBy(c => c.EndsAt).ThenBy(c => c.Id).Take(50).ToListAsync(cancellationToken);
             // One taka stands for "some delivery charge": the real one is known at checkout.
             var checks = await CouponQueries.CheckAsync(_service.Context, coupons, profile.Id, lines, 1, now, bangla, cancellationToken);
             return checks.Select(c => (CartCouponModel)c.Coupon.Fill(new CartCouponModel
@@ -99,7 +105,7 @@ public class GetCartCouponsQuery : IRequest<IReadOnlyList<CartCouponModel>>
 internal static class CouponMapping
 {
     public static IQueryable<Coupon> Running(this IQueryable<Coupon> coupons, DateTimeOffset now) =>
-        coupons.Where(c => c.IsActive && c.StartsAt <= now && c.EndsAt > now && (c.ShopId == null || c.Shop!.Status == ShopStatus.Active));
+        coupons.OfPublicShops().Where(c => c.IsActive && c.StartsAt <= now && c.EndsAt > now);
 
     public static CouponCardModel Fill(this Coupon c, CouponCardModel model, bool bangla)
     {
@@ -114,6 +120,7 @@ internal static class CouponMapping
         model.ShopName = c.Shop?.Name;
         model.OnlySomeProducts = c.ProductIds.Count > 0;
         model.FirstOrderOnly = c.FirstOrderOnly;
+        model.VipOnly = c.VipOnly;
         model.EndsAt = c.EndsAt;
         return model;
     }
@@ -136,6 +143,7 @@ public class CouponModel
     public IReadOnlyList<Guid> ProductIds { get; set; } = Array.Empty<Guid>();
     public CouponPayer PaidBy { get; set; }
     public bool FirstOrderOnly { get; set; }
+    public bool VipOnly { get; set; }
     public bool IsPublic { get; set; }
     public DateTimeOffset StartsAt { get; set; }
     public DateTimeOffset EndsAt { get; set; }
@@ -236,6 +244,9 @@ public abstract class CouponInputValidator<T> : AbstractValidator<T> where T : C
 
 public class SaveMyCouponCommand : CouponInput, IRequest<Guid>
 {
+    /// <summary>BR-94: only VIP customers of the shop see and use it. The platform's own coupons do not have this.</summary>
+    public bool VipOnly { get; set; }
+
     public class Handler : IRequestHandler<SaveMyCouponCommand, Guid>
     {
         private readonly ICoreService _service;
@@ -245,12 +256,19 @@ public class SaveMyCouponCommand : CouponInput, IRequest<Guid>
         {
             if (request.Kind == CouponKind.FreeDelivery) throw new ValidationException(nameof(Kind), ErrorMessages.CouponShopNoDelivery);
             var shop = await _service.GetMyShopAsync(cancellationToken);
-            return await CouponAdmin.SaveAsync(_service.Context, request, shop.Id, CouponPayer.Shop, cancellationToken);
+            return await CouponAdmin.SaveAsync(_service.Context, request, shop.Id, CouponPayer.Shop, request.VipOnly, cancellationToken);
         }
     }
 }
 
-public class SaveMyCouponCommandValidator : CouponInputValidator<SaveMyCouponCommand>;
+public class SaveMyCouponCommandValidator : CouponInputValidator<SaveMyCouponCommand>
+{
+    public SaveMyCouponCommandValidator()
+    {
+        // Who is VIP has ordered at the shop before: nobody could ever use such a coupon.
+        RuleFor(x => x.VipOnly).Equal(false).When(x => x.FirstOrderOnly).WithMessage(ErrorMessages.CouponVipFirstOrder);
+    }
+}
 
 /// <summary>A coupon the platform pays, for every shop or for one.</summary>
 public class SaveCouponByAdminCommand : CouponInput, IRequest<Guid>
@@ -266,7 +284,7 @@ public class SaveCouponByAdminCommand : CouponInput, IRequest<Guid>
         {
             if (request.ShopId is { } shop && !await _service.Context.Shops.AnyAsync(s => s.Id == shop, cancellationToken))
                 throw new NotFoundException(ErrorMessages.ShopNotFound);
-            return await CouponAdmin.SaveAsync(_service.Context, request, request.ShopId, CouponPayer.Platform, cancellationToken);
+            return await CouponAdmin.SaveAsync(_service.Context, request, request.ShopId, CouponPayer.Platform, vipOnly: false, cancellationToken);
         }
     }
 }
@@ -317,7 +335,7 @@ internal static class CouponAdmin
 {
     private const string Letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // without I, O, 0 and 1: easy to read out
 
-    public static async Task<Guid> SaveAsync(ICoreDbContext context, CouponInput input, Guid? shopId, CouponPayer payer, CancellationToken cancellationToken)
+    public static async Task<Guid> SaveAsync(ICoreDbContext context, CouponInput input, Guid? shopId, CouponPayer payer, bool vipOnly, CancellationToken cancellationToken)
     {
         Coupon coupon;
         if (input.Id is { } id)
@@ -344,6 +362,7 @@ internal static class CouponAdmin
         coupon.ShopId = shopId;
         coupon.ProductIds = products;
         coupon.FirstOrderOnly = input.FirstOrderOnly;
+        coupon.VipOnly = vipOnly;
         coupon.IsPublic = input.IsPublic;
         coupon.StartsAt = input.StartsAt.ToUniversalTime();
         coupon.EndsAt = input.EndsAt.ToUniversalTime();
@@ -366,9 +385,9 @@ internal static class CouponAdmin
         var models = query.AsNoTracking().Select(c => new CouponModel
         {
             Id = c.Id, Code = c.Code, Title = c.Title, TitleBn = c.TitleBn, Kind = c.Kind, Value = c.Value, MaxDiscount = c.MaxDiscount, MinOrderAmount = c.MinOrderAmount,
-            ShopId = c.ShopId, ShopName = c.Shop!.Name, ProductIds = c.ProductIds, PaidBy = c.PaidBy, FirstOrderOnly = c.FirstOrderOnly, IsPublic = c.IsPublic,
+            ShopId = c.ShopId, ShopName = c.Shop!.Name, ProductIds = c.ProductIds, PaidBy = c.PaidBy, FirstOrderOnly = c.FirstOrderOnly, VipOnly = c.VipOnly, IsPublic = c.IsPublic,
             StartsAt = c.StartsAt, EndsAt = c.EndsAt, TotalLimit = c.TotalLimit, PerCustomerLimit = c.PerCustomerLimit, IsActive = c.IsActive,
-            UsedCount = context.CouponRedemptions.Count(r => r.CouponId == c.Id && r.ReleasedAt == null),
+            UsedCount = context.CouponRedemptions.Where(r => r.CouponId == c.Id && r.ReleasedAt == null).Select(r => r.Order!.CheckoutId).Distinct().Count(),
             GivenAmount = context.CouponRedemptions.Where(r => r.CouponId == c.Id && r.ReleasedAt == null).Sum(r => (decimal?)r.Amount) ?? 0
         });
         models = request.State switch

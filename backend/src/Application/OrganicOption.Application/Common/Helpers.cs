@@ -73,4 +73,12 @@ public static class CoreServiceExtensions
 public static class Otp
 {
     public static string FourDigits() => RandomNumberGenerator.GetInt32(0, 10000).ToString("D4", CultureInfo.InvariantCulture);
+
+    /// <summary>Four digits that are not <paramref name="other"/>, so that two codes of one order cannot be mixed up.</summary>
+    public static string FourDigitsExcept(string other)
+    {
+        string code;
+        do code = FourDigits(); while (code == other);
+        return code;
+    }
 }

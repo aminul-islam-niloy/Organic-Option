@@ -2,6 +2,7 @@ using OrganicOption.Common.Geo;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
+using OrganicOption.Application.ApplicationLogic.VipLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
@@ -22,8 +23,23 @@ internal static class OrderReader
             Id = o.Id, OrderNo = o.OrderNo, Status = o.Status, PaymentMethod = o.PaymentMethod, PaymentStatus = o.PaymentStatus,
             Total = o.Total, ItemCount = o.Items.Count, ShopCount = o.ShopOrders.Count,
             FirstItemImageUrl = o.Items.OrderBy(i => i.Id).Select(i => i.ProductImageUrl).FirstOrDefault(),
-            CustomerName = o.RecipientName, PlacedAt = o.PlacedAt
+            CustomerName = o.RecipientName, PlacedAt = o.PlacedAt, SlotStart = o.SlotStart, SlotEnd = o.SlotEnd, DeliveredByShop = o.DeliveredByShop,
+            CheckoutId = o.CheckoutId, PartNumber = o.PartNumber, PartCount = o.PartCount, CustomerReceivedAt = o.CustomerReceivedAt
         });
+
+    /// <summary>BR-99: fills in the other orders of the same checkouts, with one query for the whole page.</summary>
+    public static async Task<PagedResult<OrderListItemModel>> WithPartsAsync(this Task<PagedResult<OrderListItemModel>> loading, ICoreDbContext context, CancellationToken cancellationToken)
+    {
+        var page = await loading;
+        var checkouts = page.Items.Where(o => o.PartCount > 1).Select(o => o.CheckoutId).Distinct().ToList();
+        if (checkouts.Count == 0) return page;
+        var parts = (await context.Orders.AsNoTracking().Where(o => checkouts.Contains(o.CheckoutId)).OrderBy(o => o.PartNumber)
+            .Select(o => new { o.CheckoutId, Part = new OrderPartModel { OrderId = o.Id, OrderNo = o.OrderNo, PartNumber = o.PartNumber, Status = o.Status } })
+            .ToListAsync(cancellationToken)).ToLookup(x => x.CheckoutId, x => x.Part);
+        foreach (var order in page.Items)
+            order.OtherParts = parts[order.CheckoutId].Where(p => p.OrderId != order.Id).ToList();
+        return page;
+    }
 
     public static async Task<OrderDetailModel?> LoadDetailAsync(ICoreDbContext context, IQueryable<Order> scope, bool includeOtp, CancellationToken cancellationToken)
     {
@@ -38,21 +54,25 @@ internal static class OrderReader
                     Area = o.DeliveryAddress.Area, AddressLine = o.DeliveryAddress.AddressLine, PostCode = o.DeliveryAddress.PostCode
                 },
                 DeliveryLatitude = GeoSql.Latitude(o.DeliveryLocation), DeliveryLongitude = GeoSql.Longitude(o.DeliveryLocation),
-                Subtotal = o.Subtotal, DiscountTotal = o.DiscountTotal, DeliveryCharge = o.DeliveryCharge, Total = o.Total,
+                Subtotal = o.Subtotal, DiscountTotal = o.DiscountTotal, DeliveryCharge = o.DeliveryCharge, Total = o.Total, WalletPaid = o.WalletPaid,
                 CouponDiscount = o.CouponDiscount, CouponCode = o.CouponCode,
-                CustomerNote = o.CustomerNote, DeliveryOtp = o.DeliveryOtp, PlacedAt = o.PlacedAt, DeliveredAt = o.DeliveredAt,
-                CancelledAt = o.CancelledAt, CancelReason = o.CancelReason,
+                CustomerNote = o.CustomerNote, DeliveredByShop = o.DeliveredByShop, DeliveryOtp = o.DeliveryOtp, PlacedAt = o.PlacedAt, SlotStart = o.SlotStart, SlotEnd = o.SlotEnd, SlotSaving = o.SlotSaving, DeliveredAt = o.DeliveredAt,
+                DeliveryReportedAt = o.DeliveryReportedAt, CustomerReceivedAt = o.CustomerReceivedAt,
+                CancelledAt = o.CancelledAt, CancelReason = o.CancelReason, CheckoutId = o.CheckoutId, PartNumber = o.PartNumber, PartCount = o.PartCount,
                 ShopOrders = o.ShopOrders.OrderBy(s => s.CreatedDateTime).Select(s => new ShopOrderModel
                 {
                     Id = s.Id, ShopId = s.ShopId, ShopName = s.Shop!.Name, ShopPhone = s.Shop.ContactPhone, Status = s.Status,
+                    IsHubShop = s.Shop.OwnHubId != null, ShopShownToCustomers = s.Shop.ShownToCustomers,
                     Subtotal = s.Subtotal, DiscountTotal = s.DiscountTotal, DeliveryCharge = s.DeliveryCharge, DistanceKm = s.DistanceKm,
-                    ReleasedAt = s.ReleasedAt,
+                    ReleasedAt = s.ReleasedAt, HubName = s.Hub != null ? s.Hub.Name : null, HubNameBn = s.Hub != null ? s.Hub.NameBn : null, AtHubAt = s.AtHubAt,
                     Items = s.Items.Select(i => new OrderItemModel
                     {
                         Id = i.Id, ProductId = i.ProductId, ProductName = i.ProductName, ProductImageUrl = i.ProductImageUrl, Unit = i.Unit,
                         UnitPrice = i.UnitPrice, DiscountPercent = i.DiscountPercent, Quantity = i.Quantity, LineTotal = i.LineTotal, CouponDiscount = i.CouponDiscount,
                         RequiresPreservation = i.RequiresPreservation,
-                        IsReturnable = context.Products.IgnoreQueryFilters().Where(p => p.Id == i.ProductId).Select(p => p.Category!.IsReturnable).FirstOrDefault()
+                        IsReturnable = i.CategoryId != null
+                            ? context.ProductCategories.Any(c => c.Id == i.CategoryId && c.IsReturnable)
+                            : context.Products.IgnoreQueryFilters().Where(p => p.Id == i.ProductId).Select(p => p.Category!.IsReturnable).FirstOrDefault()
                     }).ToList()
                 }).ToList(),
                 History = o.StatusHistory.OrderBy(h => h.ChangedAt).Select(h => new OrderStatusHistoryModel
@@ -66,6 +86,9 @@ internal static class OrderReader
         if (order is null) return null;
         if (!includeOtp) order.DeliveryOtp = null;
         order.Rider = await LoadRiderAsync(context, order.Id, cancellationToken);
+        if (order.PartCount > 1)
+            order.OtherParts = await context.Orders.AsNoTracking().Where(o => o.CheckoutId == order.CheckoutId && o.Id != order.Id).OrderBy(o => o.PartNumber)
+                .Select(o => new OrderPartModel { OrderId = o.Id, OrderNo = o.OrderNo, PartNumber = o.PartNumber, Status = o.Status }).ToListAsync(cancellationToken);
         var anyAccepted = order.ShopOrders.Any(s => OrderRules.IsAccepted(s.Status));
         var anyReleased = order.ShopOrders.Any(s => s.Status == ShopOrderStatus.Released);
         order.CancelRequest = await context.OrderCancelRequests.AsNoTracking()
@@ -146,7 +169,9 @@ public class GetMyOrdersQuery : PagedRequest, IRequest<PagedResult<OrderListItem
                 "cancelled" => query.Where(o => o.Status == OrderStatus.Cancelled || o.Status == OrderStatus.DeliveryFailed),
                 _ => query
             };
-            return query.OrderByDescending(o => o.PlacedAt).ThenBy(o => o.Id).ToListItems().ToPagedResultAsync(request, cancellationToken);
+            // The orders of one checkout have the same time: part 1 comes first (BR-99).
+            return query.OrderByDescending(o => o.PlacedAt).ThenBy(o => o.CheckoutId).ThenBy(o => o.PartNumber).ToListItems()
+                .ToPagedResultAsync(request, cancellationToken).WithPartsAsync(_service.Context, cancellationToken);
         }
     }
 }
@@ -169,25 +194,46 @@ public class GetMyOrderQuery : IRequest<OrderDetailModel>
         public async Task<OrderDetailModel> Handle(GetMyOrderQuery request, CancellationToken cancellationToken)
         {
             var userId = _service.CurrentUserId;
+            // The code is shown only when somebody really asks for it: riders by a setting (BR-102), a shop that delivers itself always (BR-105).
+            var settings = await _settings.GetAsync(cancellationToken);
             var order = await OrderReader.LoadDetailAsync(_service.Context,
                             _service.Context.Orders.Where(o => o.Id == request.Id && o.CustomerId == userId), includeOtp: true, cancellationToken)
                         ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
+            if (settings.DeliveryProofMode == DeliveryProofMode.None && !order.DeliveredByShop) order.DeliveryOtp = null;
+            order.Proofs = await DeliveryLogic.DeliveryProofs.LoadAsync(_service.Context, order.Id, forAdmin: false, cancellationToken);
+            order.CanConfirmReceived = order.CustomerReceivedAt is null && order.Status is OrderStatus.RiderAssigned or OrderStatus.OnDelivery;
 
             if (order.Status == OrderStatus.Delivered)
             {
                 var reviewed = await _service.Context.ShopReviews.AsNoTracking()
                     .Where(r => r.OrderId == order.Id && r.CustomerId == userId).Select(r => r.ShopId).ToListAsync(cancellationToken);
-                order.CanReview = order.ShopOrders.Any(s => !reviewed.Contains(s.ShopId));
-                if (order.DeliveredAt is { } delivered)
+                foreach (var part in order.ShopOrders) part.CanReview = !part.IsHubShop && !reviewed.Contains(part.ShopId); // BR-107
+                order.CanReview = order.ShopOrders.Any(s => s.CanReview);
+                if ((order.DeliveryReportedAt ?? order.DeliveredAt) is { } delivered)
                 {
                     // BR-44: report a problem within the window, while some shop part has no open complaint.
-                    order.ComplaintUntil = delivered.AddHours((await _settings.GetAsync(cancellationToken)).ComplaintWindowHours);
+                    order.ComplaintUntil = delivered.AddHours(settings.ComplaintWindowHours);
+                    // BR-102: somebody was offline and a photo confirmed the delivery.
+                    order.PleaseConfirmReceived = order.CustomerReceivedAt is null && order.ComplaintUntil > DateTimeOffset.UtcNow
+                        && await _service.Context.DeliveryProofs.Where(p => p.OrderId == order.Id).AnyAsync(DeliveryLogic.DeliveryProofs.WithPhotoOnly, cancellationToken);
+                    order.CanConfirmReceived = order.PleaseConfirmReceived;
                     var open = order.Complaints.Where(c => c.Status is ComplaintStatus.Open or ComplaintStatus.ShopAnswered or ComplaintStatus.AwaitingReturn)
                         .Select(c => c.ShopOrderId).ToHashSet();
                     order.CanComplain = order.ComplaintUntil > DateTimeOffset.UtcNow && order.ShopOrders.Any(s => !open.Contains(s.Id));
+                    if (order.CanComplain) await FillClaimableAsync(order, cancellationToken);
                 }
             }
             return order;
+        }
+
+        /// <summary>So the customer sees before writing which goods a complaint was decided about already.</summary>
+        private async Task FillClaimableAsync(OrderDetailModel order, CancellationToken cancellationToken)
+        {
+            var earlier = await _service.Context.OrderComplaints.AsNoTracking().Where(c => c.OrderId == order.Id)
+                .SelectMany(c => c.Items, (c, i) => new ComplaintLogic.ClaimedLine(c.Status, i.OrderItemId, i.Quantity)).ToListAsync(cancellationToken);
+            foreach (var item in order.ShopOrders.SelectMany(s => s.Items))
+                item.ClaimableQuantity = ComplaintLogic.ClaimRules.Left(item.Id, item.Quantity, earlier);
+            order.CanComplain = order.ShopOrders.Any(s => s.Items.Any(i => i.ClaimableQuantity > 0));
         }
     }
 }
@@ -215,16 +261,21 @@ public class TrackMyOrderQuery : IRequest<OrderTrackingModel>
                             .Where(o => o.Id == request.Id && o.CustomerId == _service.CurrentUserId)
                             .Select(o => new OrderTrackingModel
                             {
-                                OrderId = o.Id, Status = o.Status, DeliveryLatitude = GeoSql.Latitude(o.DeliveryLocation), DeliveryLongitude = GeoSql.Longitude(o.DeliveryLocation),
+                                OrderId = o.Id, Status = o.Status, DeliveredByShop = o.DeliveredByShop, DeliveryLatitude = GeoSql.Latitude(o.DeliveryLocation), DeliveryLongitude = GeoSql.Longitude(o.DeliveryLocation),
                                 Shops = o.ShopOrders.Select(s => new ShopPinModel
                                 {
-                                    ShopId = s.ShopId, Name = s.Shop!.Name, Latitude = GeoSql.Latitude(s.Shop.Location), Longitude = GeoSql.Longitude(s.Shop.Location), Status = s.Status,
-                                    ReleasedAt = s.ReleasedAt
+                                    ShopId = s.ShopId, Name = s.Shop!.Name, Status = s.Status, ReleasedAt = s.ReleasedAt,
+                                    Latitude = s.Hub != null ? GeoSql.Latitude(s.Hub.Location) : GeoSql.Latitude(s.Shop.Location),
+                                    Longitude = s.Hub != null ? GeoSql.Longitude(s.Hub.Location) : GeoSql.Longitude(s.Shop.Location),
+                                    HubName = s.Hub != null ? s.Hub.Name : null, HubNameBn = s.Hub != null ? s.Hub.NameBn : null, AtHubAt = s.AtHubAt
                                 }).ToList()
                             })
                             .FirstOrDefaultAsync(cancellationToken)
                         ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
             order.Rider = await OrderReader.LoadRiderAsync(_service.Context, order.OrderId, cancellationToken);
+            order.RiderHasOtherOrders = order.Rider is { } rider && order.Status is OrderStatus.RiderAssigned or OrderStatus.OnDelivery
+                && await _service.Context.Deliveries.AnyAsync(d => d.RiderId == rider.RiderId && d.OrderId != order.OrderId
+                    && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp), cancellationToken);
             await DeliveryLogic.OrderTrackingRoutes.FillAsync(order, _routing, await _settings.GetAsync(cancellationToken), cancellationToken);
             return order;
         }
@@ -267,7 +318,70 @@ public class GetMyShopOrdersQuery : PagedRequest, IRequest<PagedResult<FarmerSho
             await AttachRidersAsync(page.Items, cancellationToken);
             await SetAcceptDeadlinesAsync(_settings, page.Items, cancellationToken);
             await SetEstimatesAsync(_agreements, shop.Id, page.Items, cancellationToken);
+            await SetVipAsync(_service.Context, shop.Id, page.Items, cancellationToken);
+            await SetWaysAsync(_service.Context, shop, await _settings.GetAsync(cancellationToken), page.Items, cancellationToken);
             return page;
+        }
+
+        /// <summary>What the farmer can choose for the goods. A hub shop has no choice (BR-107): a rider fetches them at the hub.</summary>
+        internal static async Task SetWaysAsync(ICoreDbContext context, Shop shop, PlatformSettingsSnapshot settings, IReadOnlyCollection<FarmerShopOrderModel> items,
+            CancellationToken cancellationToken)
+        {
+            if (shop.IsHubShop) return;
+            await SetHubChoiceAsync(context, shop.HubId, items, cancellationToken);
+            await SetShopDeliveryAsync(context, settings, items, cancellationToken);
+        }
+
+        /// <summary>BR-105: which orders the shop may bring itself, and the customer's address of those it does.</summary>
+        private static async Task SetShopDeliveryAsync(ICoreDbContext context, PlatformSettingsSnapshot settings, IReadOnlyCollection<FarmerShopOrderModel> items,
+            CancellationToken cancellationToken)
+        {
+            var open = items.Where(i => i.OrderStatus is OrderStatus.Placed or OrderStatus.OnDelivery
+                && (i.Way == DeliveryWay.ShopDelivers || settings.DeliveryShopCanDeliver && i.OrderStatus == OrderStatus.Placed)).ToList();
+            if (open.Count == 0) return;
+            var ids = open.Select(i => i.OrderId).ToList();
+            var orders = await context.Orders.AsNoTracking().Where(o => ids.Contains(o.Id) && o.ShopOrders.Count(s => s.Status != ShopOrderStatus.Cancelled) == 1)
+                .Select(o => new
+                {
+                    o.Id, o.DeliveryCharge, Delivery = new ShopDeliveryModel
+                    {
+                        RecipientName = o.RecipientName, RecipientPhone = o.RecipientPhone, CustomerNote = o.CustomerNote,
+                        Latitude = GeoSql.Latitude(o.DeliveryLocation), Longitude = GeoSql.Longitude(o.DeliveryLocation),
+                        CashToCollect = o.PaymentMethod == PaymentMethod.CashOnDelivery ? o.Total - o.WalletPaid : 0,
+                        Address = new AddressModel
+                        {
+                            Division = o.DeliveryAddress.Division, District = o.DeliveryAddress.District, Upazila = o.DeliveryAddress.Upazila, Area = o.DeliveryAddress.Area,
+                            AddressLine = o.DeliveryAddress.AddressLine, PostCode = o.DeliveryAddress.PostCode
+                        }
+                    }
+                }).ToDictionaryAsync(o => o.Id, cancellationToken);
+            foreach (var item in open)
+            {
+                if (!orders.TryGetValue(item.OrderId, out var order)) continue;
+                item.CanDeliverMyself = item.OrderStatus == OrderStatus.Placed && settings.DeliveryShopCanDeliver
+                    && item.Status is ShopOrderStatus.Pending or ShopOrderStatus.Preparing or ShopOrderStatus.ReadyForPickup;
+                item.DeliveryEarning = DeliveryLogic.ShopDeliveries.Earning(order.DeliveryCharge, settings);
+                if (item.Way == DeliveryWay.ShopDelivers) item.Delivery = order.Delivery;
+            }
+        }
+
+        /// <summary>BR-96: which orders the farmer may bring to the shop's hub.</summary>
+        private static async Task SetHubChoiceAsync(ICoreDbContext context, Guid? hubId, IReadOnlyCollection<FarmerShopOrderModel> items, CancellationToken cancellationToken)
+        {
+            var open = items.Where(i => i.OrderStatus == OrderStatus.Placed
+                && i.Status is ShopOrderStatus.Pending or ShopOrderStatus.Preparing or ShopOrderStatus.ReadyForPickup).ToList();
+            if (hubId is null || open.Count == 0 || !await context.Hubs.AnyAsync(h => h.Id == hubId && h.IsActive, cancellationToken)) return;
+            var refused = await HubLogic.HubRules.NotForHubAsync(context, open.Select(i => i.ShopOrderId).ToList(), cancellationToken);
+            foreach (var item in open)
+                item.CanBringToHub = !refused.Contains(item.ShopOrderId);
+        }
+
+        /// <summary>BR-94: marks orders of VIP customers, with one query for the whole page.</summary>
+        internal static async Task SetVipAsync(ICoreDbContext context, Guid shopId, IReadOnlyCollection<FarmerShopOrderModel> items, CancellationToken cancellationToken)
+        {
+            var vips = await VipCustomers.AmongAsync(context, shopId, items.Select(i => i.CustomerId), DateTimeOffset.UtcNow, cancellationToken);
+            foreach (var item in items)
+                item.IsVipCustomer = vips.Contains(item.CustomerId);
         }
 
         internal static async Task SetAcceptDeadlinesAsync(IPlatformSettings settings, IEnumerable<FarmerShopOrderModel> items, CancellationToken cancellationToken)
@@ -282,7 +396,7 @@ public class GetMyShopOrdersQuery : PagedRequest, IRequest<PagedResult<FarmerSho
         {
             var open = items.Where(i => i.Status is not (ShopOrderStatus.Delivered or ShopOrderStatus.Cancelled)).ToList();
             if (open.Count == 0) return;
-            var percent = await agreements.PercentAsync(AgreementParty.Farmer, shopId, DateTimeOffset.UtcNow, cancellationToken);
+            var percent = await agreements.OrderPercentAsync(shopId, DateTimeOffset.UtcNow, cancellationToken);
             foreach (var item in open)
             {
                 var net = item.Subtotal - item.DiscountTotal;
@@ -295,11 +409,15 @@ public class GetMyShopOrdersQuery : PagedRequest, IRequest<PagedResult<FarmerSho
         {
             ShopOrderId = s.Id, OrderId = s.OrderId, OrderNo = s.Order!.OrderNo, Status = s.Status, OrderStatus = s.Order.Status,
             PaymentMethod = s.Order.PaymentMethod,
-            CustomerArea = (s.Order.DeliveryAddress.Area ?? "") + ", " + (s.Order.DeliveryAddress.District ?? ""),
+            TogetherWithShops = s.Order.ShopOrders.Count(x => x.Id != s.Id && x.Status != ShopOrderStatus.Cancelled),
+            CustomerArea = (s.Order.DeliveryAddress.Area ?? "") + ", " + (s.Order.DeliveryAddress.District ?? ""), CustomerId = s.Order.CustomerId,
             Subtotal = s.Subtotal, DiscountTotal = s.DiscountTotal, CommissionPercent = s.CommissionPercent ?? 0, FarmerEarning = s.FarmerEarning,
             CouponDiscount = s.CouponDiscount, CouponCode = s.CouponDiscount > 0 ? s.Order.CouponCode : null,
-            PlacedAt = s.Order.PlacedAt, ReleasedAt = s.ReleasedAt,
-            AcceptedAt = s.AcceptedAt, HandOverBy = s.ReleasedAt == null ? s.HandOverBy : null,
+            PlacedAt = s.Order.PlacedAt, ReleasedAt = s.ReleasedAt, SlotStart = s.Order.SlotStart, SlotEnd = s.Order.SlotEnd, PackFrom = s.Order.DispatchFrom,
+            AcceptedAt = s.AcceptedAt, HandOverBy = s.ReleasedAt == null && s.AtHubAt == null ? s.HandOverBy : null,
+            HubName = s.Hub != null ? s.Hub.Name : null, HubNameBn = s.Hub != null ? s.Hub.NameBn : null, AtHubAt = s.AtHubAt,
+            Way = s.Order.DeliveredByShop ? DeliveryWay.ShopDelivers : s.HubId != null ? DeliveryWay.BringToHub : DeliveryWay.RiderPicksUp,
+            DeliveryEarning = s.Order.DeliveredByShop && s.Status == ShopOrderStatus.Delivered ? s.DeliveryEarning : null,
             CancelRequestReason = s.Order.CancelRequests.Where(r => r.Status == CancelRequestStatus.Pending).Select(r => r.Reason).FirstOrDefault(),
             WaitingSince = s.Status == ShopOrderStatus.Pending
                 ? s.Order.StatusHistory.Where(h => h.ToStatus == OrderStatus.Placed).Max(h => (DateTimeOffset?)h.ChangedAt)
@@ -361,6 +479,8 @@ public class GetMyShopOrderQuery : IRequest<FarmerShopOrderModel>
             model.Rider = await OrderReader.LoadRiderAsync(_service.Context, model.OrderId, cancellationToken);
             await GetMyShopOrdersQuery.Handler.SetAcceptDeadlinesAsync(_settings, new[] { model }, cancellationToken);
             await GetMyShopOrdersQuery.Handler.SetEstimatesAsync(_agreements, shop.Id, new[] { model }, cancellationToken);
+            await GetMyShopOrdersQuery.Handler.SetVipAsync(_service.Context, shop.Id, new[] { model }, cancellationToken);
+            await GetMyShopOrdersQuery.Handler.SetWaysAsync(_service.Context, shop, await _settings.GetAsync(cancellationToken), new[] { model }, cancellationToken);
             return model;
         }
     }
@@ -376,15 +496,19 @@ public class GetAllOrdersQuery : PagedRequest, IRequest<PagedResult<OrderListIte
     public Guid? CustomerId { get; set; }
     public DateTimeOffset? From { get; set; }
     public DateTimeOffset? To { get; set; }
+    /// <summary>BR-102: true = only orders with a confirmation somebody should look at.</summary>
+    public bool? ProofToCheck { get; set; }
 
     public class Handler : IRequestHandler<GetAllOrdersQuery, PagedResult<OrderListItemModel>>
     {
         private readonly ICoreService _service;
         public Handler(ICoreService service) => _service = service;
 
-        public Task<PagedResult<OrderListItemModel>> Handle(GetAllOrdersQuery request, CancellationToken cancellationToken)
+        public async Task<PagedResult<OrderListItemModel>> Handle(GetAllOrdersQuery request, CancellationToken cancellationToken)
         {
             var query = _service.Context.Orders.AsNoTracking();
+            var toCheck = _service.Context.DeliveryProofs.AsNoTracking().Where(DeliveryLogic.DeliveryProofs.ToCheck);
+            if (request.ProofToCheck is { } check) query = query.Where(o => toCheck.Any(p => p.OrderId == o.Id) == check);
             if (request.Status is { } s) query = query.Where(o => o.Status == s);
             if (request.PaymentMethod is { } m) query = query.Where(o => o.PaymentMethod == m);
             if (request.ShopId is { } shopId) query = query.Where(o => o.ShopOrders.Any(so => so.ShopId == shopId));
@@ -396,7 +520,12 @@ public class GetAllOrdersQuery : PagedRequest, IRequest<PagedResult<OrderListIte
                 var term = request.SearchValue.Trim();
                 query = query.Where(o => o.OrderNo.Contains(term) || o.RecipientPhone.Contains(term) || EF.Functions.ILike(o.RecipientName, $"%{term}%"));
             }
-            return query.OrderByDescending(o => o.PlacedAt).ThenBy(o => o.Id).ToListItems().ToPagedResultAsync(request, cancellationToken);
+            var page = await query.OrderByDescending(o => o.PlacedAt).ThenBy(o => o.Id).ToListItems().ToPagedResultAsync(request, cancellationToken)
+                .WithPartsAsync(_service.Context, cancellationToken);
+            var ids = page.Items.Select(o => o.Id).ToList();
+            var marked = await toCheck.Where(p => ids.Contains(p.OrderId)).Select(p => p.OrderId).Distinct().ToListAsync(cancellationToken);
+            foreach (var order in page.Items) order.ProofToCheck = marked.Contains(order.Id);
+            return page;
         }
     }
 }
@@ -410,9 +539,13 @@ public class GetOrderForAdminQuery : IRequest<OrderDetailModel>
         private readonly ICoreService _service;
         public Handler(ICoreService service) => _service = service;
 
-        public async Task<OrderDetailModel> Handle(GetOrderForAdminQuery request, CancellationToken cancellationToken) =>
-            await OrderReader.LoadDetailAsync(_service.Context, _service.Context.Orders.Where(o => o.Id == request.Id), includeOtp: false, cancellationToken)
-            ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
+        public async Task<OrderDetailModel> Handle(GetOrderForAdminQuery request, CancellationToken cancellationToken)
+        {
+            var order = await OrderReader.LoadDetailAsync(_service.Context, _service.Context.Orders.Where(o => o.Id == request.Id), includeOtp: false, cancellationToken)
+                        ?? throw new NotFoundException(ErrorMessages.OrderNotFound);
+            order.Proofs = await DeliveryLogic.DeliveryProofs.LoadAsync(_service.Context, order.Id, forAdmin: true, cancellationToken);
+            return order;
+        }
     }
 }
 
@@ -449,7 +582,7 @@ public class GetMyFrequentCategoriesQuery : IRequest<IReadOnlyList<FrequentCateg
                           && order.Status != OrderStatus.DeliveryFailed
                           && order.Status != OrderStatus.PendingPayment
                     from item in order.Items
-                    join product in context.Products.IgnoreQueryFilters() on item.ProductId equals product.Id
+                    join product in context.Products.IgnoreQueryFilters() on item.ProductId equals (Guid?)product.Id
                     select new { product.CategoryId, OrderId = order.Id, order.PlacedAt })
                 .AsNoTracking()
                 .GroupBy(x => x.CategoryId)

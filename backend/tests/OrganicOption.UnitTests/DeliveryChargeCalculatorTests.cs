@@ -68,6 +68,23 @@ public class DeliveryChargeCalculatorTests
         Assert.Equal(a.Charge + b.Charge, quote.Total);
     }
 
+    [Theory] // BR-89: 50 kg pays 100 in full; 30 kg and 10 kg (50 each) are further products of the shop
+    [InlineData(100, 150, 100)] // free, as before
+    [InlineData(50, 200, 50)]
+    [InlineData(5, 245, 5)]
+    [InlineData(0, 250, 0)]
+    public void Further_products_of_a_shop_pay_less(decimal reduction, decimal expected, decimal saving)
+    {
+        DeliveryChargeLine Kg(decimal kg) => new(Guid.NewGuid(), DeliveryClass.Standard, ProductUnit.Kg, kg);
+        var shop = new DeliveryChargeShop(Guid.NewGuid(), 23.7465, 90.3760, new[] { Kg(30), Kg(50), Kg(10), Kg(2) });
+
+        var charge = new DeliveryChargeCalculator(DeliveryChargeCalculator.DefaultRules(), reduction).Calculate(23.7330, 90.4172, new[] { shop }).Shops.Single();
+
+        Assert.Equal(expected, charge.Charge); // 50 for the distance
+        Assert.Equal(100, charge.MaxExtraCharge);
+        Assert.Equal(saving, charge.FurtherSaving);
+    }
+
     [Fact]
     public void Inactive_rule_set_falls_back_to_defaults() =>
         Assert.Equal(50, new DeliveryChargeCalculator(Array.Empty<OrganicOption.Domain.Entities.DeliveryChargeRule>()).BaseCharge(1));

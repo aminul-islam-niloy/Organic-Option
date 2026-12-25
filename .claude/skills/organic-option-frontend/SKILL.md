@@ -22,6 +22,8 @@ Read first: `Organic-Option/docs/05-frontend-architecture.md` and the per-app bu
 - Standalone components, OnPush, signals for state, `rxResource` for loading data; feature folders
   `features/<feature>/{pages,components,services,models}`. Components never call HttpClient directly — use generated
   services (provided in the route/page `providers`) through small feature facades.
+- `resource.value()` throws after a failed load and breaks every template that reads it: read through `valueOf(resource)`, or
+  declare a resource that many places read with `safeResource(rxResource(…))` (both in application-core). Maps end with `removeMap(map)`.
 - Responsive by design:
   - Mobile apps: `IonicShellComponent` — **no side menu**. A frosted-glass top bar (logo left, `[ooTopbarCenter]`
     centre, icon-only `actions` + bell + account hover menu right) floats over the page; ≥ 768 px adds the
@@ -43,15 +45,18 @@ Read first: `Organic-Option/docs/05-frontend-architecture.md` and the per-app bu
   language from `loginInfo.locale`, switched with `LocaleService` (profile sync via `Profile/Update` later).
   Money with `taka` pipe, dates with `appDate` (Asia/Dhaka), numbers with `localNumber` — Bangla digits in bn.
 - Push: register the device (`Device/Register`, client-generated device id stored locally) after login; unregister on
-  logout; handle `route` from the push data to navigate. (`DeviceRegistrationService` is a stub until the push slice.)
+  logout; handle `route` from the push data to navigate. (`PushNotificationService` asks for the
+  permission from `oo-push-offer`, never by itself; `DeviceRegistrationService` talks to the API. Browser push needs a visible
+  Chrome window, headless has none.)
 - Realtime: SignalR `/hubs/notify` with `accessTokenFactory`; events `NotificationReceived`, `OfferCreated`,
-  `OfferWithdrawn`, `OrderStatusChanged`, `RiderLocation` (`NotificationHubService`, stub until wired).
+  `OfferWithdrawn`, `OrderStatusChanged`, `RiderLocation` (`NotificationHubService`).
 - Customer app is guest-first: shell guarded by `appRoleIfSignedInGuard`; pages needing an account show
   `oo-login-required` for guests; actions needing an account go to `/auth/login?reason=login_required&returnUrl=`.
   Location comes from `LocationService` (started in the app component), never from components calling Geolocation.
 - Customer illustrations are SVG components in `customer-app/src/app/shared/art` (props, scenes, storefront) — add a
-  new category's scene in `features/category/category-scenes.ts`, not as image files. Delivery estimates only through
-  `estimateDelivery` (mirrors the API calculator; checkout quote is authoritative).
+  new category's scene in `features/category/category-scenes.ts`, not as image files. Live delivery charges only
+  through `liveDeliveryEstimate` / `DeliveryEstimateStore` (the API counts; the
+  checkout quote is final).
 - Prettier never touches `projects/api-services` (`.prettierignore`); use `npm run format`.
 - Keep `useDefineForClassFields: false` (tsconfig) and `"sideEffects": false` (package.json) — the first keeps NSwag
   request fields, the second keeps bundles small with barrel imports.

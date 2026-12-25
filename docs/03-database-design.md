@@ -39,13 +39,15 @@ Enum lists below show the members in order; the stored value is the snake_case n
 | **UserAddresses** | Id, UserId → UserProfiles, Label (Home/Work/Other), RecipientName, PhoneNumber, Division, District, Upazila, Area, AddressLine, PostCode, Location (geography), IsDefault, audit, soft delete |
 | **UserActionTokens** | Id, UserId, Purpose (verify_email/reset_password), AppType, TokenHash (SHA-256, unique), ExpiresAt, UsedAt, CreatedDateTime — one-time links e-mailed by the API |
 | **UserLoginLogs** | Id, UserId, AppType, IpAddress, UserAgent, LoggedInAt |
+| **SyncOperations** | OperationId (PK, made by the phone), UserId, DeviceId, Kind (product_create, product_update, product_stock, product_delete, pickup_confirm, delivery_confirm, delivery_failed, order_received), OccurredAt, ReceivedAt, Status (applied, conflict, rejected), Message?, Current jsonb? (the first answer), PhotoHashes text[] (SHA-256 of its photos, so none is saved twice); kept for 90 days (BR-101) |
 
 ### shop
 
 | Table | Key columns |
 |---|---|
 | **FarmerProfiles** | Id, UserId (unique) → UserProfiles, NationalId, FarmName, FarmingExperienceYears, VerificationStatus (Pending=1, Approved=2, Rejected=3, Suspended=4), ReviewedBy, ReviewedAt, RejectionReason, audit |
-| **Shops** | Id, OwnerUserId → UserProfiles, Name, Slug (unique), Description, CoverImageUrl, LogoUrl, ContactPhone, IsOpen, Status (PendingApproval=1, Active=2, Suspended=3, Closed=4), address (Division, District, Upazila, Area, AddressLine, PostCode), Location (geography, GIST), AverageRating, ReviewCount, TotalSoldQuantity, LastSoldAt, audit, soft delete |
+| **Shops** | Id, OwnerUserId → UserProfiles, Name, Slug (unique), Description, CoverImageUrl, LogoUrl, ContactPhone, IsOpen, Status (PendingApproval=1, Active=2, Suspended=3, Closed=4), address (Division, District, Upazila, Area, AddressLine, PostCode), Location (geography, GIST), AverageRating, ReviewCount, TotalSoldQuantity, LastSoldAt, HubId → Hubs (BR-96), OwnHubId → Hubs (BR-107: the own shop of that hub; one per hub), ShownToCustomers (default true; false only for a hub shop), TopSince?, TopUntil? (BR-108), audit, soft delete |
+| **Hubs** | Id, Name (unique), NameBn, ContactPhone, address, Location (geography), OpensAt, ClosesAt, Note, IsActive, audit (BR-96) |
 | **ShopReviews** | Id, ShopId, CustomerId, OrderId, Rating (1–5), Comment, IsHidden, audit; unique (ShopId, OrderId, CustomerId) |
 | **FavoriteShops** | Id, UserId, ShopId, CreatedDateTime; unique (UserId, ShopId) |
 
@@ -64,13 +66,14 @@ Enum lists below show the members in order; the stored value is the snake_case n
 | Table | Key columns |
 |---|---|
 | **CartItems** | Id, CustomerId, ProductId, Quantity, HeldSince?, HeldUntil? (goods kept for the customer until then, BR-82), PriceWhenAdded?, audit; unique (CustomerId, ProductId); index on ProductId + HeldUntil for running holds |
-| **Orders** | Id, OrderNo (unique, from sequence `sales.OrderNoSeq`, format `OO-yyMMdd-NNNNNN`), CustomerId, Status, PaymentMethod (CashOnDelivery=1, Card=2, MobileBanking=3), PaymentStatus (Unpaid=1, Paid=2, Refunded=3, Failed=4, RefundPending=5), ClientRequestId? (unique per customer: the same checkout sent twice is one order), RecipientName, RecipientPhone, RecipientEmail, delivery address snapshot (Division, District, Upazila, Area, AddressLine, PostCode), DeliveryLocation (geography), Subtotal, DiscountTotal, DeliveryCharge, Total, CustomerNote, DeliveryOtp, PlacedAt, CancelledAt, CancelReason, DeliveredAt, DispatchAttempts, LastDispatchAt, xmin, audit, soft delete |
-| **ShopOrders** | Id, OrderId, ShopId, Status (Pending=1, Preparing=2, ReadyForPickup=3, Released=4, Delivered=5, Cancelled=6), Subtotal, DiscountTotal, DeliveryCharge, DistanceKm, CommissionAmount, FarmerEarning, AcceptedAt (BR-37), ReleasedAt, audit |
+| **Orders** | Id, OrderNo (unique, from sequence `sales.OrderNoSeq`, format `OO-yyMMdd-NNNNNN`), CustomerId, Status, PaymentMethod (CashOnDelivery=1, Card=2, MobileBanking=3), PaymentStatus (Unpaid=1, Paid=2, Refunded=3, Failed=4, RefundPending=5), ClientRequestId? (unique per customer: the same checkout sent twice makes its orders once; on part 1), CheckoutId + PartNumber (unique) and PartCount (BR-99: the orders of one checkout), RecipientName, RecipientPhone, RecipientEmail, delivery address snapshot (Division, District, Upazila, Area, AddressLine, PostCode), DeliveryLocation (geography), Subtotal, DiscountTotal, DeliveryCharge, Total, CustomerNote, DeliveryOtp, PlacedAt, CancelledAt, CancelReason, DeliveredAt, DeliveryReportedAt? (the server heard of the delivery later, BR-102), CustomerReceivedAt? ("I have received the goods"), DispatchAttempts, LastDispatchAt, xmin, audit, soft delete |
+| **ShopOrders** | Id, OrderId, ShopId, Status (Pending=1, Preparing=2, ReadyForPickup=3, Released=4, Delivered=5, Cancelled=6), Subtotal, DiscountTotal, DeliveryCharge, DistanceKm, CommissionAmount, FarmerEarning, AcceptedAt (BR-37), HubId → Hubs and AtHubAt (BR-96), ReleasedAt, audit |
 | **OrderItems** | Id, OrderId, ShopOrderId, ProductId, ProductName, Unit, UnitPrice, DiscountPercent, Quantity, LineTotal, RequiresPreservation |
 | **OrderCancelRequests** | Id, OrderId, Reason, Status (pending / approved / declined), RequestedAt, AnsweredBy, AnsweredAt, AnswerNote; one pending request per order (partial unique index `UX_OrderCancelRequests_OrderId_Pending`) — BR-02a, migration 010 |
 | **OrderComplaints** | Id, OrderId, ShopOrderId, ShopId, CustomerId, Kind (complaint / return), Reason, Note, Status (open / shop_answered / awaiting_return / resolved / rejected), ClaimAmount, ShopAnswer, ShopNote, ShopAnsweredAt, Fault, RefundAmount, ShopAction, FineAmount, ReturnCharge, DecisionNote, DecidedBy, DecidedAt, ResolvedAt, audit; one open complaint per shop order — BR-44, migration 012 (+ `OrderComplaintItems` OrderItemId/Quantity, `OrderComplaintPhotos` Url/SortOrder; `ProductCategories.IsReturnable`) |
 | **OrderStatusHistories** | Id, OrderId, FromStatus, ToStatus, ChangedBy, Note, ChangedAt |
-| **Payments** | Id, OrderId, Method, Provider (Cash=1, Stripe=2, SslCommerz=3), Amount, Status (Pending=1, Succeeded=2, Failed=3, Cancelled=4, Refunded=5), ProviderSessionId, ProviderPaymentId, CheckoutUrl, PaidAt, FailureReason, RawResponse jsonb, audit |
+| **PaymentOrders** | PaymentId + OrderId (PK), Amount, RefundedAt?, RefundReference?, RefundNote?, PaidTwice, RefundStep? (sent, processing, refused), RefundRequestedAt?, RefundRequestedById?, RefundAskedAt? — what a payment pays for each order (BR-99) and how far its refund through SSLCommerz is (BR-106); at least one row for each payment |
+| **Payments** | Id, OrderId (the first order it pays), CheckoutId, Method, Provider (Cash=1, Stripe=2, SslCommerz=3, Bkash=4), Amount, Status (Pending=1, Succeeded=2, Failed=3, Cancelled=4, Refunded=5), ProviderSessionId, ProviderPaymentId, CheckoutUrl, PaidAt, FailureReason, RawResponse jsonb, audit. bKash by hand (BR-95): SubmittedAt, SenderNumber, ReviewedById, ReviewedAt, ReviewReminderAt; the TrxID is in ProviderPaymentId, the reason of a rejection in FailureReason. SSLCommerz (BR-106): AskedAt (when the worker last asked how a waiting payment ended), IsRisky (paid, but an admin has to look at it first) |
 
 `OrderStatus`: PendingPayment=1, Placed=2, RiderAssigned=3, OnDelivery=4, Delivered=5, Cancelled=6, DeliveryFailed=7.
 
@@ -78,10 +81,12 @@ Enum lists below show the members in order; the stored value is the snake_case n
 
 | Table | Key columns |
 |---|---|
-| **RiderProfiles** | Id, UserId (unique), NationalId, DrivingLicenseNo, DateOfBirth, PhoneNumber, address (Division, District, Upazila, Area, AddressLine), VerificationStatus, ReviewedBy, ReviewedAt, RejectionReason, IsOnShift, VehicleType (Bicycle=1, Motorcycle=2, Van=3, Truck=4, Car=5, Boat=6, Other=99), BagType (Medium=1, Large=2, Container=3), CurrentLocation (geography, partial GIST on shift), LastLocationAt, AverageRating, CompletedDeliveries, audit, soft delete |
+| **RiderProfiles** | Id, UserId (unique), NationalId, DrivingLicenseNo, DateOfBirth, PhoneNumber, address (Division, District, Upazila, Area, AddressLine), VerificationStatus, ReviewedBy, ReviewedAt, RejectionReason, IsOnShift, VehicleType (Bicycle=1, Motorcycle=2, Van=3, Truck=4, Car=5, Boat=6, Other=99), BagType (Medium=1, Large=2, Container=3), CurrentLocation (geography, partial GIST on shift), LastLocationAt, AverageRating, CompletedDeliveries, TopSince?, TopUntil? (BR-108), audit, soft delete |
 | **RiderShifts** | Id, RiderId, StartedAt, EndedAt, VehicleType, BagType, StartLocation |
-| **DeliveryOffers** | Id, OrderId, RiderId, Status (Pending=1, Accepted=2, Declined=3, Expired=4, Cancelled=5), OfferedAt, ExpiresAt, RespondedAt, DistanceToShopKm, EstimatedEarning, EstimatedMinutes, xmin |
-| **Deliveries** | Id, OrderId (unique), RiderId, Status (Assigned=1, PickedUp=2, Delivered=3, Failed=4, Cancelled=5), AssignedAt, PickedUpAt, DeliveredAt, DistanceKm, DeliveryFee, RiderEarning, CashToCollect, CashCollected, FailureReason, audit, CancelReason (accident / wrong_product / items_lost, BR-45, migration 011) |
+| **DeliveryOffers** | Id, OrderId, RiderId, Status (Pending=1, Accepted=2, Declined=3, Expired=4, Cancelled=5), OfferedAt, ExpiresAt, RespondedAt, DistanceToShopKm, EstimatedEarning, EstimatedMinutes, IsSameWay, MetersFromWay? (BR-100), xmin |
+| **Deliveries** | Id, OrderId (unique), RiderId, Status (Assigned=1, PickedUp=2, Delivered=3, Failed=4, Cancelled=5), AssignedAt, PickedUpAt, DeliveredAt, DistanceKm, DeliveryFee, RiderEarning, CashToCollect, CashCollected, FailureReason, audit, CancelReason (accident / wrong_product / items_lost, BR-45, migration 011), WrongCodes, WrongCodeAt, RiderCode, WrongRiderCodes, WrongRiderCodeAt (BR-102) |
+| **PastDeliveries** | Id (of the removed delivery), OrderId, RiderId, EndedAt, CancelReason? (BR-108): a delivery whose row was removed for a new rider search, so late news of its rider are understood (BR-102) |
+| **DeliveryProofs** | Id, OrderId, DeliveryId (no foreign key), RiderId, Stage (pickup, hand_over), OperationId? (unique; told by an offline phone), HappenedAt, ReceivedAt, ConfirmedAt? (null = it did not count), ByCustomer (with the rider's code), Code?, CodeWasRight, CashCollected?, Location?, HasPhoto, PhotoUrl? (private), PhotoAt?, PhotoDeletedAt?, CheckReason? (photo_only, wrong_code, order_cancelled, other_rider, delivery_closed), CheckedAt?, CheckedBy?, CheckNote? (BR-102) |
 
 ### finance
 
@@ -89,7 +94,7 @@ Enum lists below show the members in order; the stored value is the snake_case n
 |---|---|
 | **Wallets** | Id, OwnerUserId (null for platform), OwnerType (Farmer=1, Rider=2, Platform=3), Balance (withdrawable), CashInHand (rider COD not yet deposited), xmin, audit; unique (OwnerUserId, OwnerType) |
 | **WalletTransactions** | Id, WalletId, Type (OrderRevenue=1, DeliveryEarning=2, Commission=3, Withdrawal=4, WithdrawalReversal=5, CashCollected=6, CashDeposited=7, Refund=8, Adjustment=9), Amount (signed), BalanceAfter, CashInHandAfter, ReferenceType, ReferenceId, Description, OccurredAt, CreatedBy |
-| **WithdrawalRequests** | Id, WalletId, RequestedBy, Amount, Method (BKash=1, Nagad=2, Rocket=3, BankTransfer=4, Cash=5), AccountNumber, AccountName, Status (Pending=1, Approved=2, Paid=3, Rejected=4, Cancelled=5), ReviewedBy, ReviewedAt, PaidAt, TransactionReference, RejectionReason, audit |
+| **WithdrawalRequests** | Id, WalletId, RequestedBy, Amount, Method (BKash=1, Nagad=2, Rocket=3, BankTransfer=4, Cash=5), AccountNumber (encrypted), AccountNumberEnding (last 4 digits), AccountName, Status (Pending=1, Approved=2, Paid=3, Rejected=4, Cancelled=5), ReviewedBy, ReviewedAt, PaidAt, TransactionReference, RejectionReason, audit |
 | **CashDeposits** | Id, WalletId (rider), Amount, Method, Reference, Status (Pending=1, Confirmed=2, Rejected=3), ConfirmedBy, ConfirmedAt, Note, audit |
 
 ### content
@@ -111,7 +116,7 @@ Enum lists below show the members in order; the stored value is the snake_case n
 | Table | Key columns |
 |---|---|
 | **PlatformSettings** | Key (PK text), Value text, ValueType, Description, LastModifiedBy, LastModifiedDateTime |
-| **DeliveryChargeRules** | Id, RuleType (Distance=1, Quantity=2), DeliveryClass?, Unit?, UpToValue (null = no upper bound), Charge, IsPerUnit, SortOrder, IsActive |
+| **DeliveryChargeRules** | Id, RuleType (Distance=1, Quantity=2, ExtraStop=3 = further shop of a delivery, BR-98), DeliveryClass?, Unit?, UpToValue (null = no upper bound), Charge, IsPerUnit, SortOrder, IsActive |
 
 Seeded `PlatformSettings`:
 
@@ -126,16 +131,28 @@ Seeded `PlatformSettings`:
 | `Dispatch.StopAfterAttempts` | 120 | Tries after which the automatic rider search stops (`Orders.DispatchStoppedAt`), admins are told once (BR-36) |
 | `Rider.IdleShiftHours` | 12 | A shift without a location for this long is ended by the worker, never during a delivery |
 | `Rider.CashInHandLimit` | 5000 | Above this the rider gets no new offers until cash is deposited |
+| `Rider.MaxHoursPerDay` | 0 | Hours a rider may be online on one day of Bangladesh; 0 = no limit (BR-108) |
+| `Top.Enabled` | true | Rewards for the best shops and riders (BR-108) |
+| `Top.Days` | 30 | The last days that count |
+| `Top.ShopOrders`, `Top.ShopMinRating` | 30, 4.5 | Delivered orders and rating a top shop needs |
+| `Top.ShopCommissionOff` | 2 | Percentage points a top shop pays less commission; 0 = no reward for shops |
+| `Top.RiderDeliveries`, `Top.RiderMinAccepted` | 60, 80 | Deliveries and share (%) of accepted offers a top rider needs |
+| `Top.RiderExtraOrders`, `Top.RiderExtraHours` | 1, 2 | Orders at the same time and hours per day a top rider has more |
 | `Withdrawal.MinAmount` | 100 | Minimum withdrawal |
 | `Shop.NearbyRadiusKm` | 7 | Default "nearby shops" radius (legacy: 7) |
-| `Delivery.RequireOtp` | false | Rider must enter the customer's delivery OTP |
+| `Delivery.SharedDeliveryEnabled` | true | Near shops in one delivery, the others as orders of their own (BR-98, BR-99) |
+| `Delivery.MaxShopsPerDelivery` | 3 | At most this many shops in one delivery (BR-98) |
+| `Delivery.ProofMode` | code_or_photo | What the rider needs to confirm a delivery: `code_or_photo`, `code` or `none` (BR-102; took the place of `Delivery.RequireOtp`) |
+| `Delivery.ProofKeepDays` | 30 | Days the photos of a hand-over are kept (BR-102) |
+| `Dispatch.BatchPickupKm` | 1 | An order on the same way: largest distance of its shop from a pickup still in front (BR-100) |
+| `Dispatch.SameWaySeconds` | 20 | Time such an order is offered first to the rider on the way; 0 = off (BR-100) |
 | `Shop.AcceptTimeoutMinutes` | 10 | A new order not accepted by every shop within this is cancelled (BR-37, migration 007) |
 | `Dispatch.BagMediumMaxKg` | 8 | Largest load (kg) for a medium bag (BR-38) |
 | `Dispatch.BagLargeMaxKg` | 20 | Largest load (kg) for a large bag; above → container (BR-38) |
 | `Dispatch.LoadKgPerPiece` | 0.5 | Estimated kg per piece (BR-38) |
 | `Dispatch.LoadKgPerDozen` | 0.75 | Estimated kg per dozen (BR-38) |
 
-Seeded `DeliveryChargeRules` reproduce the legacy tiers (doc 00 §3.1).
+Seeded `DeliveryChargeRules` reproduce the legacy tiers (doc 00 §3.1); new are the three `extra_stop` steps (BR-98).
 
 Seeded `ProductCategories` (12, `SeedData.Categories()`): Vegetables, Fruits, Crops & Grains, Fish, Meat, Dairy,
 Eggs & Poultry, Honey & Oil, Cattle, Spices, Dates & Desserts (`dates-desserts`, migration 005), Cakes (`cakes`,
@@ -159,7 +176,8 @@ erDiagram
   Orders ||--|{ ShopOrders : "split per shop"
   ShopOrders ||--|{ OrderItems : contains
   Shops ||--o{ ShopOrders : fulfils
-  Orders ||--o{ Payments : paid_by
+  Orders ||--o{ PaymentOrders : paid_by
+  Payments ||--|{ PaymentOrders : "one part per order"
   Orders ||--o{ OrderStatusHistories : logs
   Orders ||--o{ DeliveryOffers : offered
   RiderProfiles ||--o{ DeliveryOffers : receives
@@ -265,6 +283,85 @@ New tables `catalog.SaleCampaigns` (Title, TitleBn, Note, NoteBn, MinDiscountPer
 and `catalog.ProductSales` (ProductId, ShopId, CampaignId?, SalePrice, QuantityLimit?, PerCustomerLimit?, StartsAt, EndsAt,
 IsActive), both with audit and soft delete. `sales.OrderItems` SaleId, SalePrice, SaleQuantity; `DiscountPercent` of a line
 with a sale is the percent of the whole line. The product itself is never changed by a sale (BR-88).
+
+### Migration 024 `DeliveryFurtherItems` (2026-12-24)
+
+Setting `Delivery.FurtherItemDiscountPercent` (100): what further products of one shop save on their extra charge (BR-89).
+
+### Migration 025 `OrderRequestsAndFeaturedShops` (2026-12-24)
+
+New tables `sales.OrderRequests` (RequestNo, ClientRequestId, CustomerId, ShopId?, Status, recipient, address, position, Note,
+estimate, ExpiresAt, ClosedAt, CancelReason, OrderId?; audit + soft delete), `OrderRequestItems` (Name, CategoryId?, Unit,
+Quantity, ExpectedUnitPrice), `OrderRequestQuotes` (one per shop and request: Status, Subtotal, DeliveryCharge, DistanceKm,
+Total, Note, AnsweredAt, ValidUntil) and `OrderRequestQuoteItems`. `sales.OrderItems`: ProductId may be empty (a line of a
+request without a product), new CategoryId. `shop.Shops` FeaturedFrom, FeaturedUntil, FeaturedOrder (BR-90). Settings
+`OrderRequest.OpenHours`, `QuoteValidHours`, `MaxOpenPerCustomer`, `MaxLines`, `RadiusKm`.
+
+### Migration 026 `DeliverySlotsAndPreOrder` (2026-12-24)
+
+New table `delivery.DeliverySlots` (StartTime, EndTime unique together, MaxOrders?, IsActive; four rows as a start).
+`sales.Orders` SlotStart, SlotEnd, SlotSaving, DispatchFrom (packing and rider search start then), PackReminderAt.
+`catalog.Products` AvailableFrom (date). Settings `Delivery.SlotDiscountPercent`, `SlotDaysAhead`, `SlotLeadMinutes`,
+`SlotDispatchMinutes`, `Order.PreOrderMaxDays`. The CHECK of `Notifications.Type` has the new messages.
+
+### Migration 037 `TopShopsAndRiders` (2026-12-25)
+
+Rewards for the best shops and riders (BR-108). `shop.Shops` and `delivery.RiderProfiles`: TopSince and TopUntil (dates; until = that day
+too). `delivery.PastDeliveries`: CancelReason, so a delivery that was given up still counts after another rider was searched. Settings
+`Rider.MaxHoursPerDay`, `Top.Enabled`, `Top.Days`, `Top.ShopOrders`, `Top.ShopMinRating`, `Top.ShopCommissionOff`, `Top.RiderDeliveries`,
+`Top.RiderMinAccepted`, `Top.RiderExtraOrders`, `Top.RiderExtraHours`. New messages `top_shop_won`, `top_shop_ended`, `top_rider_won`,
+`top_rider_ended` (CHECK of `Notifications.Type`).
+
+### Migration 036 `HubShop` (2026-12-25)
+
+A hub with its own shop (BR-107): `shop.Shops` OwnHubId → `Hubs` (restrict; unique where it is set and the shop is not deleted) and
+ShownToCustomers (default true). CHECK `CK_Shops_HubShop`: only a hub shop can be hidden, and its HubId is the same hub.
+`sales.OrderRequestQuoteItems` Name (what the shop really gives, BR-46). New messages `hub_shop_manager`, `hub_shop_manager_ended`.
+
+### Migration 035 `OfflineSyncAndProof` (2026-12-25)
+
+New tables `identity.SyncOperations` (BR-101), `delivery.DeliveryProofs` and `delivery.PastDeliveries` (BR-102). New columns
+`sales.Orders` DeliveryReportedAt and CustomerReceivedAt, `delivery.Deliveries` WrongCodes, WrongCodeAt, RiderCode, WrongRiderCodes and WrongRiderCodeAt, `delivery.DeliveryOffers`
+IsSameWay and MetersFromWay (BR-100). Settings `Delivery.ProofMode`, `Delivery.ProofKeepDays`, `Dispatch.BatchPickupKm`,
+`Dispatch.SameWaySeconds`; `Delivery.RequireOtp` is removed. New messages `order_taken_from_shop`, `delivery_proof_to_check`, `same_way_offer`,
+`confirm_goods_received`, `delivery_confirmed_by_customer`.
+
+### Migration 031 `RequestTimeHubShopDelivery` (2026-12-25)
+
+"Send your list" for a time, a shop or a hub, and shops that deliver themselves (BR-105). `sales.OrderRequests`: HubId → `Hubs`,
+SlotStart, SlotEnd, OrderDirectly; check `CK_OrderRequests_Asked` (a shop or a hub, not both; directly only with a shop).
+`sales.OrderRequestQuotes`: SlotSaving and DeliveryWay (`rider_picks_up`, `bring_to_hub`, `shop_delivers`). `sales.Orders`:
+DeliveredByShop. `sales.ShopOrders`: DeliveryEarning (what the shop gets for its own delivery), WrongCodes and WrongCodeAt (five wrong
+codes stop the guessing for a while). Setting `Delivery.ShopCanDeliver` (true). New messages `order_request_ordered` and
+`shop_on_the_way`, new wallet entry `cash_kept`.
+
+### Migration 030 `FaqBkashAnswer` (2026-12-25)
+
+Only text: the FAQ answer about payment methods names bKash (BR-95) instead of "coming soon".
+
+### Migration 029 `HubsAndWithdrawalEnding` (2026-12-25)
+
+Collection hubs (BR-96): new table `shop.Hubs` (Name unique, NameBn, ContactPhone, address, Location, OpensAt, ClosesAt, Note,
+IsActive; audit). `shop.Shops` HubId, `sales.ShopOrders` HubId and AtHubAt (goods are there; the rider search waits for it), both
+→ `Hubs`, restrict. Settings for several orders on one way (BR-97): `Dispatch.BatchMaxOrders` (3), `Dispatch.BatchDropOffKm` (2).
+New message `order_taken_from_hub`. Payout accounts (SEC-002): `finance.WithdrawalRequests.AccountNumber` becomes 256 long because
+it is encrypted now; the new AccountNumberEnding keeps the last 4 digits readable, so admins can search by them. The migration
+fills the ending of old rows, the API encrypts old numbers at its next start.
+
+### Migration 028 `ManualMobilePayment` (2026-12-25)
+
+bKash by hand (BR-95). `sales.Payments`: SubmittedAt (when the customer sent the TrxID; empty = not paid by hand), SenderNumber
+(20), ReviewedById (→ `identity.UserProfiles`, set null), ReviewedAt, ReviewReminderAt. Unique index `UX_Payments_TransactionId`
+on ProviderPaymentId where SubmittedAt is set and Status is not `failed`; index `IX_Payments_ToCheck` on SubmittedAt for the
+payments still `pending`. New values in the CHECK constraints: provider `bkash`, payment status of an order `checking`,
+messages `payment_to_check`, `payment_check_due`, `payment_rejected`. Settings `Payment.BkashNumber` (empty),
+`Payment.BkashAccountKind` (`personal`), `Payment.CheckReminderHours` (2).
+
+### Migration 027 `CustomerWalletRewardsAndVip` (2026-12-25)
+
+Pay with the wallet (BR-92): `sales.Orders` WalletPaid, WalletReturnedAt, payment method `wallet`. Bonuses (BR-93): new table
+`sales.CustomerRewards`, `Orders.RewardCheckedAt`, settings `Reward.*` (all amounts 0 = off). VIP customers of a shop (BR-94): new
+table `shop.ShopVipCustomers`, `shop.Shops` VipMinOrders and VipMinSpend, `sales.Coupons.VipOnly` (only for coupons a shop pays).
 
 ### Migrations 019 `SupportDesk` and 020 `SupportFaqText` (2026-12-23)
 

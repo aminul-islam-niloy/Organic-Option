@@ -42,6 +42,8 @@ public class Product : AuditableEntity
     public bool IsAvailable { get; set; } = true;
     public bool RequiresPreservation { get; set; }
     public DateTimeOffset? HarvestedAt { get; set; }
+    /// <summary>BR-91 pre-order: the goods are ready on this day (Bangladesh). Until then they are only sold for a delivery on or after it.</summary>
+    public DateOnly? AvailableFrom { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public ProductCampaigns Campaigns { get; set; }
     public string? PrimaryImageUrl { get; set; }

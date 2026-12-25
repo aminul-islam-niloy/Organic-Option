@@ -51,6 +51,9 @@ public class RiderRouteStopModel
     public RouteStopKind Kind { get; set; }
     public Guid? ShopOrderId { get; set; }
     public string Name { get; set; } = string.Empty;
+    /// <summary>BR-96: the goods of this shop wait at this hub; position and phone are the hub's.</summary>
+    public string? HubName { get; set; }
+    public string? HubNameBn { get; set; }
     /// <summary>To call the shop or the customer from the navigation screen.</summary>
     public string? Phone { get; set; }
     public double Latitude { get; set; }
@@ -243,6 +246,8 @@ internal static class DeliveryRoutePlanner
 /// </summary>
 public class GetMyDeliveryRouteQuery : IRequest<RiderRouteModel?>
 {
+    /// <summary>BR-97: which of the active deliveries; null = the one to do next.</summary>
+    public Guid? DeliveryId { get; set; }
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
 
@@ -262,19 +267,29 @@ public class GetMyDeliveryRouteQuery : IRequest<RiderRouteModel?>
         public async Task<RiderRouteModel?> Handle(GetMyDeliveryRouteQuery request, CancellationToken cancellationToken)
         {
             var rider = await _service.GetMyRiderAsync(cancellationToken, requireApproved: false);
-            var delivery = await _service.Context.Deliveries.AsNoTracking()
-                .Where(d => d.RiderId == rider.Id && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp))
+            var active = await _service.Context.Deliveries.AsNoTracking()
+                .Where(d => d.RiderId == rider.Id && (request.DeliveryId == null || d.Id == request.DeliveryId)
+                            && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp))
+                .OrderBy(d => d.AssignedAt).ThenBy(d => d.Id)
                 .Select(d => new
                 {
-                    d.Id, d.Status, d.Order!.RecipientName, d.Order.RecipientPhone,
+                    d.Id, d.Status, d.AssignedAt, d.Order!.RecipientName, d.Order.RecipientPhone,
                     Latitude = GeoSql.Latitude(d.Order.DeliveryLocation), Longitude = GeoSql.Longitude(d.Order.DeliveryLocation),
                     Shops = d.Order.ShopOrders
                         .Where(s => s.Status != ShopOrderStatus.Cancelled && s.Status != ShopOrderStatus.Released && s.Status != ShopOrderStatus.Delivered)
-                        .Select(s => new { s.Id, s.Shop!.Name, s.Shop.ContactPhone, Latitude = GeoSql.Latitude(s.Shop.Location), Longitude = GeoSql.Longitude(s.Shop.Location) })
+                        .Select(s => new
+                        {
+                            s.Id, s.Shop!.Name, HubName = s.Hub != null ? s.Hub.Name : null, HubNameBn = s.Hub != null ? s.Hub.NameBn : null,
+                            Phone = s.Hub != null ? s.Hub.ContactPhone : s.Shop.ContactPhone,
+                            Latitude = s.Hub != null ? GeoSql.Latitude(s.Hub.Location) : GeoSql.Latitude(s.Shop.Location),
+                            Longitude = s.Hub != null ? GeoSql.Longitude(s.Hub.Location) : GeoSql.Longitude(s.Shop.Location)
+                        })
                         .ToList()
                 })
                 .AsSplitQuery()
-                .FirstOrDefaultAsync(cancellationToken);
+                .ToListAsync(cancellationToken);
+            var delivery = ActiveDeliveries.NextFirst(active, d => d.Status, d => new GeoPoint(d.Latitude, d.Longitude), d => d.AssignedAt, ActiveDeliveries.PositionOf(rider))
+                .FirstOrDefault();
             if (delivery is null) return null;
 
             var settings = await _settings.GetAsync(cancellationToken);
@@ -283,7 +298,7 @@ public class GetMyDeliveryRouteQuery : IRequest<RiderRouteModel?>
                 : rider.CurrentLocation is { } at ? new GeoPoint(at.Latitude(), at.Longitude()) : null;
             var customer = new PlannedStop(RouteStopKind.Customer, null, delivery.RecipientName, delivery.RecipientPhone, new GeoPoint(delivery.Latitude, delivery.Longitude));
             var shops = delivery.Shops
-                .Select(s => new PlannedStop(RouteStopKind.Shop, s.Id, s.Name, s.ContactPhone, new GeoPoint(s.Latitude, s.Longitude)))
+                .Select(s => new PlannedStop(RouteStopKind.Shop, s.Id, s.Name, s.Phone, new GeoPoint(s.Latitude, s.Longitude)))
                 .ToList();
             var start = from ?? (shops.Count > 0 ? shops[0].Point : customer.Point);
             var stops = (await DeliveryRoutePlanner.OrderShopsAsync(_routing, start, shops, customer.Point, cancellationToken)).Append(customer).ToList();
@@ -295,8 +310,10 @@ public class GetMyDeliveryRouteQuery : IRequest<RiderRouteModel?>
             {
                 seconds += RouteMath.RideSeconds(legs[i].DistanceMeters, legs[i].DurationSeconds, settings.DispatchAverageSpeedKmh);
                 var stop = stops[i];
+                var hub = delivery.Shops.FirstOrDefault(s => s.Id == stop.Id);
                 models.Add(new RiderRouteStopModel
                 {
+                    HubName = hub?.HubName, HubNameBn = hub?.HubNameBn,
                     Kind = stop.Kind, ShopOrderId = stop.Id, Name = stop.Name, Phone = stop.Phone,
                     Latitude = stop.Point.Latitude, Longitude = stop.Point.Longitude,
                     Leg = RouteMath.ToModel(legs[i]), ArrivalMinutes = (int)Math.Ceiling(seconds / 60)

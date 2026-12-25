@@ -102,20 +102,20 @@ def mails(address):
         return json.loads(r.read())["messages"]
 
 
-def find_mail(address, *parts, seconds=10):
-    """Newest mail to an address whose subject has all the texts: (subject, readable text, html) or None."""
+def find_mail(address, *parts, seconds=10, contains=()):
+    """Newest mail to an address whose subject has all the texts (and the body too): (subject, readable text, html) or None. Mails go out in the background."""
     def find():
         for m in mails(address):
             if all(p in m["Subject"] for p in parts):
                 with urllib.request.urlopen(f"{MAIL}/message/{m['ID']}") as one:
                     body = json.loads(one.read())["HTML"]
                 text = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)))
-                return m["Subject"], text, html.unescape(body)
+                if all(c in text for c in contains): return m["Subject"], text, html.unescape(body)
     return wait_for(find, seconds)
 
 
 def has_mail(name, address, *parts, contains=()):
-    found = find_mail(address, *parts)
+    found = find_mail(address, *parts, contains=contains) or find_mail(address, *parts, seconds=0.5)
     if not should(f"mail {name}", found and all(c in found[1] for c in contains), found[0] if found else f"no mail; there are {[m['Subject'] for m in mails(address)]}"):
         if found: print("       ", found[1][:300])
     return found
@@ -176,7 +176,8 @@ class World:
         """The farmer hands the goods over, the rider confirms with the cash."""
         call("POST", f"FarmerOrder/Release/{self.part(o)}", token=self.farm[0])
         delivery = call("GET", "RiderDelivery/Active", token=rider)
-        call("POST", "RiderDelivery/Confirm", {"deliveryId": sql(f"""select "Id" from delivery."Deliveries" where "OrderId"='{o['orderId']}'"""), "cashCollected": o["total"]}, token=rider)
+        mine = sql(f"""select "Id" from delivery."Deliveries" where "OrderId"='{o['orderId']}'""")
+        call("POST", "RiderDelivery/Confirm", {"deliveryId": mine, "otp": code_of(mine), "cashCollected": o["total"]}, token=rider)
         open_orders.remove(o["orderId"])
         return delivery
 
@@ -243,13 +244,15 @@ def dispatch():
     R2 = approved_rider(A, "OpsNear", *NEAR); on_shift.append(R2)
     r2 = rider_id("OpsNear")
     o2 = W.order("bn", accepted=True)
-    offer = wait_for(lambda: offer_of(R2), 15)
-    check("the rider beside the shop has the offer, the list shows it", offer and offer["orderId"] == o2["orderId"] and waiting(o2)["hasPendingOffer"])
+    first = wait_for(lambda: offer_of(R1), 15)
+    check("the rider who comes to this shop anyway is asked first (BR-100)", first and first["orderId"] == o2["orderId"] and first["isSameWay"])
+    offer = wait_for(lambda: offer_of(R2), 45)
+    check("no answer in 20 seconds: the rider beside the shop has the offer, the list shows it", offer and offer["orderId"] == o2["orderId"] and waiting(o2)["hasPendingOffer"])
     refused("a rider who is busy", 400, "POST", "AdminDispatch/Assign", assign(o2, r1), A, "bn", "ডেলিভারি")
     W.deliver(o1, R1)
     check("first order delivered", order_row(o1["orderId"], '"Status"||\' \'||"PaymentStatus"') == "delivered paid")
     has_mail("delivered (English)", c_mail, "Delivered", o1["orderNo"], contains=("Dear OpsEn", f"Order {o1['orderNo']} has been delivered.", "Ops Tomato", "Paid"))
-    hub = HubClient("http://localhost:5001", R2).start()
+    hub = HubClient(API.removesuffix("/api"), R2).start()
     check("the first rider's app is connected", hub.wait("__handshake__", seconds=5) == {})
     call("POST", "AdminDispatch/Assign", assign(o2, r1), token=A)
     check("assigned to the other rider: the offer is withdrawn", sql(f"""select "Status" from delivery."DeliveryOffers" where "Id"='{offer['offerId']}'""") == "cancelled" and offer_of(R2) is None)
@@ -299,8 +302,9 @@ def payments():
     pay_id = str(uuid.uuid4())
     # What the gateway callback writes; the payment itself needs the owner's Stripe / SSLCommerz keys (BE-060, BE-063).
     sql(f"""update sales."Orders" set "PaymentMethod"='card', "PaymentStatus"='paid' where "Id"='{o['orderId']}';
-        insert into sales."Payments" ("Id","OrderId","Method","Provider","Amount","Status","ProviderPaymentId","PaidAt","CreatedDateTime")
-        values ('{pay_id}','{o['orderId']}','card','stripe',{o['total']},'succeeded','pi_live_test_{stamp}',now(),now())""")
+        insert into sales."Payments" ("Id","OrderId","CheckoutId","Method","Provider","Amount","Status","ProviderPaymentId","PaidAt","CreatedDateTime")
+        select '{pay_id}',"Id","CheckoutId",'card','stripe',{o['total']},'succeeded','pi_live_test_{stamp}',now(),now() from sales."Orders" where "Id"='{o['orderId']}';
+        insert into sales."PaymentOrders" ("PaymentId","OrderId","Amount","PaidTwice") values ('{pay_id}','{o['orderId']}',{o['total']},false)""")
     listed = lambda **more: call("POST", "AdminPayment/GetAll", {"pageSize": 100, **more}, token=A)["items"]
     ids = lambda **more: [p["id"] for p in listed(**more)]
     check("found by order number, method and status", ids(searchValue=o["orderNo"]) == [pay_id] and pay_id in ids(method="card", status="succeeded")
@@ -417,6 +421,10 @@ def mails_():
         call("POST", "AdminFinance/ReviewWithdrawal", {"withdrawalId": w, "decision": "approve"}, token=A)
         call("POST", "AdminFinance/ReviewWithdrawal", {"withdrawalId": w, "decision": "mark_paid", "transactionReference": f"TX{stamp}"}, token=A)
         has_mail(f"paid ({app})", email, paid[0], contains=(paid[1],))
+        if app == "farmer":  # BR-109: once a week
+            r = call("POST", f"{controller}/RequestWithdrawal", want, token=token, expect=400, locale="bn")
+            check("a farmer's second payout in the same week is refused", "দিনে একবার" in r["errorMessage"] and call("GET", f"{controller}/Get", token=token)["nextWithdrawalOn"], r["errorMessage"])
+            sql(f"""update finance."WithdrawalRequests" set "CreatedDateTime"="CreatedDateTime"-interval '7 days' where "Id"='{w}'""")
         w = call("POST", f"{controller}/RequestWithdrawal", want, token=token)
         call("POST", "AdminFinance/ReviewWithdrawal", {"withdrawalId": w, "decision": "reject", "reason": "Wrong number"}, token=A)
         has_mail(f"rejected ({app})", email, rejected[0], contains=(rejected[1], "Wrong number"))
