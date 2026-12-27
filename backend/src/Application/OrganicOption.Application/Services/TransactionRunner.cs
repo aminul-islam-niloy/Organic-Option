@@ -2,13 +2,15 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using OrganicOption.Application.Common;
 using OrganicOption.Common.Contracts;
+using OrganicOption.Domain.Entities;
 using OrganicOption.Shared.Exceptions;
 
 namespace OrganicOption.Application.Services;
 
 /// <summary>
 /// One database transaction around a piece of work that needs row locks (BR-82). The work may run again after a transient
-/// database error, so it must load everything it changes itself and must not send anything outside before the commit.
+/// database error, or when a wallet changed at the same moment (BR-121), so it must load everything it changes itself and must not
+/// send anything outside before the commit.
 /// </summary>
 public interface ITransactionRunner
 {
@@ -23,6 +25,7 @@ public sealed class TransactionRunner : ITransactionRunner
 {
     /// <summary>Longest wait for a lock; then the customer is asked to try again instead of the request hanging.</summary>
     private const string LockTimeoutSql = "SET LOCAL lock_timeout = '5s'";
+    private const int MaxTries = 4;
     private readonly ICoreDbContext _context;
     private readonly INotificationService _notifications;
     private readonly List<Func<Task>> _afterCommit = new();
@@ -37,6 +40,21 @@ public sealed class TransactionRunner : ITransactionRunner
     {
         if (_context.Database.CurrentTransaction is not null) return await work(cancellationToken);
 
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await RunOnceAsync(work, cancellationToken);
+            }
+            catch (Exception ex) when (attempt < MaxTries && IsWalletCollision(ex))
+            {
+                await Task.Delay(Random.Shared.Next(20, 80) * attempt, cancellationToken);
+            }
+        }
+    }
+
+    private async Task<T> RunOnceAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+    {
         var result = await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             // Start clean on every try: rows read before the lock are stale, queued messages of a failed try never happened.
@@ -72,6 +90,14 @@ public sealed class TransactionRunner : ITransactionRunner
         _afterCommit.Add(action);
         return Task.CompletedTask;
     }
+
+    /// <summary>Somebody else wrote to the same wallet, or made the first wallet of the same person, between our reading and saving.</summary>
+    private static bool IsWalletCollision(Exception ex) => ex switch
+    {
+        DbUpdateConcurrencyException c => c.Entries.Any(e => e.Entity is Wallet),
+        DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, TableName: "Wallets" } } => true,
+        _ => false
+    };
 
     private static bool IsLockTimeout(Exception ex) =>
         (ex as PostgresException ?? ex.InnerException as PostgresException)?.SqlState == PostgresErrorCodes.LockNotAvailable;

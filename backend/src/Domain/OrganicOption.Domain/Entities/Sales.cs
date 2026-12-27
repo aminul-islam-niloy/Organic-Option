@@ -165,7 +165,7 @@ public class OrderItem : BaseEntity
     /// <summary>Only for lines of a request order: tells livestock and returnable goods when there is no product.</summary>
     public Guid? CategoryId { get; set; }
     public string ProductName { get; set; } = string.Empty;
-    public string? ProductImageUrl { get; set; }
+    [FileAddress] public string? ProductImageUrl { get; set; }
     public ProductUnit Unit { get; set; }
     /// <summary>List price per unit at checkout (before discount).</summary>
     public decimal UnitPrice { get; set; }
@@ -299,6 +299,8 @@ public class OrderComplaint : AuditOnlyEntity
     public ShopComplaintAnswer? ShopAnswer { get; set; }
     public string? ShopNote { get; set; }
     public DateTimeOffset? ShopAnsweredAt { get; set; }
+    /// <summary>BR-113: the shop was reminded to answer (once).</summary>
+    public DateTimeOffset? ShopRemindedAt { get; set; }
 
     public FaultParty? Fault { get; set; }
     public decimal RefundAmount { get; set; }
@@ -325,6 +327,6 @@ public class OrderComplaintItem : BaseEntity
 public class OrderComplaintPhoto : BaseEntity
 {
     public Guid ComplaintId { get; set; }
-    public string Url { get; set; } = string.Empty;
+    [FileAddress] public string Url { get; set; } = string.Empty;
     public int SortOrder { get; set; }
 }

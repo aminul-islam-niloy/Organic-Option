@@ -71,7 +71,7 @@ public static partial class ManualPaymentRules
         var part = payment.Parts.FirstOrDefault(p => p.OrderId == order.Id);
         var amount = part?.Amount ?? payment.Amount;
         var wallet = await ledger.GetOrCreateAsync(order.CustomerId, WalletOwnerType.Customer, cancellationToken);
-        if (amount > 0) ledger.Post(wallet, WalletTransactionType.Refund, amount, 0, nameof(Order), order.Id, $"Payment for cancelled order {order.OrderNo}", actor);
+        if (amount > 0) ledger.Post(wallet, WalletTransactionType.Refund, amount, 0, nameof(Order), order.Id, $"Payment for cancelled order {order.OrderNo}", actor, payment.Id.ToString());
         if (part is not null) part.RefundedAt = now;
         if (payment.Parts.All(p => p.RefundedAt is not null)) payment.Status = PaymentRecordStatus.Refunded;
         payment.PaidAt = now;

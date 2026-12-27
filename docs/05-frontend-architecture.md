@@ -108,6 +108,9 @@ Every tab, menu item and button shows an icon with its label. Page content sits 
 phones, centred and capped at 1200 px on large screens) and uses Bootstrap `row`/`col-*` grids
 (e.g. product cards 2 per row on phones, 3–6 on larger screens).
 
+Links in the account mails lead to `auth/verify-email`, `auth/reset-password` (also for invited people), `auth/forgot-password` and
+`auth/resend-mail`; every app has them (`ACCOUNT_LINK_ROUTES`, `AccountLinkPageComponent` in application-share).
+
 Routes per app: `auth/login` (guest guard), then the shell with `authGuard` + `appRoleGuard` and the feature routes;
 `notifications` under the shell. **Customer app is guest-first**: the shell uses `appRoleIfSignedInGuard` (guests
 pass, signed-in users must have the customer role), so Home, Search, Shop and Product open without login. Cart,

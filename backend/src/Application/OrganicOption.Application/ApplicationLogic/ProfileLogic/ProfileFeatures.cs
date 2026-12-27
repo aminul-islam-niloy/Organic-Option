@@ -55,6 +55,9 @@ public class MyProfileModel
     public string FirstName { get; set; } = string.Empty;
     public string LastName { get; set; } = string.Empty;
     public string? PhoneNumber { get; set; }
+    /// <summary>BR-130: a code proved the number, so it signs in and is changed with a code only.</summary>
+    public bool PhoneVerified { get; set; }
+    public bool EmailVerified { get; set; }
     public string? AvatarUrl { get; set; }
     public DateOnly? DateOfBirth { get; set; }
     public string Locale { get; set; } = "en";
@@ -80,6 +83,7 @@ public class MyProfileMapper : BaseMapper<UserProfile, MyProfileModel>
     public override MyProfileModel Map(UserProfile s) => new()
     {
         Id = s.Id, Email = s.Email, FirstName = s.FirstName, LastName = s.LastName, PhoneNumber = s.PhoneNumber,
+        PhoneVerified = s.PhoneVerifiedAt is not null, EmailVerified = s.Email.Length > 0 && (s.EmailVerifiedAt is not null || s.UserName == s.Email),
         AvatarUrl = s.AvatarUrl, DateOfBirth = s.DateOfBirth, Locale = s.Locale, Roles = s.Roles,
         Latitude = s.Location?.Latitude(), Longitude = s.Location?.Longitude()
     };
@@ -144,11 +148,18 @@ public class UpdateMyProfileCommand : IRequest<bool>
             var profile = await _service.GetActiveProfileAsync(cancellationToken);
             var nameChanged = profile.FirstName != request.FirstName.Trim() || profile.LastName != request.LastName.Trim();
             var localeChanged = profile.Locale != request.Locale;
-            var phoneChanged = profile.PhoneNumber != request.PhoneNumber;
+            // A number that signs in is changed with a code (ConfirmMyNumberCommand), never by the way.
+            var phone = PhoneNumbers.ForContact(request.PhoneNumber);
+            if (profile.PhoneVerifiedAt is not null)
+            {
+                if (phone is not null && phone != profile.PhoneNumber) throw new BadRequestException(ErrorMessages.NumberNeedsCode);
+                phone = profile.PhoneNumber;
+            }
+            var phoneChanged = profile.PhoneNumber != phone;
 
             profile.FirstName = request.FirstName.Trim();
             profile.LastName = request.LastName.Trim();
-            profile.PhoneNumber = request.PhoneNumber;
+            profile.PhoneNumber = phone;
             profile.DateOfBirth = request.DateOfBirth;
             profile.Locale = request.Locale;
 
@@ -227,23 +238,23 @@ public class SetAvatarCommand : IRequest<string>
     public class Handler : IRequestHandler<SetAvatarCommand, string>
     {
         private readonly ICoreService _service;
-        private readonly IFileStorage _storage;
+        private readonly IPictureStorage _pictures;
 
-        public Handler(ICoreService service, IFileStorage storage)
+        public Handler(ICoreService service, IPictureStorage pictures)
         {
             _service = service;
-            _storage = storage;
+            _pictures = pictures;
         }
 
         public async Task<string> Handle(SetAvatarCommand request, CancellationToken cancellationToken)
         {
             FileRules.EnsureImage(request.ContentType, request.Content);
             var profile = await _service.GetActiveProfileAsync(cancellationToken);
-            var stored = await _storage.SaveAsync(request.Content, request.FileName, request.ContentType, $"avatars/{profile.Id}", cancellationToken);
+            var stored = await _pictures.SaveAsync(request.Content, $"avatars/{profile.Id}", cancellationToken);
             var old = profile.AvatarUrl;
             profile.AvatarUrl = stored.Url;
             await _service.Context.SaveChangesAsync(cancellationToken);
-            if (!string.IsNullOrEmpty(old)) await _storage.DeleteAsync(old, cancellationToken);
+            if (!string.IsNullOrEmpty(old)) await _pictures.DeleteAsync(old, cancellationToken);
             return stored.Url;
         }
     }
@@ -263,6 +274,39 @@ public static class FileRules
             throw new BadRequestException("The image must be 10 MB or smaller.");
         if (content.CanSeek && !HasImageSignature(content))
             throw new BadRequestException(PictureErrors.NotAnImage);
+    }
+
+    /// <summary>A scanned certificate: a picture or a PDF.</summary>
+    public static void EnsureImageOrPdf(string contentType, Stream content)
+    {
+        if (!string.Equals(contentType, "application/pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            EnsureImage(contentType, content);
+            return;
+        }
+        if (content.CanSeek && content.Length > MaxImageBytes) throw new BadRequestException(ErrorMessages.FileTooLarge);
+        Span<byte> head = stackalloc byte[5];
+        var read = content.ReadAtLeast(head, 5, throwOnEndOfStream: false);
+        content.Position = 0;
+        if (read < 5 || !head.SequenceEqual("%PDF-"u8)) throw new BadRequestException(ErrorMessages.NotImageOrPdf);
+    }
+
+    /// <summary>What a scanned paper never needs: a program, a command for the computer or another file inside the PDF.</summary>
+    private static readonly byte[][] ActiveParts = ["/JavaScript"u8.ToArray(), "/Launch"u8.ToArray(), "/EmbeddedFile"u8.ToArray()];
+
+    /// <summary>
+    /// BR-126: a PDF is kept as it came, so it is looked at first: nothing that runs, and no virus. While a scanner that is set does
+    /// not answer, no PDF is taken; a photo of the paper always works.
+    /// </summary>
+    public static async Task EnsureSafePdfAsync(Stream content, IFileScanner scanner, CancellationToken cancellationToken)
+    {
+        using var copy = new MemoryStream();
+        await content.CopyToAsync(copy, cancellationToken);
+        content.Position = 0;
+        if (ActiveParts.Any(part => copy.GetBuffer().AsSpan(0, (int)copy.Length).IndexOf(part) >= 0)) throw new BadRequestException(ErrorMessages.PdfWithProgram);
+        var scan = await scanner.ScanAsync(content, cancellationToken);
+        if (scan.State == FileScanState.Infected) throw new BadRequestException(ErrorMessages.FileWithVirus);
+        if (scan.State == FileScanState.NotAvailable) throw new ServiceUnavailableException(ErrorMessages.FileCheckDown);
     }
 
     /// <summary>Checks the file's magic bytes (the declared content type comes from the client).</summary>
@@ -312,14 +356,21 @@ public class DeactivateMyAccountCommand : IRequest<bool>
                 && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp), cancellationToken);
             var shopWork = await _service.Context.ShopOrders.AnyAsync(s => s.Shop!.OwnerUserId == profile.Id
                 && s.Status != ShopOrderStatus.Delivered && s.Status != ShopOrderStatus.Cancelled, cancellationToken);
-            if (activeOrders || activeDelivery || shopWork)
+            // BR-110: goods on their way back wait for this rider or this shop.
+            var goodsOnTheWay = await _service.Context.GoodsReturns.AnyAsync(g => (g.Rider!.UserId == profile.Id || g.Shop!.OwnerUserId == profile.Id)
+                && Services.ReturnedGoods.OpenStatuses.Contains(g.Status), cancellationToken);
+            if (activeOrders || activeDelivery || shopWork || goodsOnTheWay)
                 throw new BadRequestException("Finish your active orders and deliveries before closing the account.");
+            // BR-114: requested money has left the balance already, but a "no" would bring it back to a closed account.
+            if (await _service.Context.WithdrawalRequests.AnyAsync(w => w.Wallet!.OwnerUserId == profile.Id && (w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Approved), cancellationToken))
+                throw new BadRequestException(ErrorMessages.PayoutStillOpen);
             var balance = await _service.Context.Wallets.Where(w => w.OwnerUserId == profile.Id)
                 .SumAsync(w => (decimal?)(w.Balance + w.CashInHand), cancellationToken) ?? 0;
             if (balance > 0)
                 throw new BadRequestException("Withdraw your balance and settle cash in hand before closing the account.");
 
             profile.Status = UserStatus.Deactivated;
+            profile.PhoneVerifiedAt = null; // the number is free again, for a new account of the same person
             await _service.Context.Shops.Where(s => s.OwnerUserId == profile.Id)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, ShopStatus.Closed), cancellationToken);
             await _service.Context.RiderProfiles.Where(r => r.UserId == profile.Id)

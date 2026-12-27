@@ -856,6 +856,99 @@
         ]
       }
     },
+    "/api/RiderReturnTrip/Nearby": {
+      "get": {
+        "tags": [
+          "RiderReturnTrip"
+        ],
+        "operationId": "RiderReturnTrip_Nearby",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GoodsReturnModel"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/RiderReturnTrip/Mine": {
+      "get": {
+        "tags": [
+          "RiderReturnTrip"
+        ],
+        "operationId": "RiderReturnTrip_Mine",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GoodsReturnModel"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/RiderReturnTrip/Move": {
+      "post": {
+        "tags": [
+          "RiderReturnTrip"
+        ],
+        "operationId": "RiderReturnTrip_Move",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveReturnTripCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/RiderWallet/Get": {
       "get": {
         "tags": [
@@ -1503,6 +1596,107 @@
             }
           }
         }
+      }
+    },
+    "/api/PublicContent/Comments": {
+      "post": {
+        "tags": [
+          "PublicContent"
+        ],
+        "operationId": "PublicContent_Comments",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetBlogCommentsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfBlogCommentModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/PublicContent/AddComment": {
+      "post": {
+        "tags": [
+          "PublicContent"
+        ],
+        "operationId": "PublicContent_AddComment",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddBlogCommentCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddBlogCommentResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/PublicContent/DeleteComment/{id}": {
+      "post": {
+        "tags": [
+          "PublicContent"
+        ],
+        "operationId": "PublicContent_DeleteComment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
       }
     },
     "/api/PublicContent/MarketPrices": {
@@ -2176,6 +2370,49 @@
         ]
       }
     },
+    "/api/FarmerProduct/Categories": {
+      "get": {
+        "tags": [
+          "FarmerProduct"
+        ],
+        "operationId": "FarmerProduct_Categories",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "nullable": true,
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ProductStatus"
+                }
+              ]
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ShopCategoryModel"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/FarmerProduct/Get/{id}": {
       "get": {
         "tags": [
@@ -2582,6 +2819,248 @@
             "x-position": 1
           }
         ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerCertificate/GetAll": {
+      "get": {
+        "tags": [
+          "FarmerCertificate"
+        ],
+        "operationId": "FarmerCertificate_GetAll",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CertificateModel"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerCertificate/Save": {
+      "post": {
+        "tags": [
+          "FarmerCertificate"
+        ],
+        "operationId": "FarmerCertificate_Save",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMyCertificateCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerCertificate/UploadFile/{id}": {
+      "post": {
+        "tags": [
+          "FarmerCertificate"
+        ],
+        "operationId": "FarmerCertificate_UploadFile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerCertificate/Delete/{id}": {
+      "post": {
+        "tags": [
+          "FarmerCertificate"
+        ],
+        "operationId": "FarmerCertificate_Delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerGoodsReturn/GetAll": {
+      "post": {
+        "tags": [
+          "FarmerGoodsReturn"
+        ],
+        "operationId": "FarmerGoodsReturn_GetAll",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetMyGoodsReturnsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfGoodsReturnModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/FarmerGoodsReturn/Confirm": {
+      "post": {
+        "tags": [
+          "FarmerGoodsReturn"
+        ],
+        "operationId": "FarmerGoodsReturn_Confirm",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmGoodsBackCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
         "responses": {
           "200": {
             "description": "",
@@ -4897,6 +5376,118 @@
         ]
       }
     },
+    "/api/CustomerWallet/RequestWithdrawal": {
+      "post": {
+        "tags": [
+          "CustomerWallet"
+        ],
+        "operationId": "CustomerWallet_RequestWithdrawal",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestWithdrawalCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerWallet/Withdrawals": {
+      "post": {
+        "tags": [
+          "CustomerWallet"
+        ],
+        "operationId": "CustomerWallet_Withdrawals",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetMyWithdrawalsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfWithdrawalModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/CustomerWallet/CancelWithdrawal/{withdrawalId}": {
+      "post": {
+        "tags": [
+          "CustomerWallet"
+        ],
+        "operationId": "CustomerWallet_CancelWithdrawal",
+        "parameters": [
+          {
+            "name": "withdrawalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/FarmerAgreement/Get": {
       "get": {
         "tags": [
@@ -5724,6 +6315,154 @@
         }
       }
     },
+    "/api/Authentication/Options": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "Authentication_Options",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInOptionsModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/Authentication/SendCode": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "Authentication_SendCode",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendPhoneCodeCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneCodeSentModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/Authentication/SignInWithCode": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "Authentication_SignInWithCode",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInWithCodeCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneSignInModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/Authentication/RegisterWithPhone": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "Authentication_RegisterWithPhone",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterWithPhoneCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityResponseModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/Authentication/ResetPasswordWithCode": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "Authentication_ResetPasswordWithCode",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordWithCodeCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/Authentication/ChangePassword": {
       "post": {
         "tags": [
@@ -5835,6 +6574,117 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/UpdateMyProfileCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/Profile/SendNumberCode": {
+      "post": {
+        "tags": [
+          "Profile"
+        ],
+        "operationId": "Profile_SendNumberCode",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMyNumberCodeCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneCodeSentModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/Profile/ConfirmNumber": {
+      "post": {
+        "tags": [
+          "Profile"
+        ],
+        "operationId": "Profile_ConfirmNumber",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmMyNumberCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/Profile/SetEmail": {
+      "post": {
+        "tags": [
+          "Profile"
+        ],
+        "operationId": "Profile_SetEmail",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMyEmailCommand"
               }
             }
           },
@@ -7005,6 +7855,38 @@
             "Bearer": []
           }
         ]
+      }
+    },
+    "/api/File/Picture/{token}": {
+      "get": {
+        "tags": [
+          "File"
+        ],
+        "operationId": "File_Picture",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/CustomerOrderRequest/Options": {
@@ -8336,6 +9218,96 @@
         ]
       }
     },
+    "/api/AdminSale/SetCampaignBanner/{id}": {
+      "post": {
+        "tags": [
+          "AdminSale"
+        ],
+        "operationId": "AdminSale_SetCampaignBanner",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminSale/RemoveCampaignBanner/{id}": {
+      "post": {
+        "tags": [
+          "AdminSale"
+        ],
+        "operationId": "AdminSale_RemoveCampaignBanner",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/AdminSale/GetAll": {
       "post": {
         "tags": [
@@ -8863,6 +9835,44 @@
         ]
       }
     },
+    "/api/AdminUser/InvitePartner": {
+      "post": {
+        "tags": [
+          "AdminUser"
+        ],
+        "operationId": "AdminUser_InvitePartner",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitePartnerCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/AdminVerification/Queue": {
       "post": {
         "tags": [
@@ -8912,6 +9922,154 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ReviewVerificationCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminVerification/Changes": {
+      "post": {
+        "tags": [
+          "AdminVerification"
+        ],
+        "operationId": "AdminVerification_Changes",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetProfileChangesQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfProfileChangeModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminVerification/ReviewChange": {
+      "post": {
+        "tags": [
+          "AdminVerification"
+        ],
+        "operationId": "AdminVerification_ReviewChange",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewProfileChangeCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminVerification/Certificates": {
+      "post": {
+        "tags": [
+          "AdminVerification"
+        ],
+        "operationId": "AdminVerification_Certificates",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetCertificatesForAdminQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCertificateModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminVerification/ReviewCertificate": {
+      "post": {
+        "tags": [
+          "AdminVerification"
+        ],
+        "operationId": "AdminVerification_ReviewCertificate",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewCertificateCommand"
               }
             }
           },
@@ -9476,12 +10634,234 @@
         ]
       }
     },
-    "/api/AdminOrder/Redispatch/{id}": {
+    "/api/AdminOrder/Redispatch": {
       "post": {
         "tags": [
           "AdminOrder"
         ],
         "operationId": "AdminOrder_Redispatch",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminRedispatchOrderCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminOrder/TakeFromRider": {
+      "post": {
+        "tags": [
+          "AdminOrder"
+        ],
+        "operationId": "AdminOrder_TakeFromRider",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeOrderFromRiderCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminGoodsReturn/GetAll": {
+      "post": {
+        "tags": [
+          "AdminGoodsReturn"
+        ],
+        "operationId": "AdminGoodsReturn_GetAll",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetGoodsReturnsForAdminQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfGoodsReturnModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminGoodsReturn/Arrange": {
+      "post": {
+        "tags": [
+          "AdminGoodsReturn"
+        ],
+        "operationId": "AdminGoodsReturn_Arrange",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrangeGoodsReturnCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminGoodsReturn/Confirm": {
+      "post": {
+        "tags": [
+          "AdminGoodsReturn"
+        ],
+        "operationId": "AdminGoodsReturn_Confirm",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmGoodsBackCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminGoodsReturn/Losses": {
+      "post": {
+        "tags": [
+          "AdminGoodsReturn"
+        ],
+        "operationId": "AdminGoodsReturn_Losses",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetGoodsLossesQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfGoodsLossModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminGoodsReturn/Loss/{id}": {
+      "get": {
+        "tags": [
+          "AdminGoodsReturn"
+        ],
+        "operationId": "AdminGoodsReturn_Loss",
         "parameters": [
           {
             "name": "id",
@@ -9494,6 +10874,43 @@
             "x-position": 1
           }
         ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoodsLossModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminGoodsReturn/DecideLoss": {
+      "post": {
+        "tags": [
+          "AdminGoodsReturn"
+        ],
+        "operationId": "AdminGoodsReturn_DecideLoss",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideGoodsLossCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
         "responses": {
           "200": {
             "description": "",
@@ -9773,6 +11190,68 @@
         ]
       }
     },
+    "/api/AdminSms/List": {
+      "post": {
+        "tags": [
+          "AdminSms"
+        ],
+        "operationId": "AdminSms_List",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetSmsMessagesQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfSmsMessageModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminSms/Summary": {
+      "get": {
+        "tags": [
+          "AdminSms"
+        ],
+        "operationId": "AdminSms_Summary",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmsSummaryModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/AdminFinance/Withdrawals": {
       "post": {
         "tags": [
@@ -10019,7 +11498,242 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "boolean"
+                  "$ref": "#/components/schemas/WalletCorrectionResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminFinance/Corrections": {
+      "post": {
+        "tags": [
+          "AdminFinance"
+        ],
+        "operationId": "AdminFinance_Corrections",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetWalletCorrectionsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfWalletCorrectionModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminFinance/ReviewCorrection": {
+      "post": {
+        "tags": [
+          "AdminFinance"
+        ],
+        "operationId": "AdminFinance_ReviewCorrection",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewWalletCorrectionCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletCorrectionResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminFinance/AllMoney": {
+      "post": {
+        "tags": [
+          "AdminFinance"
+        ],
+        "operationId": "AdminFinance_AllMoney",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetMoneyEntriesQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfMoneyEntryModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminFinance/MoneySummary": {
+      "post": {
+        "tags": [
+          "AdminFinance"
+        ],
+        "operationId": "AdminFinance_MoneySummary",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetMoneySummaryQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoneySummaryModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminFinance/MoneyCheck": {
+      "get": {
+        "tags": [
+          "AdminFinance"
+        ],
+        "operationId": "AdminFinance_MoneyCheck",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoneyCheckModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminFinance/CheckMoneyNow": {
+      "post": {
+        "tags": [
+          "AdminFinance"
+        ],
+        "operationId": "AdminFinance_CheckMoneyNow",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoneyCheckModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminFinance/Log": {
+      "post": {
+        "tags": [
+          "AdminFinance"
+        ],
+        "operationId": "AdminFinance_Log",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetAdminLogsQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfAdminLogModel"
                 }
               }
             }
@@ -10203,6 +11917,118 @@
             "x-position": 1
           }
         ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminContent/Comments": {
+      "post": {
+        "tags": [
+          "AdminContent"
+        ],
+        "operationId": "AdminContent_Comments",
+        "requestBody": {
+          "x-name": "query",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetBlogCommentsForAdminQuery"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfAdminBlogCommentModel"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminContent/AnswerComment": {
+      "post": {
+        "tags": [
+          "AdminContent"
+        ],
+        "operationId": "AdminContent_AnswerComment",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerBlogCommentCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/AdminContent/ModerateComment": {
+      "post": {
+        "tags": [
+          "AdminContent"
+        ],
+        "operationId": "AdminContent_ModerateComment",
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerateBlogCommentCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
         "responses": {
           "200": {
             "description": "",
@@ -12215,6 +14041,14 @@
                 "$ref": "#/components/schemas/TopRiderModel"
               }
             ]
+          },
+          "pendingChange": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PendingProfileChangeModel"
+              }
+            ]
           }
         }
       },
@@ -12358,6 +14192,37 @@
             "type": "integer",
             "format": "int32",
             "nullable": true
+          }
+        }
+      },
+      "PendingProfileChangeModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nationalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "drivingLicenseNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "vehicleType": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VehicleType"
+              }
+            ]
+          },
+          "askedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -13466,6 +15331,283 @@
           }
         ]
       },
+      "GoodsReturnModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "shopOrderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "complaintId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/GoodsReturnKind"
+          },
+          "way": {
+            "$ref": "#/components/schemas/GoodsReturnWay"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GoodsReturnStatus"
+          },
+          "toName": {
+            "type": "string"
+          },
+          "toPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "toAddress": {
+            "type": "string"
+          },
+          "toLatitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "toLongitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "shopName": {
+            "type": "string"
+          },
+          "fromName": {
+            "type": "string",
+            "nullable": true
+          },
+          "fromPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "fromAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "fromLatitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "fromLongitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "riderId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "riderName": {
+            "type": "string",
+            "nullable": true
+          },
+          "riderPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "riderPay": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoodsReturnItemModel"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assignedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "pickedUpAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "canBeSold": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "orderStatus": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "shopCompensation": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "isLossToDecide": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "distanceKm": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          }
+        }
+      },
+      "GoodsReturnKind": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "CustomerReturn",
+          "NotDelivered"
+        ],
+        "enum": [
+          "customer_return",
+          "not_delivered"
+        ]
+      },
+      "GoodsReturnWay": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Rider",
+          "Customer",
+          "Shop"
+        ],
+        "enum": [
+          "rider",
+          "customer",
+          "shop"
+        ]
+      },
+      "GoodsReturnStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "WaitingForRider",
+          "ToFetch",
+          "OnTheWay",
+          "BackInShop",
+          "Cancelled",
+          "Lost"
+        ],
+        "enum": [
+          "waiting_for_rider",
+          "to_fetch",
+          "on_the_way",
+          "back_in_shop",
+          "cancelled",
+          "lost"
+        ]
+      },
+      "GoodsReturnItemModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productName": {
+            "type": "string"
+          },
+          "productImageUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "unit": {
+            "$ref": "#/components/schemas/ProductUnit"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "ProductUnit": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Item",
+          "Kg",
+          "Gram",
+          "Liter",
+          "Dozen"
+        ],
+        "enum": [
+          "item",
+          "kg",
+          "gram",
+          "liter",
+          "dozen"
+        ]
+      },
+      "OrderStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "PendingPayment",
+          "Placed",
+          "RiderAssigned",
+          "OnDelivery",
+          "Delivered",
+          "Cancelled",
+          "DeliveryFailed"
+        ],
+        "enum": [
+          "pending_payment",
+          "placed",
+          "rider_assigned",
+          "on_delivery",
+          "delivered",
+          "cancelled",
+          "delivery_failed"
+        ]
+      },
+      "MoveReturnTripCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "step": {
+            "$ref": "#/components/schemas/ReturnTripStep"
+          }
+        }
+      },
+      "ReturnTripStep": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Take",
+          "PickedUp",
+          "GiveBack"
+        ],
+        "enum": [
+          "take",
+          "picked_up",
+          "give_back"
+        ]
+      },
       "WalletModel": {
         "type": "object",
         "additionalProperties": false,
@@ -13490,6 +15632,10 @@
             "format": "decimal"
           },
           "available": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "bonusOnly": {
             "type": "number",
             "format": "decimal"
           },
@@ -13619,7 +15765,9 @@
           "CouponCost",
           "WalletPayment",
           "Bonus",
-          "CashKept"
+          "CashKept",
+          "TripPay",
+          "GoodsCompensation"
         ],
         "enum": [
           "order_revenue",
@@ -13636,7 +15784,9 @@
           "coupon_cost",
           "wallet_payment",
           "bonus",
-          "cash_kept"
+          "cash_kept",
+          "trip_pay",
+          "goods_compensation"
         ]
       },
       "GetMyWalletTransactionsQuery": {
@@ -13795,6 +15945,18 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "approvedBy": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "approvedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "needsOtherAdmin": {
+            "type": "boolean"
           }
         }
       },
@@ -14098,26 +16260,11 @@
                 "$ref": "#/components/schemas/SaleModel"
               }
             ]
+          },
+          "isCertified": {
+            "type": "boolean"
           }
         }
-      },
-      "ProductUnit": {
-        "type": "string",
-        "description": "",
-        "x-enumNames": [
-          "Item",
-          "Kg",
-          "Gram",
-          "Liter",
-          "Dozen"
-        ],
-        "enum": [
-          "item",
-          "kg",
-          "gram",
-          "liter",
-          "dozen"
-        ]
       },
       "ProductCampaigns": {
         "type": "string",
@@ -14242,6 +16389,14 @@
                 "nullable": true
               },
               "shopIds": {
+                "type": "array",
+                "nullable": true,
+                "items": {
+                  "type": "string",
+                  "format": "guid"
+                }
+              },
+              "productIds": {
                 "type": "array",
                 "nullable": true,
                 "items": {
@@ -14387,6 +16542,12 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "certificates": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CertificateCardModel"
+                }
               }
             }
           }
@@ -14419,6 +16580,43 @@
           "pink",
           "mixed"
         ]
+      },
+      "CertificateCardModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string",
+            "nullable": true
+          },
+          "number": {
+            "type": "string",
+            "nullable": true
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "fileUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "linkUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "isForShop": {
+            "type": "boolean"
+          }
+        }
       },
       "DeliveryEstimateModel": {
         "type": "object",
@@ -14930,6 +17128,12 @@
                     "$ref": "#/components/schemas/TopShopModel"
                   }
                 ]
+              },
+              "certificates": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CertificateCardModel"
+                }
               }
             }
           }
@@ -15179,6 +17383,10 @@
           "viewCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "commentCount": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -15324,6 +17532,132 @@
             }
           }
         ]
+      },
+      "PagedResultOfBlogCommentModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlogCommentModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BlogCommentModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isMine": {
+            "type": "boolean"
+          },
+          "isWaiting": {
+            "type": "boolean"
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlogAnswerModel"
+            }
+          }
+        }
+      },
+      "BlogAnswerModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "body": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "GetBlogCommentsQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "blogId": {
+                "type": "string",
+                "format": "guid"
+              }
+            }
+          }
+        ]
+      },
+      "AddBlogCommentResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "isWaiting": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AddBlogCommentCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "blogId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "body": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          }
+        }
       },
       "MarketPriceModel": {
         "type": "object",
@@ -15774,6 +18108,14 @@
           "rejectionReason": {
             "type": "string",
             "nullable": true
+          },
+          "pendingChange": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PendingProfileChangeModel"
+              }
+            ]
           }
         }
       },
@@ -16465,6 +18807,197 @@
           "error"
         ]
       },
+      "CertificateModel": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CertificateCardModel"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "shopId": {
+                "type": "string",
+                "format": "guid"
+              },
+              "shopName": {
+                "type": "string"
+              },
+              "productId": {
+                "type": "string",
+                "format": "guid",
+                "nullable": true
+              },
+              "productName": {
+                "type": "string",
+                "nullable": true
+              },
+              "status": {
+                "$ref": "#/components/schemas/CertificateStatus"
+              },
+              "isOver": {
+                "type": "boolean"
+              },
+              "reviewNote": {
+                "type": "string",
+                "nullable": true
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "reviewedAt": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "CertificateStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Pending",
+          "Approved",
+          "Rejected"
+        ],
+        "enum": [
+          "pending",
+          "approved",
+          "rejected"
+        ]
+      },
+      "SaveMyCertificateCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string",
+            "nullable": true
+          },
+          "number": {
+            "type": "string",
+            "nullable": true
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "linkUrl": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfGoodsReturnModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoodsReturnModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GetMyGoodsReturnsQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/GoodsReturnListQuery"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false
+          }
+        ]
+      },
+      "GoodsReturnListQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/GoodsReturnStatus"
+                  }
+                ]
+              },
+              "kind": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/GoodsReturnKind"
+                  }
+                ]
+              },
+              "onlyOpen": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "ConfirmGoodsBackCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "canBeSold": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
       "PagedResultOfStockMovementModel": {
         "type": "object",
         "additionalProperties": false,
@@ -16764,6 +19297,34 @@
             "items": {
               "$ref": "#/components/schemas/ExpiringProductModel"
             }
+          },
+          "goodsComingBack": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "dailySales": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChartDayModel"
+            }
+          },
+          "salesByCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChartPartModel"
+            }
+          },
+          "topProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChartPartModel"
+            }
+          },
+          "ordersByStatus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopOrderStatusCountModel"
+            }
           }
         }
       },
@@ -16800,6 +19361,58 @@
           "discountPercent": {
             "type": "number",
             "format": "decimal"
+          }
+        }
+      },
+      "ChartDayModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "ChartPartModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "nameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ShopOrderStatusCountModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ShopOrderStatus"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -17286,28 +19899,6 @@
             }
           }
         }
-      },
-      "OrderStatus": {
-        "type": "string",
-        "description": "",
-        "x-enumNames": [
-          "PendingPayment",
-          "Placed",
-          "RiderAssigned",
-          "OnDelivery",
-          "Delivered",
-          "Cancelled",
-          "DeliveryFailed"
-        ],
-        "enum": [
-          "pending_payment",
-          "placed",
-          "rider_assigned",
-          "on_delivery",
-          "delivered",
-          "cancelled",
-          "delivery_failed"
-        ]
       },
       "PaymentMethod": {
         "type": "string",
@@ -17828,6 +20419,14 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "goodsReturn": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/GoodsReturnModel"
+                  }
+                ]
               }
             }
           }
@@ -18824,6 +21423,10 @@
             "type": "string",
             "nullable": true
           },
+          "shopName": {
+            "type": "string",
+            "nullable": true
+          },
           "customerName": {
             "type": "string"
           },
@@ -19296,6 +21899,14 @@
           "refundAmount": {
             "type": "number",
             "format": "decimal"
+          },
+          "goodsReturn": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GoodsReturnModel"
+              }
+            ]
           }
         }
       },
@@ -19350,6 +21961,10 @@
             "nullable": true
           },
           "hubNameBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "hubPhone": {
             "type": "string",
             "nullable": true
           },
@@ -19691,6 +22306,9 @@
           },
           "orderStatus": {
             "$ref": "#/components/schemas/OrderStatus"
+          },
+          "paymentMethod": {
+            "$ref": "#/components/schemas/PaymentMethod"
           },
           "paymentStatus": {
             "$ref": "#/components/schemas/PaymentStatus"
@@ -20505,6 +23123,10 @@
           "email": {
             "type": "string"
           },
+          "phoneNumber": {
+            "type": "string",
+            "nullable": true
+          },
           "fullName": {
             "type": "string"
           },
@@ -20700,6 +23322,171 @@
           }
         }
       },
+      "SignInOptionsModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "phone": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PhoneCodeSentModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "resendAfterSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SendPhoneCodeCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "phoneNumber": {
+            "type": "string"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/PhoneCodePurpose"
+          },
+          "appType": {
+            "$ref": "#/components/schemas/AppType"
+          }
+        }
+      },
+      "PhoneCodePurpose": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "SignIn",
+          "ResetPassword",
+          "ChangeNumber"
+        ],
+        "enum": [
+          "sign_in",
+          "reset_password",
+          "change_number"
+        ]
+      },
+      "PhoneSignInModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "next": {
+            "$ref": "#/components/schemas/PhoneSignInNext"
+          },
+          "session": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IdentityResponseModel"
+              }
+            ]
+          },
+          "key": {
+            "type": "string",
+            "nullable": true
+          },
+          "firstName": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PhoneSignInNext": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "SignedIn",
+          "NewAccount",
+          "NewApp"
+        ],
+        "enum": [
+          "signed_in",
+          "new_account",
+          "new_app"
+        ]
+      },
+      "SignInWithCodeCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "phoneNumber": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "appType": {
+            "$ref": "#/components/schemas/AppType"
+          },
+          "platform": {
+            "type": "string",
+            "nullable": true
+          },
+          "userAgent": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "RegisterWithPhoneCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "firstName": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "password": {
+            "type": "string",
+            "nullable": true
+          },
+          "appType": {
+            "$ref": "#/components/schemas/AppType"
+          },
+          "platform": {
+            "type": "string",
+            "nullable": true
+          },
+          "userAgent": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ResetPasswordWithCodeCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "phoneNumber": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "newPassword": {
+            "type": "string"
+          }
+        }
+      },
       "ChangePasswordCommand": {
         "type": "object",
         "additionalProperties": false,
@@ -20741,6 +23528,12 @@
           "phoneNumber": {
             "type": "string",
             "nullable": true
+          },
+          "phoneVerified": {
+            "type": "boolean"
+          },
+          "emailVerified": {
+            "type": "boolean"
           },
           "avatarUrl": {
             "type": "string",
@@ -20816,6 +23609,42 @@
           }
         }
       },
+      "SendMyNumberCodeCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "phoneNumber": {
+            "type": "string"
+          },
+          "appType": {
+            "$ref": "#/components/schemas/AppType"
+          }
+        }
+      },
+      "ConfirmMyNumberCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "phoneNumber": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        }
+      },
+      "SetMyEmailCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "appType": {
+            "$ref": "#/components/schemas/AppType"
+          }
+        }
+      },
       "UpdateMyLocationCommand": {
         "type": "object",
         "additionalProperties": false,
@@ -20834,6 +23663,16 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "smsChoice": {
+            "$ref": "#/components/schemas/SmsChoice"
+          },
+          "smsNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "smsPossible": {
+            "type": "boolean"
+          },
           "groups": {
             "type": "array",
             "items": {
@@ -20857,6 +23696,20 @@
             "format": "int32"
           }
         }
+      },
+      "SmsChoice": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "WhenNeeded",
+          "Always",
+          "Never"
+        ],
+        "enum": [
+          "when_needed",
+          "always",
+          "never"
+        ]
       },
       "NotificationGroupSettingModel": {
         "type": "object",
@@ -20904,6 +23757,14 @@
             "items": {
               "$ref": "#/components/schemas/NotificationGroup"
             }
+          },
+          "smsChoice": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SmsChoice"
+              }
+            ]
           },
           "expiryReminderHours": {
             "type": "integer",
@@ -21333,7 +24194,32 @@
           "TopRiderWon",
           "TopRiderEnded",
           "HubShopManager",
-          "HubShopManagerEnded"
+          "HubShopManagerEnded",
+          "ReturnTripNew",
+          "ReturnTripAssigned",
+          "GoodsComingBack",
+          "GoodsBack",
+          "FailedTripPaid",
+          "PickupReminder",
+          "RiderTooSlow",
+          "OrderTakenBack",
+          "WorkWaiting",
+          "ComplaintToAnswer",
+          "CertificateToCheck",
+          "CertificateApproved",
+          "CertificateRejected",
+          "ProfileChangeToCheck",
+          "ProfileChangeApproved",
+          "ProfileChangeRejected",
+          "DeliverAgain",
+          "GoodsToConfirm",
+          "CommentNew",
+          "CommentAnswered",
+          "GoodsLossPaid",
+          "MoneyDoesNotAddUp",
+          "CorrectionToCheck",
+          "BackupFailed",
+          "SmsLimit"
         ],
         "enum": [
           "general",
@@ -21428,7 +24314,32 @@
           "top_rider_won",
           "top_rider_ended",
           "hub_shop_manager",
-          "hub_shop_manager_ended"
+          "hub_shop_manager_ended",
+          "return_trip_new",
+          "return_trip_assigned",
+          "goods_coming_back",
+          "goods_back",
+          "failed_trip_paid",
+          "pickup_reminder",
+          "rider_too_slow",
+          "order_taken_back",
+          "work_waiting",
+          "complaint_to_answer",
+          "certificate_to_check",
+          "certificate_approved",
+          "certificate_rejected",
+          "profile_change_to_check",
+          "profile_change_approved",
+          "profile_change_rejected",
+          "deliver_again",
+          "goods_to_confirm",
+          "comment_new",
+          "comment_answered",
+          "goods_loss_paid",
+          "money_does_not_add_up",
+          "correction_to_check",
+          "backup_failed",
+          "sms_limit"
         ]
       },
       "GetMyNotificationsQuery": {
@@ -22359,6 +25270,11 @@
             "format": "guid",
             "nullable": true
           },
+          "radiusKm": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
           "withTime": {
             "type": "boolean"
           },
@@ -22410,6 +25326,11 @@
           "hubId": {
             "type": "string",
             "format": "guid",
+            "nullable": true
+          },
+          "radiusKm": {
+            "type": "number",
+            "format": "double",
             "nullable": true
           },
           "slot": {
@@ -23237,7 +26158,8 @@
           "Payments",
           "ShopSales",
           "RiderEarnings",
-          "Complaints"
+          "Complaints",
+          "AllMoney"
         ],
         "enum": [
           "orders",
@@ -23254,7 +26176,8 @@
           "payments",
           "shop_sales",
           "rider_earnings",
-          "complaints"
+          "complaints",
+          "all_money"
         ]
       },
       "ReportFactModel": {
@@ -23376,6 +26299,26 @@
                 "type": "string",
                 "format": "guid",
                 "nullable": true
+              },
+              "moneyType": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WalletTransactionType"
+                  }
+                ]
+              },
+              "moneyOwner": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WalletOwnerType"
+                  }
+                ]
+              },
+              "moneySearch": {
+                "type": "string",
+                "nullable": true
               }
             }
           }
@@ -23393,6 +26336,10 @@
             "type": "string"
           },
           "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "bannerUrl": {
             "type": "string",
             "nullable": true
           },
@@ -23692,6 +26639,10 @@
             "type": "string",
             "nullable": true
           },
+          "bannerUrl": {
+            "type": "string",
+            "nullable": true
+          },
           "minDiscountPercent": {
             "type": "number",
             "format": "decimal"
@@ -23767,6 +26718,10 @@
             "nullable": true
           },
           "noteBn": {
+            "type": "string",
+            "nullable": true
+          },
+          "bannerUrl": {
             "type": "string",
             "nullable": true
           },
@@ -24061,6 +27016,27 @@
             "type": "number",
             "format": "decimal"
           },
+          "moneyOwed": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "refundsWaitingCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "refundsWaiting": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "moneyCheckedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "moneyDifferences": {
+            "type": "integer",
+            "format": "int32"
+          },
           "ordersByStatus": {
             "type": "array",
             "items": {
@@ -24071,6 +27047,36 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DailyRevenueModel"
+            }
+          },
+          "waitingWork": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WaitingWorkModel"
+            }
+          },
+          "salesByCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChartPartModel"
+            }
+          },
+          "topShops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChartPartModel"
+            }
+          },
+          "salesByDistrict": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChartPartModel"
+            }
+          },
+          "paymentMethods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentMethodPartModel"
             }
           }
         }
@@ -24101,6 +27107,83 @@
             "format": "int32"
           },
           "gmv": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "WaitingWorkModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/WaitingWorkKind"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "late": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "oldest": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "WaitingWorkKind": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "NoRiderFound",
+          "SlowRiders",
+          "FailedDeliveries",
+          "GoodsReturns",
+          "Complaints",
+          "Refunds",
+          "Payments",
+          "Withdrawals",
+          "CashDeposits",
+          "Verifications",
+          "ProfileChanges",
+          "Certificates",
+          "Comments",
+          "Corrections",
+          "MoneyDifferences"
+        ],
+        "enum": [
+          "no_rider_found",
+          "slow_riders",
+          "failed_deliveries",
+          "goods_returns",
+          "complaints",
+          "refunds",
+          "payments",
+          "withdrawals",
+          "cash_deposits",
+          "verifications",
+          "profile_changes",
+          "certificates",
+          "comments",
+          "corrections",
+          "money_differences"
+        ]
+      },
+      "PaymentMethodPartModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/PaymentMethod"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "amount": {
             "type": "number",
             "format": "decimal"
           }
@@ -24393,6 +27476,32 @@
           }
         }
       },
+      "InvitePartnerCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "appType": {
+            "$ref": "#/components/schemas/AppType"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "phoneNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "locale": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
       "PagedResultOfVerificationItemModel": {
         "type": "object",
         "additionalProperties": false,
@@ -24547,6 +27656,215 @@
             "type": "number",
             "format": "decimal",
             "nullable": true
+          }
+        }
+      },
+      "PagedResultOfProfileChangeModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileChangeModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProfileChangeModel": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PendingProfileChangeModel"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "guid"
+              },
+              "userId": {
+                "type": "string",
+                "format": "guid"
+              },
+              "fullName": {
+                "type": "string"
+              },
+              "phoneNumber": {
+                "type": "string",
+                "nullable": true
+              },
+              "party": {
+                "$ref": "#/components/schemas/AgreementParty"
+              },
+              "status": {
+                "$ref": "#/components/schemas/VerificationStatus"
+              },
+              "currentNationalId": {
+                "type": "string",
+                "nullable": true
+              },
+              "currentDrivingLicenseNo": {
+                "type": "string",
+                "nullable": true
+              },
+              "currentDateOfBirth": {
+                "type": "string",
+                "format": "date",
+                "nullable": true
+              },
+              "currentVehicleType": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VehicleType"
+                  }
+                ]
+              },
+              "rejectionReason": {
+                "type": "string",
+                "nullable": true
+              },
+              "reviewedAt": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "GetProfileChangesQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VerificationStatus"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ReviewProfileChangeCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "approve": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "PagedResultOfCertificateModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CertificateModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GetCertificatesForAdminQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CertificateStatus"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ReviewCertificateCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "approve": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "string"
           }
         }
       },
@@ -25049,6 +28367,10 @@
           },
           "reason": {
             "type": "string"
+          },
+          "payRider": {
+            "type": "boolean",
+            "nullable": true
           }
         }
       },
@@ -25061,6 +28383,245 @@
             "format": "guid"
           },
           "note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AdminRedispatchOrderCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "sameRider": {
+            "type": "boolean"
+          },
+          "payRider": {
+            "type": "boolean",
+            "nullable": true
+          }
+        }
+      },
+      "TakeOrderFromRiderCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "GetGoodsReturnsForAdminQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/GoodsReturnListQuery"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "orderId": {
+                "type": "string",
+                "format": "guid",
+                "nullable": true
+              }
+            }
+          }
+        ]
+      },
+      "ArrangeGoodsReturnCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "way": {
+            "$ref": "#/components/schemas/GoodsReturnWay"
+          },
+          "riderId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "riderPay": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfGoodsLossModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoodsLossModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GoodsLossModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "orderStatus": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "shopName": {
+            "type": "string"
+          },
+          "shopPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "cause": {
+            "$ref": "#/components/schemas/GoodsLossCause"
+          },
+          "isWayBackOpen": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "riderName": {
+            "type": "string",
+            "nullable": true
+          },
+          "riderPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoodsReturnItemModel"
+            }
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "goodsValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "proposed": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "commissionPercent": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "decidedBy": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "GoodsLossCause": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "LostByRider",
+          "Accident",
+          "Spoiled",
+          "NotBack"
+        ],
+        "enum": [
+          "lost_by_rider",
+          "accident",
+          "spoiled",
+          "not_back"
+        ]
+      },
+      "GetGoodsLossesQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "onlyWaiting": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "DecideGoodsLossCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "reason": {
             "type": "string",
             "nullable": true
           }
@@ -25662,6 +29223,235 @@
           }
         }
       },
+      "PagedResultOfSmsMessageModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SmsMessageModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SmsMessageModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "phoneNumber": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "personName": {
+            "type": "string",
+            "nullable": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SmsKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SmsStatus"
+          },
+          "text": {
+            "type": "string"
+          },
+          "parts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "cost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "tries": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdDateTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "SmsKind": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Code",
+          "OrderConfirmed",
+          "NewOrder",
+          "OrderCancelled",
+          "Delivered",
+          "WithdrawalPaid",
+          "Account"
+        ],
+        "enum": [
+          "code",
+          "order_confirmed",
+          "new_order",
+          "order_cancelled",
+          "delivered",
+          "withdrawal_paid",
+          "account"
+        ]
+      },
+      "SmsStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Waiting",
+          "Sent",
+          "Failed",
+          "OverLimit"
+        ],
+        "enum": [
+          "waiting",
+          "sent",
+          "failed",
+          "over_limit"
+        ]
+      },
+      "GetSmsMessagesQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SmsKind"
+                  }
+                ]
+              },
+              "status": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SmsStatus"
+                  }
+                ]
+              },
+              "from": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
+              "to": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              }
+            }
+          }
+        ]
+      },
+      "SmsSummaryModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "isConfigured": {
+            "type": "boolean"
+          },
+          "isTest": {
+            "type": "boolean"
+          },
+          "parts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "monthlyLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "cost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "overLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SmsKindCountModel"
+            }
+          }
+        }
+      },
+      "SmsKindCountModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SmsKind"
+          },
+          "messages": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "parts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "cost": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
       "GetWithdrawalsForAdminQuery": {
         "allOf": [
           {
@@ -25768,6 +29558,11 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
           "riderUserId": {
             "type": "string",
             "format": "guid"
@@ -25799,10 +29594,42 @@
           }
         ]
       },
+      "WalletCorrectionResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WalletCorrectionStatus"
+          }
+        }
+      },
+      "WalletCorrectionStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Waiting",
+          "Done",
+          "Rejected"
+        ],
+        "enum": [
+          "waiting",
+          "done",
+          "rejected"
+        ]
+      },
       "AdjustWalletCommand": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
           "ownerUserId": {
             "type": "string",
             "format": "guid",
@@ -25823,6 +29650,662 @@
             "type": "string"
           }
         }
+      },
+      "PagedResultOfWalletCorrectionModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WalletCorrectionModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WalletCorrectionModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "ownerUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "ownerType": {
+            "$ref": "#/components/schemas/WalletOwnerType"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "balanceChange": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashInHandChange": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WalletCorrectionStatus"
+          },
+          "createdDateTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requestedBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "requestedByName": {
+            "type": "string"
+          },
+          "decidedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "decisionNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "isMine": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GetWalletCorrectionsQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WalletCorrectionStatus"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ReviewWalletCorrectionCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "approve": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfMoneyEntryModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneyEntryModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MoneyEntryModel": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/WalletTransactionModel"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ownerType": {
+                "$ref": "#/components/schemas/WalletOwnerType"
+              },
+              "ownerUserId": {
+                "type": "string",
+                "format": "guid",
+                "nullable": true
+              },
+              "ownerName": {
+                "type": "string"
+              },
+              "orderId": {
+                "type": "string",
+                "format": "guid",
+                "nullable": true
+              },
+              "orderNo": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          }
+        ]
+      },
+      "GetMoneyEntriesQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MoneyEntriesFilter"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false
+          }
+        ]
+      },
+      "MoneyEntriesFilter": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WalletTransactionType"
+                  }
+                ]
+              },
+              "ownerType": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WalletOwnerType"
+                  }
+                ]
+              },
+              "ownerUserId": {
+                "type": "string",
+                "format": "guid",
+                "nullable": true
+              },
+              "from": {
+                "type": "string",
+                "format": "date",
+                "nullable": true
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "nullable": true
+              }
+            }
+          }
+        ]
+      },
+      "MoneySummaryModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paidOnline": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paidInCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "shopsPart": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "ridersPart": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "platformPart": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "coupons": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "bonuses": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lostGoods": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "fines": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "refundsToWallets": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "refundsOutside": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "withdrawalsPaid": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashDeposited": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneyKindTotalModel"
+            }
+          },
+          "platformBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "owedToShops": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "owedToRiders": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "owedToCustomers": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "payoutsWaiting": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "refundsWaiting": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "refundsWaitingCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "owedTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "owedToPlatform": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashWithRiders": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "MoneyKindTotalModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/WalletTransactionType"
+          },
+          "ownerType": {
+            "$ref": "#/components/schemas/WalletOwnerType"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "in": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "out": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashIn": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashOut": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "GetMoneySummaryQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          }
+        }
+      },
+      "MoneyCheckModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "wallets": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "entries": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "differenceCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneyDifferenceModel"
+            }
+          }
+        }
+      },
+      "MoneyDifferenceModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MoneyDifferenceKind"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "referenceId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "expected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "found": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "MoneyDifferenceKind": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "WalletBalance",
+          "WalletCash",
+          "OrderParts",
+          "OrderPayment",
+          "ShopEarning",
+          "RiderEarning",
+          "DeliveryCash",
+          "Withdrawal",
+          "CashDeposit"
+        ],
+        "enum": [
+          "wallet_balance",
+          "wallet_cash",
+          "order_parts",
+          "order_payment",
+          "shop_earning",
+          "rider_earning",
+          "delivery_cash",
+          "withdrawal",
+          "cash_deposit"
+        ]
+      },
+      "PagedResultOfAdminLogModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminLogModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdminLogModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "userId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "userName": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AdminLogKind"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "oldValue": {
+            "type": "string",
+            "nullable": true
+          },
+          "newValue": {
+            "type": "string",
+            "nullable": true
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "referenceType": {
+            "type": "string",
+            "nullable": true
+          },
+          "referenceId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          }
+        }
+      },
+      "AdminLogKind": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "SettingChanged",
+          "ChargeRuleChanged",
+          "WithdrawalApproved",
+          "WithdrawalRejected",
+          "WithdrawalPaid",
+          "CashDepositConfirmed",
+          "CashDepositRejected",
+          "CashNetted",
+          "CorrectionAsked",
+          "CorrectionDone",
+          "CorrectionRejected",
+          "PaymentConfirmed",
+          "PaymentRejected",
+          "RefundSent",
+          "RefundByHand",
+          "ComplaintDecided",
+          "GoodsLossDecided",
+          "CouponSaved",
+          "OrderCancelled"
+        ],
+        "enum": [
+          "setting_changed",
+          "charge_rule_changed",
+          "withdrawal_approved",
+          "withdrawal_rejected",
+          "withdrawal_paid",
+          "cash_deposit_confirmed",
+          "cash_deposit_rejected",
+          "cash_netted",
+          "correction_asked",
+          "correction_done",
+          "correction_rejected",
+          "payment_confirmed",
+          "payment_rejected",
+          "refund_sent",
+          "refund_by_hand",
+          "complaint_decided",
+          "goods_loss_decided",
+          "coupon_saved",
+          "order_cancelled"
+        ]
+      },
+      "GetAdminLogsQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "guid",
+                "nullable": true
+              },
+              "kind": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AdminLogKind"
+                  }
+                ]
+              },
+              "from": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
+              "to": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              }
+            }
+          }
+        ]
       },
       "GetBlogsForAdminQuery": {
         "allOf": [
@@ -25969,6 +30452,143 @@
           },
           "status": {
             "$ref": "#/components/schemas/BlogStatus"
+          }
+        }
+      },
+      "PagedResultOfAdminBlogCommentModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminBlogCommentModel"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isTotalCapped": {
+            "type": "boolean"
+          },
+          "hasNextPage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdminBlogCommentModel": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BlogCommentModel"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "blogId": {
+                "type": "string",
+                "format": "guid"
+              },
+              "blogTitle": {
+                "type": "string"
+              },
+              "blogSlug": {
+                "type": "string"
+              },
+              "userId": {
+                "type": "string",
+                "format": "guid",
+                "nullable": true
+              },
+              "status": {
+                "$ref": "#/components/schemas/CommentStatus"
+              },
+              "flaggedTerms": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          }
+        ]
+      },
+      "CommentStatus": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Waiting",
+          "Shown",
+          "Hidden"
+        ],
+        "enum": [
+          "waiting",
+          "shown",
+          "hidden"
+        ]
+      },
+      "GetBlogCommentsForAdminQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PagedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CommentStatus"
+                  }
+                ]
+              },
+              "blogId": {
+                "type": "string",
+                "format": "guid",
+                "nullable": true
+              },
+              "notAnswered": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "AnswerBlogCommentCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "ModerateBlogCommentCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "show": {
+            "type": "boolean"
+          },
+          "delete": {
+            "type": "boolean"
           }
         }
       },
@@ -27244,6 +31864,14 @@
           "returnCharge": {
             "type": "number",
             "format": "decimal"
+          },
+          "returnWay": {
+            "$ref": "#/components/schemas/GoodsReturnWay"
+          },
+          "returnRiderPay": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           },
           "note": {
             "type": "string",

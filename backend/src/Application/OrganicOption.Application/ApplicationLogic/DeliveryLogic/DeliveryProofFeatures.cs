@@ -145,12 +145,14 @@ public sealed class ProofPhotos
         ["image/jpeg"] = ".jpg", ["image/png"] = ".png", ["image/webp"] = ".webp"
     };
     private readonly ICoreService _service;
+    private readonly IPictureStorage _pictures;
     private readonly IFileStorage _files;
     private readonly ITransactionRunner _transactions;
 
-    public ProofPhotos(ICoreService service, IFileStorage files, ITransactionRunner transactions)
+    public ProofPhotos(ICoreService service, IPictureStorage pictures, IFileStorage files, ITransactionRunner transactions)
     {
         _service = service;
+        _pictures = pictures;
         _files = files;
         _transactions = transactions;
     }
@@ -161,7 +163,7 @@ public sealed class ProofPhotos
     public async Task<Guid> SaveAsync(PhotoUpload photo, Func<CancellationToken, Task<DeliveryProof>> find, CancellationToken cancellationToken)
     {
         FileRules.EnsureImage(photo.ContentType, photo.Content);
-        var file = await _files.SaveAsync(photo.Content, "photo" + Extensions[photo.ContentType], photo.ContentType, Folder, cancellationToken);
+        var file = await _pictures.SaveSingleAsync(photo.Content, Folder, cancellationToken);
         string? old = null;
         Guid id;
         try

@@ -34,6 +34,9 @@ public sealed class SmtpEmailSender : IEmailSender
             return;
         }
 
+        // An account with a phone number only (BR-130).
+        if (string.IsNullOrWhiteSpace(message.To)) return;
+
         var mail = new MimeMessage();
         mail.From.Add(new MailboxAddress(_options.FromName, _options.FromAddress));
         mail.To.Add(MailboxAddress.Parse(message.To));

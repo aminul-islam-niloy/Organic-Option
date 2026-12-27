@@ -19,6 +19,7 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException($"Connection string '{ConnectionStringName}' is not configured.");
 
         services.AddSingleton(Security.FieldProtector.FromConfiguration(configuration));
+        services.AddSingleton(provider => new Conventions.FileAddresses(provider.GetService<IFileStorage>()?.PublicBaseUrl));
         services.TryAddSingleton<IPublicCache, NullPublicCache>();
         services.AddScoped<PublicCacheInvalidationInterceptor>();
         services.AddScoped<OrderStatusRealtimeInterceptor>();

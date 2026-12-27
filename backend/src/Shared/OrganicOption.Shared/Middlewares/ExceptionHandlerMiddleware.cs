@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -48,6 +49,18 @@ public sealed class ExceptionHandlerMiddleware
         }
     }
 
+    /// <summary>
+    /// BE-174: the browser went away. While it was still sending, reading its data fails with an <see cref="IOException"/> (a reset
+    /// stream) or a <see cref="BadHttpRequestException"/> (unexpected end), sometimes a moment before RequestAborted is set.
+    /// </summary>
+    internal static bool BrokenOff(Exception exception, HttpContext context) => exception switch
+    {
+        OperationCanceledException => context.RequestAborted.IsCancellationRequested,
+        Microsoft.AspNetCore.Connections.ConnectionResetException or Microsoft.AspNetCore.Connections.ConnectionAbortedException => true,
+        IOException io => context.RequestAborted.IsCancellationRequested || io.Message.Contains("client reset the request stream", StringComparison.OrdinalIgnoreCase),
+        _ => false
+    };
+
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
         var locale = RequestLocale.From(context) ?? "en";
@@ -62,11 +75,13 @@ public sealed class ExceptionHandlerMiddleware
             NotFoundException => (404, exception.Message),
             ConflictException => (409, exception.Message),
             DbUpdateConcurrencyException => (409, "The record was changed by someone else. Please reload and try again."),
+            // The same thing twice (a double click, two calls at once): the database kept the first one.
+            DbUpdateException { InnerException: DbException { SqlState: "23505" } } => (409, "This was saved already. Please reload and look at it."),
             ForbiddenException => (403, exception.Message),
             UnAuthorizedException => (401, exception.Message),
             ServiceUnavailableException => (503, exception.Message),
             UnauthorizedAccessException => (401, exception.Message),
-            OperationCanceledException when context.RequestAborted.IsCancellationRequested => (499, "Request cancelled."),
+            _ when BrokenOff(exception, context) => (499, "Request cancelled."),
             _ => ((int)HttpStatusCode.InternalServerError,
                 _environment.IsDevelopment() ? exception.ToString() : "An unexpected error occurred.")
         };

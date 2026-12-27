@@ -27,16 +27,17 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
 - **BR-01** Every status change writes an `OrderStatusHistories` row and a notification to the affected parties.
 - **BR-02** A customer cancels at once while the order is `PendingPayment`, or `Placed` and no shop has accepted
   it yet (BR-37). A paid card order becomes `PaymentStatus = RefundPending` (admin refunds).
-- **BR-02a** Once a shop accepted, and only **until a rider accepts** (order `Placed`), the customer can only
-  **request** cancellation with a reason (`CustomerOrder/RequestCancel`; one open request per order). The shops of the
-  order and the admins are notified (`cancel_requested`). While the request is open no rider is searched: a pending
+- **BR-02a** Once a shop accepted, and **until the first goods leave a shop** (order `Placed` or `RiderAssigned`; changed
+  2026-12-27), the customer can only **request** cancellation with a reason (`CustomerOrder/RequestCancel`; one open request per order). The shops of the
+  order, the rider who is on the way and the admins are notified (`cancel_requested`). While the request is open no rider is searched: a pending
   offer is withdrawn, dispatch / worker retries / admin manual assignment skip the order, a rider cannot accept it. A
   shop of the order (`FarmerOrder/AnswerCancel`) or an admin (`AdminOrder/AnswerCancel`) approves — the whole order is
   cancelled as in BR-03 — or declines with a note the customer sees (`cancel_request_declined`). Nobody answered
-  within `Shop.AcceptTimeoutMinutes` → declined automatically (worker `sales.cancel_request_expiry`,
+  within 10 minutes (or `Shop.AcceptTimeoutMinutes`, when that is less) → declined automatically (worker `sales.cancel_request_expiry`,
   `cancel_request_expired`) and the rider search goes on. After a decline the customer may ask again.
-  **Once a rider accepted (`RiderAssigned`, `OnDelivery`) the customer cannot cancel or request it at all** — only the
-  rider can (BR-45); problems after delivery are complaints / returns (BR-44).
+  A shop that hands its goods over while a request is open answers it with "no": the goods have left. A yes while a rider is on
+  the way pays the rider for the trip (BR-111). **Once goods have left a shop the customer cannot cancel or request it** — only the
+  rider can give up (BR-45) or an admin cancel (BR-110); problems after delivery are complaints / returns (BR-44).
 - **BR-44 (owner 2026-12-06; defaults until the owner changes them)** Complaints and returns, one per shop part of a
   delivered order, within `Complaint.WindowHours` (24) of delivery (`CustomerComplaint/Create`, items + quantities,
   reason, note, then 1–5 photos). Perishable goods ("kacha mal": categories with `IsReturnable = false`, the default)
@@ -48,16 +49,16 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
   refunded at once; a return waits until the shop (or an admin) confirms the goods are back and says how much of each
   item is good enough to sell again (`Restock`, `StockMovement Returned`; not more than was returned). Refund → customer wallet;
   it is paid by whoever is at fault (farmer / rider wallet, else the platform). Return delivery charge: paid by the
-  farmer when the shop is at fault, otherwise kept from the customer's refund. Rider pickup of returns: later (part I).
+  farmer when the shop is at fault, otherwise kept from the customer's refund. How the goods get back to the shop: BR-110.
   A fine, refund or return charge may take a farmer / rider wallet below zero — a debt paid off by later earnings;
   the platform wallet may go negative (it pays refunds nobody else owes). Withdrawals still need the balance.
-  Returnable by default: crops & grains, honey & oil, spices (admin can change per category). The customer sees
+  Returnable in the local database (2026-12-26): crops & grains and spices; honey & oil is complaint only there. The admin sets it per category. The customer sees
   refunds in `CustomerWallet/Get` + `Transactions`.
 - **BR-46 Request order (owner 2026-12-08; built 2026-12-24, RQ-09; the defaults of OD-7…OD-10 apply until the owner
   answers)** A signed-in customer sends a list without choosing products or using the cart: per line a name (optional
   category), quantity, unit and the unit price they expect (> 0), up to `OrderRequest.MaxLines` (20) lines, a delivery
-  address (saved or pin), a note and either "any shop nearby" (within `OrderRequest.RadiusKm`, shops that sell one of
-  the requested categories) or one chosen shop; at most `OrderRequest.MaxOpenPerCustomer` (3) open requests.
+  address (saved or pin), a note and either "any shop nearby" (within the distance the customer chose, 0.5 to 50 km, kept with
+  the request as `RadiusKm`; without a choice `OrderRequest.RadiusKm`, 7 km; shops that sell one of the requested categories) or one chosen shop; at most `OrderRequest.MaxOpenPerCustomer` (3) open requests.
   **Estimate** (also for guests, nothing saved): subtotal = Σ quantity × expected price; delivery = BR-14 with the
   category's delivery class (else from the unit) — for a chosen shop its distance, otherwise a range from the nearest
   to the farthest eligible open shop; total = subtotal + delivery. Always labelled an estimate. Shops get
@@ -382,8 +383,54 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
 - **BR-41** Rider confirms delivery (with the customer's code or a photo, BR-102): delivery
   `Delivered`, order `Delivered`, ShopOrders `Delivered`, COD payment recorded, wallet postings (BR-50), rider
   free for new offers, customer invited to review each shop.
-- **BR-42** Rider reports failure with a reason → order `DeliveryFailed`; admin decides (re-dispatch, return to
-  shop, cancel + restock). No wallet postings happen for failed deliveries.
+- **BR-42** Rider reports failure with a reason → order `DeliveryFailed`; an admin decides: the same rider tries once more, another
+  rider when the goods are back in the shop, or cancel. The goods come back by BR-110, the rider's pay for the trip is BR-111.
+- **BR-110 Goods on their way back (owner 2026-12-27)** One record (`GoodsReturns`) per shop part, for two cases:
+  1. *Return of a customer* (BR-44, approved). The admin, or later the customer, chooses who brings the goods: a rider near takes the
+     trip (the pay is fixed and shown before), the customer brings them, or the shop fetches them.
+  2. *Not delivered:* the rider could not deliver, or an admin cancelled the order while the rider had the goods. The same rider brings
+     them back. Goods the rider reported as lost have no way back; their record has the status `lost` from the start.
+  - Only the shop (or an admin) ends it: "the goods are back" and whether they can be sold. Before that the stock does not go up, a
+    return is not refunded and the rider is not paid. Goods that cannot be sold are booked in and out again (`Expired`).
+  - "Send out again" with another rider is refused while goods are away. "The same rider tries again" is possible at once.
+  - An admin may cancel an order until it is delivered. Goods still in the shop go back to the stock at once, goods on the road when
+    the shop has them.
+  - The customer reads on the order and on the complaint who brings the goods and whom to call: the rider who took the trip, else the
+    shop. The pay of the rider and the notes of the team are not shown.
+  - An admin can change who brings the goods. A rider who comes instead of the customer or the shop gets the normal pay for
+    a return when no amount is typed. The rider of a failed delivery is paid by BR-111 only: when the goods go to somebody else, what was decided is paid at once.
+  - The shop sees name, phone and address of the customer only while it has to fetch the goods itself, and never the pay of the rider.
+    Riders near see the area and the district until one takes the trip.
+  - What the shop gets for goods that were lost or spoiled on the way: BR-120.
+- **BR-111 Pay for a trip without a delivery (owner 2026-12-27)** The rider gets `Rider.FailedTripPercent` (50) % of the earning of the
+  delivery, once, from the platform (`trip_pay`). Proposed: yes; no after an accident or lost goods. The admin can decide otherwise
+  (`PayRider`) when sending the order out again or cancelling it. While the rider still has the goods, the money waits for the shop's
+  "they are back".
+- **BR-120 The shop is paid for lost or spoiled goods (2026-12-27)** When goods were lost or spoiled on the road, the platform pays the
+  shop what it would have earned with them: the price of the lines after discounts, without the delivery, less the shop's commission on the
+  day the goods were gone, rounded as at a delivery (BR-50). An admin decides; nothing is paid by itself.
+  1. *When:* the rider lost the goods, or had an accident, or the shop has them again and said "cannot be sold". It does not matter what
+     happens with the order: when it is sent out again the shop packs new goods and earns with those only, so the first ones can be paid.
+  2. *Never:* goods that can be sold again; goods that were delivered, so also every return of a customer (the shop keeps its earning, or
+     it was at fault and pays the refund, BR-44); the own shop of a hub (its sales belong to the platform, BR-107).
+  3. The admin may pay less, or 0 = nothing, and then writes a reason. The reason is for the team only. Never more than the proposed amount.
+  4. Once for the same goods: one decision per `GoodsReturns` row (`finance.GoodsCompensations`, unique). Ledger type
+     `goods_compensation`: plus in the shop's wallet, minus in the platform's. The shop gets a message (`goods_loss_paid`) when it was
+     paid, none for 0.
+  5. *Goods that do not come back:* the way back (BR-110) is still open, but an admin knows that nothing will come. The decision ends that
+     way with the status `lost`, and the order can be sent out again. The rider gets no money for the trip by itself; what was already
+     decided is paid only after an accident (BR-111). After an accident the case is in the list at once.
+  6. *Stock:* the decision pays money only. The goods leave the stock when the order is cancelled or sent out again; when it was
+     cancelled before, at the moment the goods are marked as lost.
+  7. The cases stand on the page "Goods coming back" (tab "Lost or spoiled") and count in the work list of the dashboard (BR-113).
+  8. The rider is not charged by this rule: a refund with the rider at fault (BR-44) and the wallet correction of an admin exist for that.
+- **BR-112 A rider who does not move (owner 2026-12-27)** Nothing picked up `Dispatch.PickupReminderMinutes` (20) minutes after accepting: the
+  rider is reminded once. After `Dispatch.SlowAlertMinutes` (40) minutes the admins are told once, and an admin can give the order to
+  another rider (`AdminOrder/TakeFromRider`); the first one is not asked again for this order.
+- **BR-113 Work that waits too long (owner 2026-12-27)** The admin dashboard lists what waits (`WaitingWorkKind`: failed deliveries, goods
+  on their way back or lost (BR-120), complaints, refunds, payments, payouts, cash deposits, new accounts, changed documents, certificates, comments …),
+  the oldest first. Once per `Work.ReminderHours` (24, 0 = off) the admins get one message with everything older than that, and a shop
+  one reminder for a complaint it has not answered or goods it has not confirmed.
 - **BR-45** Rider cancel (owner 2026-12-06). After accepting, the rider can give the delivery up only for a reason
   (`RiderDelivery/Cancel`, `RiderCancelReason` + optional note, stored on `Deliveries.CancelReason`):
   - `accident` — any time. The rider's shift ends (no new offers). Nothing handed over yet → the delivery row is
@@ -394,7 +441,8 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
   - `items_lost` — goods lost after they were handed over. Rider at fault.
   Every case except the accident before pickup makes the delivery `Failed` and the order `DeliveryFailed` (BR-42):
   customer, shops and admins are told the reason and an admin decides (re-dispatch, cancel + refund). The reason tells
-  who is at fault for the fines / deductions of BR-44 (applied by the admin, part J). No wallet postings happen here.
+  who is at fault for the fines / deductions of BR-44 (applied by the admin, part J). For the way back of the goods see BR-110, for the
+  rider's pay BR-111.
 - **BR-43** While on shift the rider app sends its location every 15–30 s (`POST /api/RiderShift/Location`);
   the customer sees the rider position (live `RiderLocation`) from rider assigned — on the way to the shop — until
   delivered, with an ETA (to the shop + to the customer while collecting; straight to the customer once on delivery).
@@ -441,10 +489,18 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
     `Commission = (Subtotal − Discount) × the shop's own % / 100` (BR-86).
   - Platform wallet: `+ Commission` and `+ (DeliveryCharge − RiderEarning)`.
   - Rider wallet: `+ RiderEarning` to `Balance`; for COD also `CashInHand += Order.Total` (`CashCollected`).
-- **BR-51** Withdrawals only from `Balance` (never `CashInHand`). Amount ≥ `Withdrawal.MinAmount` and
-  ≤ `Balance − pending withdrawals`. One pending request per wallet.
-- **BR-52** Withdrawal flow: `Pending → Approved → Paid` (admin records payout reference; balance is debited at
-  **Paid**) or `Rejected/Cancelled`.
+- **BR-51** Withdrawals only from `Balance` (never `CashInHand`). Amount ≥ `Withdrawal.MinAmount` and ≤ `Balance`. One open request
+  per wallet.
+- **BR-52** Withdrawal flow: `Pending → Approved → Paid` (admin records payout reference) or `Rejected/Cancelled`.
+- **BR-114 The money leaves the balance with the request (owner 2026-12-27)** So it cannot be spent twice and a later fine cannot take it.
+  A request that is rejected, or cancelled by its owner, gives it back at once (`withdrawal_reversal`). Requests from before this rule
+  are taken at "paid", as they were.
+- **BR-115 Four eyes for a large payout (owner 2026-12-27)** From `Withdrawal.SecondAdminFrom` (৳5,000; 0 = off) on, another admin than the
+  one who approved marks it as paid. With only one active admin the rule rests.
+- **BR-118 Customers take refund money out (owner 2026-12-27)** With the same steps and the same smallest amount, to bKash, Nagad, Rocket or
+  a bank account, not in cash. Bonus money (invitation, stamp card, coupons) can only be spent on orders. Orders use up the bonus first, counted in
+  the order of time; what comes back from such an order (cancelled, complaint) is a bonus again up to what the order had used. The wallet shows
+  how much can be paid out. An account cannot be closed while a payout or goods on their way back are open.
 - **BR-109 Payout once a week (owner 2026-12-25)** A farmer can ask for one payout in `Withdrawal.FarmerEveryDays` (7) days, counted in
   days of Bangladesh from the last request: Monday this week, Monday next week. A rejected or cancelled request does not
   count; 0 switches the limit off. The wallet names the next possible day (`NextWithdrawalOn`). Riders have no such limit. The
@@ -493,8 +549,11 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
 
 - **BR-70** A customer can review a shop once per delivered order containing that shop; rating 1–5, comment ≤ 1000.
 - **BR-71** Favorites are per customer and shop (no duplicates).
-- **BR-72** Blog posts are written by admins (and approved farmers in phase 2); `Audience` decides which apps
-  show them; only `Published` posts are public.
+- **BR-72** Articles are written by admins (and approved farmers in phase 2); `Audience` decides which apps
+  show them; only `Published` ones are public. Every article needs a picture (2026-12-27).
+- **BR-119 Comments on articles (owner 2026-12-27)** Anybody may write a comment (at most 1,000 characters; one account 20 a day). Signed-in people are
+  shown at once, a guest gives a name and waits for an admin. A comment with a banned word waits too. The answer of the team stands
+  under the comment and its writer is told. Writers can delete their own comment, admins can hide one.
 - **BR-73** Market prices are maintained daily by admins and shown in all apps.
 - **BR-74** Notifications: stored in DB (text rendered in the recipient's language), pushed via SignalR group
   `user:{sub}` and FCM to the user's registered devices (offers are data-only high-priority pushes so the rider app can
@@ -505,7 +564,65 @@ ShopOrder (one per shop in an order): `Pending → Preparing (rider assigned) �
   are hidden. The seeded texts are a starting point — the owner (and a lawyer) must review them before launch.
 - **BR-76 Shop notice** A shop may show one notice (≤ 1000 characters: delivery days, minimum quantities, packing …) on
   its shop page, product pages and its group in the cart. No phone numbers for selling outside the app.
-- **BR-77 Product moderation** Every new listing, every change of name / description / category and every new photo
+- **BR-116 Certificates (owner 2026-12-27)** A farmer can add certificates for a product or for the whole shop (organic, BSTI, laboratory
+  test …), at most 50 a shop: a picture or PDF up to 10 MB, a web page of the issuer (shown as a QR code), or both; number and last day
+  if there are any. An admin checks each one and every later change; "no" needs a reason. Customers see verified ones that are not
+  over, and the product or shop has the badge "Certified".
+- **BR-117 Changed identity data (owner 2026-12-27)** When an approved farmer changes the NID, or an approved rider the NID, birth date,
+  licence or a first motorcycle, car or truck, the new values wait for an admin (`ProfileChanges`); until then the old ones count and the person goes on
+  working. Bicycle, van and boat need no licence, so a change to one of them counts at once. With a licence an admin has checked, the rider may
+  change the vehicle at once, in the profile and at the start of a shift. An admin's decision names the version that was on the screen; if the
+  owner changed the data meanwhile it is refused (also for certificates, BR-116).
+- **BR-121 Money is booked once (2026-12-27)** Every entry of a wallet carries the key of its event (order part and kind, delivery, refund …),
+  and the database refuses the same key twice in one wallet. A correction or a cash netting carries the number of the form the admin opened,
+  so a double click counts once. Entries are final: the database refuses to change or delete them, also with plain SQL; a mistake is
+  corrected with a new entry. When two events write to the same wallet at the same moment the row is locked and the second one is tried
+  again, up to four times.
+- **BR-122 Money check (2026-12-27)** Every night after 2:00 the worker compares all money with itself, in one picture of the database:
+  balance and cash of every wallet with its entries; total of every delivered order with its parts, its delivery charge and its coupons;
+  payments with the orders they pay; earning of shop and rider; cash taken at the door; withdrawals; handed-in cash. When one taka
+  differs the admins get a message. The result is kept 90 days (at most 200 differences each). An admin can also press "Check now".
+- **BR-123 Two people for a big correction (2026-12-27, OD-13)** A correction of a wallet from `Wallet.CorrectionSecondAdminFrom` (৳1,000) on
+  waits until another super admin says yes; the one who asked cannot. Smaller ones are booked at once. Together with BR-115 (approving and
+  paying a withdrawal are done by two people) nobody can move much money alone.
+- **BR-124 Work log (2026-12-27)** Money work of admins (withdrawals, refunds, corrections, cash, complaints, coupons) and every changed setting
+  is written down: who, when, what, the old and the new value, the amount. Nobody can change or delete a line, also not with SQL.
+- **BR-125 All money in one place (2026-12-27)** Finance shows every entry of all wallets with filters (time, kind, wallet, person or order) and
+  as CSV or PDF, and three sums: what came in, where it went, what is open now (what the platform owes, what others owe it, cash with riders).
+- **BR-126 Private and safe files (2026-12-27)** Every picture is written new, so the place where it was taken and anything hidden in the file
+  is gone. Pictures of support, complaints and hand-overs and signatures lie in a private place; people who may see them get a link that works
+  one to two hours. A PDF (only for certificates) goes through the virus scanner; one with a program or another file inside is refused, and
+  without an answer of the scanner no PDF is taken. Then a photo of the paper still works.
+- **BR-127 Addresses without the server (2026-12-27)** The database keeps the address of a file without the name of the server (`~/…`), so the
+  pictures can move to another server by changing one setting (`AwsSettings:PublicBaseUrl`).
+- **BR-128 Limits per person (2026-12-27)** At most 100 uploads and 10 requests for money in 10 minutes. After 10 different wrong coupon codes
+  in 10 minutes the person has to wait. Sign-in stays at 30 tries a minute for one address.
+- **BR-129 Backup (2026-12-27)** Once a day (`Backup:Hour`, 3:00) the worker saves the database and all new files to `Backup:Folder` and keeps
+  14 days. A picture that was deleted leaves the backup after these days too. When a backup fails the admins get a message. How to put it
+  back: [10-server.md](../10-server.md).
+- **BR-130 Phone number instead of e-mail (2026-12-27, OD-16, OD-17)** Customers, farmers and riders can open an account and sign in with a mobile number
+  and a code by SMS; e-mail and password still work, admins and support use only these.
+  1. *Number:* one form for all (`+8801XXXXXXXXX`). One confirmed number belongs to one account; the same account can be customer, farmer
+     and rider. A number in the profile counts only after the code; until then it is only a number to call.
+  2. *Code:* 6 digits, 5 minutes, 5 tries, a new one after a minute, at most 10 a day for a number and 100 for an address
+     (`Sms.CodesPerNumberPerDay`, `Sms.CodesPerAddressPerDay`). Only a hash is saved. The right code opens the next step (name, new password)
+     for 15 minutes.
+  3. *Unknown number:* at sign-in the person goes on to "What is your name?". For a forgotten password the answer is the same for known and
+     unknown numbers, but only a known one gets an SMS.
+  4. *Password and e-mail* are not needed and can be added later. An e-mail counts only after its link was opened; from then on it can be used
+     to sign in. A new password by code ends all other sessions.
+  5. *Closing the account* frees the number. `SignIn.PhoneEnabled` switches everything off, and so does a missing SMS provider.
+- **BR-131 SMS for important messages (2026-12-27, OD-12)** An SMS costs money, so it goes only to people without a confirmed e-mail and without push
+  ("when needed"); everybody can choose always or never in the notification settings.
+  1. *Kinds:* order confirmed (customer), new order (shop) and withdrawal paid are on; account approved or suspended, order cancelled and delivered
+     are off. An admin switches each kind (`Sms.*`). Codes are always sent.
+  2. *Text:* in the language of the person and short, because a Bangla SMS holds 70 characters and an English one 160.
+  3. *Sending:* the worker sends every 20 seconds; after a mistake again in 1, 5 and 30 minutes, never later than 6 hours after the event.
+  4. *Limit:* `Sms.MonthlyLimit` (5,000 a month). The admins hear at 80 % and at 100 %; then only codes are sent, up to twice the limit.
+     The cost is an estimate from `Sms.Price` (৳0.35 for each part).
+  5. *Admin page:* Settings → SMS shows number and cost of the month and every SMS with its state. Codes are shown as dots.
+- **BR-77 Product moderation** A new product is on sale at once; the check comes afterwards ("On sale, not checked yet" in the admin app).
+  Every new listing, every change of name / description / category and every new photo
   puts the product in the admin's review queue (`ReviewedAt` empty). Names and descriptions are checked against the
   setting `Catalog.BannedTerms` (English: whole words, plural allowed; Bangla: start of a word, suffixes allowed);
   hits only flag the product — an admin decides. Admins can correct name, description and category (the farmer gets

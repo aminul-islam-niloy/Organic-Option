@@ -98,6 +98,52 @@ public class Delivery : AuditOnlyEntity
     /// <summary>The same limit for the customer who types the rider's code.</summary>
     public int WrongRiderCodes { get; set; }
     public DateTimeOffset? WrongRiderCodeAt { get; set; }
+    /// <summary>BR-112: when the rider was asked to go to the shop, and when the admins were told that nothing moves (once each).</summary>
+    public DateTimeOffset? PickupRemindedAt { get; set; }
+    public DateTimeOffset? SlowToldAt { get; set; }
+    /// <summary>BR-111: what the rider got for a trip that ended without a delivery.</summary>
+    public decimal FailedTripPay { get; set; }
+}
+
+/// <summary>
+/// BR-110: goods of one shop on their way back: an approved return of a customer, or goods a rider could not deliver. The shop
+/// confirms that it has them; only then the stock goes up, the customer's refund is paid and the rider gets the money for the trip.
+/// Goods that are lost have a row as well (BR-120): <see cref="Status"/> Lost, <see cref="CanBeSold"/> false.
+/// </summary>
+public class GoodsReturn : AuditOnlyEntity
+{
+    public Guid OrderId { get; set; }
+    public Order? Order { get; set; }
+    public Guid ShopOrderId { get; set; }
+    public ShopOrder? ShopOrder { get; set; }
+    public Guid ShopId { get; set; }
+    public Shop? Shop { get; set; }
+    /// <summary>Only for a return of the customer.</summary>
+    public Guid? ComplaintId { get; set; }
+    public OrderComplaint? Complaint { get; set; }
+    public GoodsReturnKind Kind { get; set; }
+    public GoodsReturnWay Way { get; set; } = GoodsReturnWay.Rider;
+    public GoodsReturnStatus Status { get; set; } = GoodsReturnStatus.WaitingForRider;
+    public Guid? RiderId { get; set; }
+    public RiderProfile? Rider { get; set; }
+    /// <summary>What the rider earns when the shop has the goods.</summary>
+    public decimal RiderPay { get; set; }
+    public DateTimeOffset? AssignedAt { get; set; }
+    public DateTimeOffset? PickedUpAt { get; set; }
+    public DateTimeOffset? ClosedAt { get; set; }
+    /// <summary>The order was cancelled while the goods were away: the stock goes up when the shop has them.</summary>
+    public bool RestockWhenBack { get; set; }
+    /// <summary>The shop's answer: good enough to sell again. Null = not back yet. Lost goods: false.</summary>
+    public bool? CanBeSold { get; set; }
+    /// <summary>Why the rider gave the delivery up (BR-45); kept here because a new rider search removes the delivery.</summary>
+    public RiderCancelReason? RiderReason { get; set; }
+    /// <summary>What the rider said, or later the shop.</summary>
+    public string? Note { get; set; }
+    /// <summary>BR-120: what an admin decided about goods that were lost or spoiled.</summary>
+    public GoodsCompensation? Compensation { get; set; }
+    /// <summary>The shop was reminded to confirm (once).</summary>
+    public DateTimeOffset? RemindedAt { get; set; }
+    public uint RowVersion { get; set; }
 }
 
 /// <summary>
@@ -147,7 +193,7 @@ public class DeliveryProof : BaseEntity
     /// <summary>The phone says it has a photo, also when it did not arrive yet.</summary>
     public bool HasPhoto { get; set; }
     /// <summary>Storage address of the photo. It is private: only the API reads it, after a check of the rights.</summary>
-    public string? PhotoUrl { get; set; }
+    [FileAddress] public string? PhotoUrl { get; set; }
     public DateTimeOffset? PhotoAt { get; set; }
     /// <summary>The photo was deleted by the worker (<c>Delivery.ProofKeepDays</c>).</summary>
     public DateTimeOffset? PhotoDeletedAt { get; set; }

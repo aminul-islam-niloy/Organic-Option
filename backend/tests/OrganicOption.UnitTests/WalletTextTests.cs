@@ -13,6 +13,7 @@ public class WalletTextTests
     [InlineData("Withdrawal via Bkash", "টাকা তোলা: বিকাশ")]
     [InlineData("Fine from Green Farm for order OO-1-2", "Green Farm-এর জরিমানা, অর্ডার OO-1-2")]
     [InlineData("Coupon BIG10 OO-1-2", "কুপন BIG10 OO-1-2")]
+    [InlineData("Lost or spoiled goods OO-1-2", "হারানো বা নষ্ট পণ্য OO-1-2")]
     [InlineData("Welcome bonus", "স্বাগত বোনাস")]
     [InlineData("Welcome bonus, order OO-1-2", "স্বাগত বোনাস, অর্ডার OO-1-2")]
     public void Known_texts_are_read_in_Bangla(string kept, string read) => Assert.Equal(read, WalletTexts.Read(kept, true));

@@ -27,6 +27,8 @@ public class BlogListItemModel
     public BlogStatus Status { get; set; }
     public DateTimeOffset? PublishedAt { get; set; }
     public int ViewCount { get; set; }
+    /// <summary>Comments that everybody sees (BR-119).</summary>
+    public int CommentCount { get; set; }
 }
 
 public class BlogDetailModel : BlogListItemModel
@@ -96,7 +98,8 @@ internal static class BlogMap
         Id = b.Id, Slug = b.Slug, CoverImageUrl = b.CoverImageUrl, Category = b.Category, Branch = b.Branch,
         Title = (bangla ? b.TitleBn != "" : b.TitleEn == "") ? b.TitleBn : b.TitleEn,
         Summary = (bangla ? b.SummaryBn != "" : b.SummaryEn == "") ? b.SummaryBn : b.SummaryEn,
-        Audience = b.Audience, Status = b.Status, PublishedAt = b.PublishedAt, ViewCount = b.ViewCount
+        Audience = b.Audience, Status = b.Status, PublishedAt = b.PublishedAt, ViewCount = b.ViewCount,
+        CommentCount = b.Comments.Count(c => c.ParentId == null && c.Status == CommentStatus.Shown)
     };
 }
 
@@ -123,6 +126,7 @@ public class GetBlogQuery : IRequest<BlogDetailModel>
                     Summary = (bangla ? b.SummaryBn != "" : b.SummaryEn == "") ? b.SummaryBn : b.SummaryEn,
                     Content = (bangla ? b.ContentBn != "" : b.ContentEn == "") ? b.ContentBn : b.ContentEn,
                     Audience = b.Audience, Status = b.Status, PublishedAt = b.PublishedAt, ViewCount = b.ViewCount,
+                    CommentCount = b.Comments.Count(c => c.ParentId == null && c.Status == CommentStatus.Shown),
                     AuthorName = _service.Context.UserProfiles.Where(u => u.Id == b.AuthorId).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault() ?? "Organic Option"
                 }).FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException(ErrorMessages.BlogNotFound);
 
@@ -241,7 +245,7 @@ public class UpsertBlogCommandValidator : AbstractValidator<UpsertBlogCommand>
         RuleFor(x => x.SummaryBn).NotNull().MaximumLength(1000);
         RuleFor(x => x.ContentEn).NotNull().MaximumLength(200_000);
         RuleFor(x => x.ContentBn).NotNull().MaximumLength(200_000);
-        RuleFor(x => x.CoverImageUrl).MaximumLength(1000);
+        RuleFor(x => x.CoverImageUrl).NotEmpty().WithMessage(ErrorMessages.BlogNeedsPicture).MaximumLength(1000);
         RuleFor(x => x.Category).IsInEnum();
         RuleFor(x => x.Status).IsInEnum();
     }
@@ -474,7 +478,8 @@ public class CreateFeedbackCommand : IRequest<Guid>
             var profile = userId is { } id ? await _service.Context.UserProfiles.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id, cancellationToken) : null;
             var name = profile?.FullName ?? request.Name?.Trim();
             var email = profile?.Email ?? request.Email?.Trim();
-            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(email))
+            // A signed-in person with a phone number only gets the answer in the app.
+            if (string.IsNullOrWhiteSpace(name) || email is null || (profile is null && email.Length == 0))
                 throw new ValidationException(nameof(Email), "Name and email are required.");
             if (request.OrderId is { } orderId && !await _service.Context.Orders.AnyAsync(o => o.Id == orderId && o.CustomerId == userId, cancellationToken))
                 throw new NotFoundException(ErrorMessages.OrderNotFound);
@@ -545,11 +550,13 @@ public class RespondFeedbackCommand : IRequest<bool>
     {
         private readonly ICoreService _service;
         private readonly IEmailSender _email;
+        private readonly INotificationService _notifications;
 
-        public Handler(ICoreService service, IEmailSender email)
+        public Handler(ICoreService service, IEmailSender email, INotificationService notifications)
         {
             _service = service;
             _email = email;
+            _notifications = notifications;
         }
 
         public async Task<bool> Handle(RespondFeedbackCommand request, CancellationToken cancellationToken)
@@ -563,9 +570,13 @@ public class RespondFeedbackCommand : IRequest<bool>
                 feedback.RespondedBy = _service.CurrentUserId;
                 feedback.RespondedAt = DateTimeOffset.UtcNow;
             }
+            var byMail = feedback.Email.Length > 0;
+            if (!string.IsNullOrWhiteSpace(request.Response) && !byMail && feedback.UserId is { } person)
+                await _notifications.QueueAsync(new NotificationRequest(person, NotificationType.General, new object?[] { feedback.Subject ?? "Organic Option", feedback.AdminResponse }), cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
 
-            if (!string.IsNullOrWhiteSpace(request.Response))
+            if (!string.IsNullOrWhiteSpace(request.Response) && byMail)
                 await _email.SendAsync(EmailTemplates.FeedbackAnswer(feedback.Locale, feedback.Name, feedback.Subject, feedback.AdminResponse!) with { To = feedback.Email },
                     cancellationToken);
             return true;

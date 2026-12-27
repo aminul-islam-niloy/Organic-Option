@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.CompilerServices;
 using Amazon;
 using Amazon.Runtime;
 using Amazon.S3;
@@ -11,9 +12,15 @@ namespace OrganicOption.Infrastructure.Integrations.Storage;
 
 internal static class FileNames
 {
-    public static string NewKey(string folder, string originalFileName)
+    /// <summary>The checked type names the file. A PDF sent as "x.html" must not be opened as a web page later.</summary>
+    private static readonly Dictionary<string, string> Extensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        var extension = Path.GetExtension(originalFileName).ToLowerInvariant();
+        ["image/jpeg"] = ".jpg", ["image/png"] = ".png", ["image/webp"] = ".webp", ["application/pdf"] = ".pdf"
+    };
+
+    public static string NewKey(string folder, string originalFileName, string contentType)
+    {
+        var extension = Extensions.GetValueOrDefault(contentType) ?? Path.GetExtension(originalFileName).ToLowerInvariant();
         if (extension.Length > 10) extension = string.Empty;
         var cleanFolder = string.Join('/', folder.Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Select(s => new string(s.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_').ToArray())));
@@ -28,7 +35,8 @@ internal static class FileNames
 /// under <see cref="FileStorageOptions.FolderName"/> (e.g. <c>organic-option/dev</c>) so a bucket can be shared
 /// between projects and environments. Keys are unique (GUID), so objects are served with an immutable cache header.
 /// Files of <see cref="PrivateFolders"/> go to a second bucket without public access; their address is
-/// <c>s3://{bucket}/{key}</c>, which a browser cannot open.
+/// <c>s3://{bucket}/{key}</c>, which a browser cannot open. The bucket in it is only a note: such an address always means
+/// the private bucket of the settings, so it stays right when the files move to a bucket with another name.
 /// </summary>
 public sealed class S3FileStorage : IFileStorage, IDisposable
 {
@@ -68,6 +76,8 @@ public sealed class S3FileStorage : IFileStorage, IDisposable
             : new AmazonS3Client(new BasicAWSCredentials(_options.AccessKey, _options.SecretKey), config);
     }
 
+    public string PublicBaseUrl => BaseUrl;
+
     private string BaseUrl
     {
         get
@@ -80,7 +90,7 @@ public sealed class S3FileStorage : IFileStorage, IDisposable
 
     public async Task<StoredFile> SaveAsync(Stream content, string originalFileName, string contentType, string folder, CancellationToken cancellationToken)
     {
-        var key = $"{_options.FolderName.Trim('/')}/{FileNames.NewKey(folder, originalFileName)}";
+        var key = $"{_options.FolderName.Trim('/')}/{FileNames.NewKey(folder, originalFileName, contentType)}";
         var secret = PrivateFolders.Contains(folder);
         await PutObjectAsync(secret ? _privateBucket : _bucket, key, content, contentType, cancellationToken);
         return new StoredFile(secret ? $"{PrivateUrl}{key}" : $"{BaseUrl}/{key}", key, content.CanSeek ? content.Length : 0, contentType);
@@ -123,12 +133,35 @@ public sealed class S3FileStorage : IFileStorage, IDisposable
         await _client.PutObjectAsync(request, cancellationToken);
     }
 
-    private string PrivateUrl => $"s3://{_privateBucket}/";
+    private const string PrivateScheme = "s3://";
+    private string PrivateUrl => $"{PrivateScheme}{_privateBucket}/";
+
+    public bool IsPrivate(string url) => url.StartsWith(PrivateScheme, StringComparison.Ordinal);
+
+    public string AddressOf(string path, bool isPrivate) => (isPrivate ? PrivateUrl : BaseUrl + "/") + path;
+
+    public async IAsyncEnumerable<FileInStorage> ListAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        foreach (var bucket in new[] { _bucket, _privateBucket })
+        {
+            await EnsureBucketAsync(bucket, cancellationToken);
+            var request = new ListObjectsV2Request { BucketName = bucket, Prefix = _options.FolderName.Trim('/') + "/" };
+            ListObjectsV2Response page;
+            do
+            {
+                page = await _client.ListObjectsV2Async(request, cancellationToken);
+                foreach (var file in page.S3Objects ?? [])
+                    if (!file.Key.EndsWith('/')) yield return new FileInStorage(file.Key, bucket == _privateBucket, file.Size ?? 0);
+                request.ContinuationToken = page.NextContinuationToken;
+            }
+            while (page.IsTruncated == true);
+        }
+    }
 
     /// <summary>Bucket and key behind an address; null outside this project's prefix (a bucket may be shared).</summary>
     private (string Bucket, string Key)? Locate(string url)
     {
-        var found = url.StartsWith(PrivateUrl, StringComparison.Ordinal) ? (Bucket: _privateBucket, Key: url[PrivateUrl.Length..])
+        var found = IsPrivate(url) ? (Bucket: _privateBucket, Key: url[(url.IndexOf('/', PrivateScheme.Length) + 1)..])
             : url.StartsWith(BaseUrl + "/", StringComparison.OrdinalIgnoreCase) ? (Bucket: _bucket, Key: url[(BaseUrl.Length + 1)..])
             : default;
         return found.Key?.StartsWith(_options.FolderName.Trim('/') + "/", StringComparison.Ordinal) == true ? found : null;
@@ -189,7 +222,7 @@ public sealed class LocalFileStorage : IFileStorage
 
     public async Task<StoredFile> SaveAsync(Stream content, string originalFileName, string contentType, string folder, CancellationToken cancellationToken)
     {
-        var key = FileNames.NewKey(folder, originalFileName);
+        var key = FileNames.NewKey(folder, originalFileName, contentType);
         var path = Path.GetFullPath(Path.Combine(_root, key));
         if (!path.StartsWith(_root, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Invalid file path.");
@@ -199,8 +232,30 @@ public sealed class LocalFileStorage : IFileStorage
         return new StoredFile($"{_options.LocalPublicBaseUrl.TrimEnd('/')}/{key}", key, new FileInfo(path).Length, contentType);
     }
 
-    public Task PutAsync(string url, byte[] content, string contentType, CancellationToken cancellationToken) =>
-        File.WriteAllBytesAsync(PathOf(url) ?? throw new InvalidOperationException("The address is not in this storage."), content, cancellationToken);
+    public Task PutAsync(string url, byte[] content, string contentType, CancellationToken cancellationToken)
+    {
+        var path = PathOf(url) ?? throw new InvalidOperationException("The address is not in this storage.");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        return File.WriteAllBytesAsync(path, content, cancellationToken);
+    }
+
+    public string PublicBaseUrl => _options.LocalPublicBaseUrl.TrimEnd('/');
+
+    public bool IsPrivate(string url) => PathOf(url) is not null && PrivateFolders.Contains(url[(PublicBaseUrl.Length + 1)..]);
+
+    public string AddressOf(string path, bool isPrivate) => $"{PublicBaseUrl}/{path}";
+
+    public async IAsyncEnumerable<FileInStorage> ListAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await Task.CompletedTask;
+        if (!Directory.Exists(_root)) yield break;
+        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var path = Path.GetRelativePath(_root, file).Replace('\\', '/');
+            yield return new FileInStorage(path, PrivateFolders.Contains(path), new FileInfo(file).Length);
+        }
+    }
 
     public Task<bool> ExistsAsync(string url, CancellationToken cancellationToken) => Task.FromResult(File.Exists(PathOf(url)));
 

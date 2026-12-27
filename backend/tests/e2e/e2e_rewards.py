@@ -126,7 +126,7 @@ try:
     deliver(second)
     cash1, farmer1 = (call("GET", "RiderWallet/Get", token=R)["cashInHand"], call("GET", "FarmerWallet/Get", token=F)["balance"])
     check("the rider collects only the rest", cash1 - cash0 == on["amountDue"], cash1 - cash0)
-    check("the farmer earns the full goods", farmer1 - farmer0 == 200, farmer1 - farmer0)
+    check("the farmer earns the full goods less 5 % commission, also for the part paid from the wallet", farmer1 - farmer0 == 190, farmer1 - farmer0)
 
     print("== 5. all from the wallet, and back")
     call("POST", "CustomerCart/SetItem", {"productId": tomato, "quantity": 2, "increment": False}, token=I)

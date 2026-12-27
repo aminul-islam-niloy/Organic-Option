@@ -27,9 +27,11 @@ public sealed class OrderWorkflow : IOrderWorkflow
     private readonly IStockService _stock;
     private readonly ITransactionRunner _transactions;
     private readonly IWalletLedger _ledger;
+    private readonly INotificationService _notifications;
 
-    public OrderWorkflow(ICoreDbContext context, IRealtimePublisher realtime, IStockService stock, ITransactionRunner transactions, IWalletLedger ledger)
+    public OrderWorkflow(ICoreDbContext context, IRealtimePublisher realtime, IStockService stock, ITransactionRunner transactions, IWalletLedger ledger, INotificationService notifications)
     {
+        _notifications = notifications;
         _ledger = ledger;
         _context = context;
         _realtime = realtime;
@@ -53,7 +55,10 @@ public sealed class OrderWorkflow : IOrderWorkflow
         order.Status = to;
     }
 
-    /// <summary>Cancels the order: status, shop orders, offers, delivery, stock and payment state. Caller saves.</summary>
+    /// <summary>
+    /// Cancels the order: status, shop orders, offers, delivery, stock and payment state. Caller saves. Goods a rider has with them
+    /// (BR-110) go back into the stock when the shop confirms them, not before.
+    /// </summary>
     public async Task CancelAsync(Order order, string reason, string? changedBy, CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
@@ -63,12 +68,21 @@ public sealed class OrderWorkflow : IOrderWorkflow
         await _stock.LockProductsAsync(productIds, cancellationToken);
         var products = await _context.Products.IgnoreQueryFilters().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
 
+        var delivery = await _context.Deliveries.FirstOrDefaultAsync(d => d.OrderId == order.Id, cancellationToken);
+        var lost = delivery?.CancelReason == RiderCancelReason.ItemsLost;
+        var awayParts = shopOrders.Where(s => ReturnedGoods.AreAway(order, s, delivery)).ToList();
+        var backAgain = awayParts.Count == 0 ? new List<GoodsReturn>() : await _context.GoodsReturns.AsNoTracking()
+            .Where(g => g.OrderId == order.Id && g.Kind == GoodsReturnKind.NotDelivered && (g.Status == GoodsReturnStatus.BackInShop || g.Status == GoodsReturnStatus.Lost)).ToListAsync(cancellationToken);
         foreach (var item in items)
         {
             if (item.ProductId is not { } productId || !products.TryGetValue(productId, out var product)) continue; // a request line without a product
-            _stock.Move(product, StockMovementType.SaleCancelled, item.Quantity, item.UnitPrice, item.ShopOrderId,
-                $"Order {order.OrderNo} cancelled", changedBy);
+            var part = awayParts.FirstOrDefault(s => s.Id == item.ShopOrderId);
+            var back = part is null ? null : backAgain.Where(g => g.ShopOrderId == part.Id && g.ClosedAt >= part.ReleasedAt).MaxBy(g => g.ClosedAt);
+            if (part is not null && back is null && !lost) continue; // still on the way back: ConfirmGoodsBackCommand
+            ReturnedGoods.PutBack(_stock, product, item, order.OrderNo, part is null || back?.CanBeSold == true, changedBy);
         }
+        var stillAway = awayParts.Any(s => !backAgain.Any(g => g.ShopOrderId == s.Id && g.ClosedAt >= s.ReleasedAt));
+        if (stillAway) await ReturnedGoods.StartAsync(_context, _notifications, order, delivery!, orderCancelled: true, cancellationToken);
 
         foreach (var shopOrder in shopOrders.OrderBy(s => s.ShopId))
         {
@@ -80,7 +94,6 @@ public sealed class OrderWorkflow : IOrderWorkflow
 
         await WithdrawPendingOffersAsync(order.Id, cancellationToken);
 
-        var delivery = await _context.Deliveries.FirstOrDefaultAsync(d => d.OrderId == order.Id, cancellationToken);
         if (delivery is not null && delivery.Status is DeliveryStatus.Assigned or DeliveryStatus.PickedUp)
             delivery.Status = DeliveryStatus.Cancelled;
 

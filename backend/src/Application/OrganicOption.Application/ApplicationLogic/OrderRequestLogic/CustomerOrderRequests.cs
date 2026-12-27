@@ -82,6 +82,8 @@ public class EstimateOrderRequestQuery : IRequest<OrderRequestEstimateModel>
     public Guid? ShopId { get; set; }
     /// <summary>BR-105: ask the shops of this hub.</summary>
     public Guid? HubId { get; set; }
+    /// <summary>How far away the shops may be; null = <c>OrderRequest.RadiusKm</c>.</summary>
+    public double? RadiusKm { get; set; }
     /// <summary>BR-105: for a chosen delivery time, which takes something off the delivery (BR-91).</summary>
     public bool WithTime { get; set; }
     public IReadOnlyList<OrderRequestLineInput> Lines { get; set; } = Array.Empty<OrderRequestLineInput>();
@@ -108,7 +110,7 @@ public class EstimateOrderRequestQuery : IRequest<OrderRequestEstimateModel>
             var classes = await context.ProductCategories.AsNoTracking().Where(c => categoryIds.Contains(c.Id))
                 .ToDictionaryAsync(c => c.Id, c => c.DeliveryClass, cancellationToken);
             var at = GeoPoints.Create(request.Latitude, request.Longitude);
-            var shops = await OrderRequestRules.ShopsToAsk(context, at, settings.OrderRequestRadiusKm, request.ShopId, request.HubId, categoryIds, _service.CurrentUserIdOrNull)
+            var shops = await OrderRequestRules.ShopsToAsk(context, at, request.RadiusKm ?? settings.OrderRequestRadiusKm, request.ShopId, request.HubId, categoryIds, _service.CurrentUserIdOrNull)
                 .OrderBy(s => s.Location.Distance(at)).ThenBy(s => s.Id)
                 .Select(s => new { s.Id, Latitude = GeoSql.Latitude(s.Location), Longitude = GeoSql.Longitude(s.Location) })
                 .Take(MostShops).ToListAsync(cancellationToken);
@@ -147,6 +149,7 @@ public class EstimateOrderRequestQueryValidator : AbstractValidator<EstimateOrde
     {
         RuleFor(x => x.Latitude).InclusiveBetween(-90, 90);
         RuleFor(x => x.Longitude).InclusiveBetween(-180, 180);
+        RuleFor(x => x.RadiusKm).InclusiveBetween(OrderRequestRules.SmallestRadiusKm, OrderRequestRules.LargestRadiusKm).When(x => x.RadiusKm.HasValue);
         RuleFor(x => x.Lines).NotEmpty().Must(l => l is null || l.Count <= 50);
         // The form is still being filled in: names may be missing, numbers must make sense.
         RuleForEach(x => x.Lines).Must(l => l.Quantity is > 0 and <= 100_000 && l.ExpectedUnitPrice is >= 0 and <= 1_000_000);
@@ -161,6 +164,8 @@ public class CreateOrderRequestCommand : IRequest<Guid>
     public Guid? ShopId { get; set; }
     /// <summary>BR-105: ask the shops of this hub.</summary>
     public Guid? HubId { get; set; }
+    /// <summary>How far away the shops nearby may be; null = <c>OrderRequest.RadiusKm</c>.</summary>
+    public double? RadiusKm { get; set; }
     /// <summary>BR-105: the wanted delivery time; null = as soon as possible.</summary>
     public DeliverySlotChoice? Slot { get; set; }
     /// <summary>BR-105, only with <see cref="ShopId"/>: when the shop gives everything at these prices, that is the order (cash on delivery).</summary>
@@ -235,7 +240,7 @@ public class CreateOrderRequestCommand : IRequest<Guid>
 
             var estimate = await _mediator.Send(new EstimateOrderRequestQuery
             {
-                Latitude = target.Latitude, Longitude = target.Longitude, ShopId = request.ShopId, HubId = request.HubId, WithTime = slot is not null, Lines = request.Lines
+                Latitude = target.Latitude, Longitude = target.Longitude, ShopId = request.ShopId, HubId = request.HubId, RadiusKm = request.RadiusKm, WithTime = slot is not null, Lines = request.Lines
             }, cancellationToken);
             if (estimate.ShopCount == 0)
                 throw new BadRequestException(request.ShopId is not null ? ErrorMessages.ShopNotFound
@@ -246,7 +251,7 @@ public class CreateOrderRequestCommand : IRequest<Guid>
             {
                 Id = Guid.NewGuid(), RequestNo = $"RQ-{BangladeshTime.DayOf(now):yyMMdd}-{await context.NextOrderNumberAsync(cancellationToken):D6}",
                 ClientRequestId = request.ClientRequestId, CustomerId = profile.Id, ShopId = request.ShopId,
-                HubId = request.HubId, SlotStart = slot?.StartsAt, SlotEnd = slot?.EndsAt, OrderDirectly = request.OrderDirectly,
+                HubId = request.HubId, RadiusKm = request.ShopId is null && request.HubId is null ? request.RadiusKm : null, SlotStart = slot?.StartsAt, SlotEnd = slot?.EndsAt, OrderDirectly = request.OrderDirectly,
                 RecipientName = target.RecipientName, RecipientPhone = target.RecipientPhone, DeliveryAddress = target.Address, DeliveryLocation = at,
                 Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
                 EstimatedSubtotal = estimate.Subtotal, EstimatedDeliveryMin = estimate.DeliveryMin, EstimatedDeliveryMax = estimate.DeliveryMax,
@@ -259,7 +264,7 @@ public class CreateOrderRequestCommand : IRequest<Guid>
             };
             context.OrderRequests.Add(entity);
 
-            var owners = await OrderRequestRules.ShopsToAsk(context, at, settings.OrderRequestRadiusKm, request.ShopId, request.HubId, categoryIds, profile.Id)
+            var owners = await OrderRequestRules.ShopsToAsk(context, at, request.RadiusKm ?? settings.OrderRequestRadiusKm, request.ShopId, request.HubId, categoryIds, profile.Id)
                 .OrderBy(s => s.Location.Distance(at)).ThenBy(s => s.Id).Select(s => s.OwnerUserId).Take(MostMessages).ToListAsync(cancellationToken);
             var names = OrderRequestRules.Names(entity.Items.Select(i => i.Name).ToList());
             await _notifications.QueueAsync(owners.Select(o => new NotificationRequest(o, NotificationType.OrderRequestNew,
@@ -281,6 +286,7 @@ public class CreateOrderRequestCommandValidator : AbstractValidator<CreateOrderR
         RuleFor(x => x.Target.RecipientPhone).MaximumLength(30);
         RuleFor(x => x.Note).MaximumLength(1000);
         RuleFor(x => x.HubId).Null().When(x => x.ShopId is not null);
+        RuleFor(x => x.RadiusKm).InclusiveBetween(OrderRequestRules.SmallestRadiusKm, OrderRequestRules.LargestRadiusKm).When(x => x.RadiusKm.HasValue);
         RuleFor(x => x.OrderDirectly).Equal(false).When(x => x.ShopId is null);
         RuleFor(x => x.Lines).NotEmpty().Must(l => l is null || l.Count <= 50);
         RuleForEach(x => x.Lines).SetValidator(new OrderRequestLineInputValidator());

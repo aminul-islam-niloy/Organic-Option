@@ -1,3 +1,4 @@
+using OrganicOption.Application.ApplicationLogic.ProfileLogic;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.CatalogLogic;
@@ -19,6 +20,8 @@ public class SaleCampaignCardModel
     public Guid Id { get; set; }
     public string Title { get; set; } = string.Empty;
     public string? Note { get; set; }
+    /// <summary>Wide picture of the campaign; null = the apps draw their own.</summary>
+    public string? BannerUrl { get; set; }
     /// <summary>Every product of it is at least this much cheaper.</summary>
     public decimal MinDiscountPercent { get; set; }
     public DateTimeOffset StartsAt { get; set; }
@@ -45,7 +48,7 @@ public class GetPublicSaleCampaignsQuery : IRequest<IReadOnlyList<SaleCampaignCa
                 .Select(c => new SaleCampaignCardModel
                 {
                     Id = c.Id, Title = bangla ? c.TitleBn ?? c.Title : c.Title, Note = bangla ? c.NoteBn ?? c.Note : c.Note,
-                    MinDiscountPercent = c.MinDiscountPercent, StartsAt = c.StartsAt, EndsAt = c.EndsAt, IsRunning = c.StartsAt <= now
+                    BannerUrl = c.BannerUrl, MinDiscountPercent = c.MinDiscountPercent, StartsAt = c.StartsAt, EndsAt = c.EndsAt, IsRunning = c.StartsAt <= now
                 }).ToListAsync(cancellationToken);
             foreach (var campaign in campaigns.Where(c => c.IsRunning))
             {
@@ -307,6 +310,7 @@ public class JoinableCampaignModel
     public Guid Id { get; set; }
     public string Title { get; set; } = string.Empty;
     public string? Note { get; set; }
+    public string? BannerUrl { get; set; }
     public decimal MinDiscountPercent { get; set; }
     public DateTimeOffset JoinUntil { get; set; }
     public DateTimeOffset StartsAt { get; set; }
@@ -333,7 +337,7 @@ public class GetJoinableCampaignsQuery : IRequest<IReadOnlyList<JoinableCampaign
                 .Select(c => new JoinableCampaignModel
                 {
                     Id = c.Id, Title = bangla ? c.TitleBn ?? c.Title : c.Title, Note = bangla ? c.NoteBn ?? c.Note : c.Note, MinDiscountPercent = c.MinDiscountPercent,
-                    JoinUntil = c.JoinUntil, StartsAt = c.StartsAt, EndsAt = c.EndsAt, CanJoin = c.JoinUntil > now,
+                    BannerUrl = c.BannerUrl, JoinUntil = c.JoinUntil, StartsAt = c.StartsAt, EndsAt = c.EndsAt, CanJoin = c.JoinUntil > now,
                     MyProducts = _service.Context.ProductSales.Count(s => s.CampaignId == c.Id && s.ShopId == shop.Id && s.IsActive)
                 }).ToListAsync(cancellationToken);
         }
@@ -349,6 +353,7 @@ public class SaleCampaignModel
     public string? TitleBn { get; set; }
     public string? Note { get; set; }
     public string? NoteBn { get; set; }
+    public string? BannerUrl { get; set; }
     public decimal MinDiscountPercent { get; set; }
     public DateTimeOffset JoinUntil { get; set; }
     public DateTimeOffset StartsAt { get; set; }
@@ -390,7 +395,7 @@ public class GetSaleCampaignsQuery : PagedRequest, IRequest<PagedResult<SaleCamp
             };
             var page = await query.OrderByDescending(c => c.EndsAt).ThenBy(c => c.Id).Select(c => new SaleCampaignModel
             {
-                Id = c.Id, Title = c.Title, TitleBn = c.TitleBn, Note = c.Note, NoteBn = c.NoteBn, MinDiscountPercent = c.MinDiscountPercent,
+                Id = c.Id, Title = c.Title, TitleBn = c.TitleBn, Note = c.Note, NoteBn = c.NoteBn, BannerUrl = c.BannerUrl, MinDiscountPercent = c.MinDiscountPercent,
                 JoinUntil = c.JoinUntil, StartsAt = c.StartsAt, EndsAt = c.EndsAt, IsActive = c.IsActive,
                 ProductCount = context.ProductSales.Count(s => s.CampaignId == c.Id && s.IsActive),
                 ShopCount = context.ProductSales.Where(s => s.CampaignId == c.Id && s.IsActive).Select(s => s.ShopId).Distinct().Count(),
@@ -479,6 +484,37 @@ public class SaveSaleCampaignCommandValidator : AbstractValidator<SaveSaleCampai
         RuleFor(x => x.MinDiscountPercent).InclusiveBetween(5, 90).WithMessage(ErrorMessages.SaleCampaignPercent);
         RuleFor(x => x.EndsAt).GreaterThan(x => x.StartsAt.AddMinutes(SaleAdmin.MinMinutes)).WithMessage(ErrorMessages.SalePeriod);
         RuleFor(x => x.EndsAt).LessThanOrEqualTo(x => x.StartsAt.AddDays(SaleRules.MaxDays)).WithMessage(ErrorMessages.SaleTooLong);
+    }
+}
+
+/// <summary>The wide picture of a campaign on the sale page and the home page; without a file the present one is removed.</summary>
+public class SetSaleCampaignBannerCommand : IRequest<string?>
+{
+    public Guid Id { get; set; }
+    public Stream? Content { get; set; }
+    public string ContentType { get; set; } = string.Empty;
+
+    public class Handler : IRequestHandler<SetSaleCampaignBannerCommand, string?>
+    {
+        private readonly ICoreService _service;
+        private readonly IPictureStorage _pictures;
+
+        public Handler(ICoreService service, IPictureStorage pictures)
+        {
+            _service = service;
+            _pictures = pictures;
+        }
+
+        public async Task<string?> Handle(SetSaleCampaignBannerCommand request, CancellationToken cancellationToken)
+        {
+            if (request.Content is not null) FileRules.EnsureImage(request.ContentType, request.Content);
+            var campaign = await _service.Context.SaleCampaigns.FirstOrDefaultAsync(c => c.Id == request.Id, cancellationToken) ?? throw new NotFoundException(ErrorMessages.SaleCampaignNotFound);
+            var old = campaign.BannerUrl;
+            campaign.BannerUrl = request.Content is null ? null : (await _pictures.SaveAsync(request.Content, $"campaigns/{campaign.Id}", cancellationToken)).Url;
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            if (!string.IsNullOrEmpty(old)) await _pictures.DeleteAsync(old, cancellationToken);
+            return campaign.BannerUrl;
+        }
     }
 }
 

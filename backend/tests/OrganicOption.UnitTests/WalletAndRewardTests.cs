@@ -1,3 +1,4 @@
+using OrganicOption.Application.ApplicationLogic.WalletLogic;
 using OrganicOption.Application.ApplicationLogic.RewardLogic;
 using OrganicOption.Application.Services;
 using OrganicOption.Common.Settings;
@@ -25,7 +26,8 @@ public class WalletAndRewardTests
         public List<(WalletTransactionType Type, decimal Amount)> Posts { get; } = new();
         public Task<Wallet> GetOrCreateAsync(Guid? ownerUserId, WalletOwnerType ownerType, CancellationToken cancellationToken) => Task.FromResult(Wallet);
         public Task<Wallet> GetPlatformWalletAsync(CancellationToken cancellationToken) => throw new NotSupportedException("the platform has no part in it");
-        public WalletTransaction Post(Wallet wallet, WalletTransactionType type, decimal balanceChange, decimal cashInHandChange, string? referenceType, Guid? referenceId, string? description, string? createdBy)
+        public Task LockAsync(Guid walletId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public WalletTransaction Post(Wallet wallet, WalletTransactionType type, decimal balanceChange, decimal cashInHandChange, string referenceType, Guid referenceId, string? description, string? createdBy, string? part = null)
         {
             wallet.Balance += balanceChange;
             Posts.Add((type, balanceChange));
@@ -92,5 +94,29 @@ public class WalletAndRewardTests
         Assert.Equal(8, code.Length);
         Assert.DoesNotContain(code, c => "0O1I".Contains(c));
         Assert.Equal("ABCD2345", RewardRules.Normalize(" abcd 2345 "));
+    }
+}
+
+/// <summary>BR-118: which part of a customer's wallet can only be spent.</summary>
+public class BonusMoneyTests
+{
+    private static readonly Guid Order1 = Guid.NewGuid(), Order2 = Guid.NewGuid();
+    private static BonusMoney.Line Bonus(decimal amount) => new(WalletTransactionType.Bonus, amount, null);
+    private static BonusMoney.Line Pays(Guid order, decimal amount) => new(WalletTransactionType.WalletPayment, -amount, order);
+    private static BonusMoney.Line Back(Guid order, decimal amount) => new(WalletTransactionType.Refund, amount, order);
+
+    [Fact]
+    public void An_order_uses_the_bonus_first() => Assert.Equal(20m, BonusMoney.Left(new[] { Bonus(100), Pays(Order1, 80) }));
+
+    [Fact]
+    public void Money_spent_before_the_bonus_does_not_free_it() => Assert.Equal(500m, BonusMoney.Left(new[] { Pays(Order1, 500), Bonus(500) }));
+
+    [Fact]
+    public void A_bonus_that_comes_back_is_a_bonus_again()
+    {
+        Assert.Equal(100m, BonusMoney.Left(new[] { Bonus(100), Pays(Order1, 300), Back(Order1, 300) }));
+        Assert.Equal(40m, BonusMoney.Left(new[] { Bonus(100), Pays(Order1, 300), Back(Order1, 40) }));
+        Assert.Equal(100m, BonusMoney.Left(new[] { Bonus(100), Pays(Order1, 300), Back(Order1, 40), Back(Order1, 90) }));
+        Assert.Equal(0m, BonusMoney.Left(new[] { Bonus(100), Pays(Order1, 100), Pays(Order2, 50), Back(Order2, 50) }));
     }
 }

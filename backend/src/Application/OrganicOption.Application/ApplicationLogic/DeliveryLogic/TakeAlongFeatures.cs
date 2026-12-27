@@ -57,6 +57,20 @@ internal static class TakeAlongRules
     /// <summary>BR-100: the longest way from one of the order's pickups to the nearest pickup in front, in km.</summary>
     public static double PickupKm(IReadOnlyCollection<GeoPoint> pickups, IReadOnlyCollection<GeoPoint> inFront) =>
         pickups.Count == 0 || inFront.Count == 0 ? double.MaxValue : pickups.Max(p => inFront.Min(f => GeoDistance.Kilometers(p, f)));
+
+    /// <summary>
+    /// BR-97: how much longer the way gets with one more address: close to an address the rider goes to anyway, or on the way there.
+    /// An address behind the shop is never "on the way": going there and back costs twice the distance.
+    /// </summary>
+    public static double ExtraKm(IReadOnlyCollection<GeoPoint> pickups, IReadOnlyCollection<GeoPoint> addresses, GeoPoint next)
+    {
+        if (addresses.Count == 0) return double.MaxValue;
+        var after = addresses.Min(a => GeoDistance.Kilometers(a, next));
+        if (pickups.Count == 0) return after;
+        // From the last pickup, so the detour is right whichever shop comes last.
+        var between = addresses.Min(a => pickups.Max(p => GeoDistance.Kilometers(p, next) + GeoDistance.Kilometers(next, a) - GeoDistance.Kilometers(p, a)));
+        return Math.Max(0, Math.Min(after, between));
+    }
 }
 
 internal static class TakeAlong
@@ -113,9 +127,10 @@ internal static class TakeAlong
 
         var cashInHand = await context.Wallets.AsNoTracking().Where(w => w.OwnerUserId == rider.UserId && w.OwnerType == WalletOwnerType.Rider)
             .Select(w => w.CashInHand).FirstOrDefaultAsync(cancellationToken);
+        var addresses = active.Select(d => new GeoPoint(d.DeliveryLocation.Latitude(), d.DeliveryLocation.Longitude())).ToList();
         var taken = active.Select(d => new CarriedOrder(d.LoadKg ?? 0, d.RequiredBag ?? BagType.Medium, d.CashToCollect)).ToList();
         return waiting
-            .Select(o => (Order: o, Km: active.Min(d => GeoDistance.Kilometers(d.DeliveryLocation.Latitude(), d.DeliveryLocation.Longitude(), o.DeliveryLocation.Latitude(), o.DeliveryLocation.Longitude()))))
+            .Select(o => (Order: o, Km: TakeAlongRules.ExtraKm(inFront, addresses, new GeoPoint(o.DeliveryLocation.Latitude(), o.DeliveryLocation.Longitude()))))
             .Where(x => x.Km <= settings.DispatchBatchDropOffKm
                         && TakeAlongRules.Fits(taken, new CarriedOrder(x.Order.LoadKg ?? 0, x.Order.RequiredBag!.Value, x.Order.Cash), rider.BagType, cashInHand, settings))
             .OrderBy(x => x.Km).Take(10)

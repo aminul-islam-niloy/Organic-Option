@@ -204,7 +204,7 @@ public class TopTests
         (await _fixture.Api.PostAsync("RiderDelivery/Cancel", new { deliveryId = ride.DeliveryId, reason = "items_lost" }, ride.Rider.Token)).Ok();
         Assert.Equal(1, (await RiderCardAsync(ride.Rider)).GetProperty("givenUp").GetInt32());
 
-        (await _fixture.Api.PostAsync($"AdminOrder/Redispatch/{ride.OrderId}", token: ApiFixture.AdminToken)).Ok(); // removes the delivery
+        (await _fixture.Api.PostAsync("AdminOrder/Redispatch", new { orderId = ride.OrderId }, ApiFixture.AdminToken)).Ok(); // removes the delivery
         Assert.False(await _fixture.DbAsync(db => db.Deliveries.AnyAsync(d => d.Id == ride.DeliveryId)));
         var card = await RiderCardAsync(ride.Rider);
         Assert.Equal((1, 0, 100), (card.GetProperty("givenUp").GetInt32(), card.GetProperty("deliveries").GetInt32(), card.GetProperty("acceptedPercent").GetInt32()));

@@ -23,6 +23,7 @@ internal static class OrderReader
             Id = o.Id, OrderNo = o.OrderNo, Status = o.Status, PaymentMethod = o.PaymentMethod, PaymentStatus = o.PaymentStatus,
             Total = o.Total, ItemCount = o.Items.Count, ShopCount = o.ShopOrders.Count,
             FirstItemImageUrl = o.Items.OrderBy(i => i.Id).Select(i => i.ProductImageUrl).FirstOrDefault(),
+            ShopName = o.ShopOrders.OrderBy(s => s.CreatedDateTime).ThenBy(s => s.Id).Select(s => s.Shop!.Name).FirstOrDefault(),
             CustomerName = o.RecipientName, PlacedAt = o.PlacedAt, SlotStart = o.SlotStart, SlotEnd = o.SlotEnd, DeliveredByShop = o.DeliveredByShop,
             CheckoutId = o.CheckoutId, PartNumber = o.PartNumber, PartCount = o.PartCount, CustomerReceivedAt = o.CustomerReceivedAt
         });
@@ -64,7 +65,8 @@ internal static class OrderReader
                     Id = s.Id, ShopId = s.ShopId, ShopName = s.Shop!.Name, ShopPhone = s.Shop.ContactPhone, Status = s.Status,
                     IsHubShop = s.Shop.OwnHubId != null, ShopShownToCustomers = s.Shop.ShownToCustomers,
                     Subtotal = s.Subtotal, DiscountTotal = s.DiscountTotal, DeliveryCharge = s.DeliveryCharge, DistanceKm = s.DistanceKm,
-                    ReleasedAt = s.ReleasedAt, HubName = s.Hub != null ? s.Hub.Name : null, HubNameBn = s.Hub != null ? s.Hub.NameBn : null, AtHubAt = s.AtHubAt,
+                    ReleasedAt = s.ReleasedAt, HubName = s.Hub != null ? s.Hub.Name : null, HubNameBn = s.Hub != null ? s.Hub.NameBn : null,
+                    HubPhone = s.Hub != null ? s.Hub.ContactPhone : null, AtHubAt = s.AtHubAt,
                     Items = s.Items.Select(i => new OrderItemModel
                     {
                         Id = i.Id, ProductId = i.ProductId, ProductName = i.ProductName, ProductImageUrl = i.ProductImageUrl, Unit = i.Unit,
@@ -138,9 +140,9 @@ public static class OrderRules
     public static bool CanCustomerCancel(OrderStatus status, bool anyAccepted) =>
         status == OrderStatus.PendingPayment || (status == OrderStatus.Placed && !anyAccepted);
 
-    /// <summary>BR-02a: once a shop accepted — and only until a rider accepts — as a request the shop / admin answers.</summary>
+    /// <summary>BR-02a: once a shop accepted, and until the first goods leave a shop, as a request the shop / admin answers.</summary>
     public static bool CanRequestCancel(OrderStatus status, bool anyAccepted, bool anyReleased) =>
-        !anyReleased && status == OrderStatus.Placed && anyAccepted;
+        !anyReleased && anyAccepted && (status is OrderStatus.Placed or OrderStatus.RiderAssigned);
 
     /// <summary>A shop order counts as accepted once it left "waiting for the shop" (and was not cancelled).</summary>
     public static bool IsAccepted(ShopOrderStatus status) => status is not (ShopOrderStatus.Pending or ShopOrderStatus.Cancelled);
@@ -202,6 +204,8 @@ public class GetMyOrderQuery : IRequest<OrderDetailModel>
             if (settings.DeliveryProofMode == DeliveryProofMode.None && !order.DeliveredByShop) order.DeliveryOtp = null;
             order.Proofs = await DeliveryLogic.DeliveryProofs.LoadAsync(_service.Context, order.Id, forAdmin: false, cancellationToken);
             order.CanConfirmReceived = order.CustomerReceivedAt is null && order.Status is OrderStatus.RiderAssigned or OrderStatus.OnDelivery;
+            foreach (var complaint in order.Complaints.Where(c => c.Status == ComplaintStatus.AwaitingReturn))
+                complaint.GoodsReturn = await DeliveryLogic.GoodsReturnReader.ForCustomerAsync(_service.Context, complaint.Id, cancellationToken);
 
             if (order.Status == OrderStatus.Delivered)
             {

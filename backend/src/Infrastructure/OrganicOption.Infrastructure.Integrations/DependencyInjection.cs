@@ -30,6 +30,9 @@ public static class DependencyInjection
         services.Configure<SslCommerzOptions>(configuration.GetSection(SslCommerzOptions.Section));
         services.AddHttpClient<IMobileBankingGateway, SslCommerzGateway>(c => c.Timeout = TimeSpan.FromSeconds(30));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        if (string.Equals(configuration[$"{Sms.SmsOptions.Section}:Provider"], "Test", StringComparison.OrdinalIgnoreCase)) services.AddSingleton<ISmsSender, Sms.TestSmsSender>();
+        else services.AddSingleton<ISmsSender, Sms.NoSmsSender>();
+        services.AddSingleton<ICodeHasher, CodeHasher>();
         services.AddSingleton<IPdfTableRenderer, Reports.SkiaPdfTableRenderer>();
         services.AddSingleton<IAgreementPdfRenderer, Reports.SkiaAgreementPdfRenderer>();
 
@@ -64,6 +67,13 @@ public static class DependencyInjection
         else
             services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IPictureStorage, PictureStorage>();
+        services.AddSingleton<IPrivateFileLinks, SignedFileLinks>();
+        services.Configure<VirusScanOptions>(configuration.GetSection(VirusScanOptions.Section));
+        services.AddSingleton<IFileScanner, ClamAvScanner>();
+        services.Configure<Backup.BackupOptions>(configuration.GetSection(Backup.BackupOptions.Section));
+        services.AddSingleton<IServerBackup, Backup.ServerBackup>();
+        if (RedisConnection.IsConfigured(configuration)) services.AddSingleton<IWrongCodes, RedisWrongCodes>();
+        else services.AddSingleton<IWrongCodes, MemoryWrongCodes>();
 
         if (!string.IsNullOrWhiteSpace(configuration[$"{FcmOptions.Section}:ProjectId"]))
         {

@@ -50,6 +50,10 @@ A realm that already runs is brought up to date (roles, sign-in times, clients) 
   "MobileClientSecret": "<user-secrets>",
   "StaffClientId": "organic-option-admin",
   "StaffClientSecret": "<user-secrets>",
+  "CodeClientId": "organic-option-code",          // sign-in with a code by SMS, web (7 days)
+  "CodeClientSecret": "<user-secrets>",
+  "CodeMobileClientId": "organic-option-code-mobile", // the same in the phone apps (30 days)
+  "CodeMobileClientSecret": "<user-secrets>",
   "AdminClientId": "backend-admin",
   "AdminSecret": "<user-secrets>",
   "ApiBaseUrl": "https://localhost:5002",
@@ -163,13 +167,37 @@ pending profile and assigns the Keycloak role. The account then signs into the f
   verify the current password with a password grant, then `PUT /users/{id}/reset-password`. This device stays signed in,
   every other session ends. After "forgot password" all sessions end.
 - Resend verification: `POST /api/Authentication/ResendVerification { email }` (`PolicyAuthCode`).
+- Pages in every app (`AccountLinkPageComponent`, FE-131): `/auth/verify-email?token=`, `/auth/reset-password?token=` (also
+  the invitation of staff, farmers and riders), `/auth/forgot-password`, `/auth/resend-mail`. The login page always links to
+  "Forgot password?"; "No confirmation mail?" appears after registering and after a refused sign-in. When the API adds a new
+  link to a mail, the page must be in `ACCOUNT_LINK_ROUTES` (Ionic apps) and in the routes of the admin app.
 
-### 4.6 Admin user management (admin-app)
+### 4.6 Phone number and code by SMS (BR-130)
+
+For customers, farmers and riders. The admin app does not offer it and the API refuses it there. All calls are in the controller `Authentication`.
+
+| Step | Call | Answer |
+|---|---|---|
+| Is it switched on? | `GET Options` | `{ phone }`: the setting `SignIn.PhoneEnabled` and an SMS provider |
+| Send a code | `POST SendCode { phoneNumber, purpose, appType }` | seconds until a new code may be asked for; the same answer for unknown numbers when the password was forgotten |
+| Sign in | `POST SignInWithCode { phoneNumber, code, appType, platform }` | a session, or, for a new number, a key that is good for 15 minutes |
+| New account | `POST RegisterWithPhone { key, firstName, lastName, email?, password?, appType, platform }` | a session |
+| Forgotten password | `POST ResetPasswordWithCode { phoneNumber, code, newPassword }` | all other sessions end |
+
+- The API checks the code itself (`identity.PhoneCodes`, only a hash). After that it needs a Keycloak session for a person without a password: the
+  clients `organic-option-code` and `organic-option-code-mobile` may ask for a token with the user name alone (`sync_realm.py` gives them a
+  sign-in without a password). Their secrets are only in the API, so nobody else can use them. They carry the same roles and times as the clients of 4.2.
+- An account made with a number has the user name `p-<random number>` in Keycloak, so a new phone number changes nothing there.
+- In the account page: `Profile/SendNumberCode`, `Profile/ConfirmNumber` (confirm or change the number) and `Profile/SetEmail` (link to confirm it).
+- Login with e-mail **or** number and password: `POST Login` takes both in `userName`; the number must be confirmed.
+- Limits: see BR-130, and 30 calls a minute for one address (`RateLimiting:Auth:PermitLimit`).
+
+### 4.7 Admin user management (admin-app)
 
 Create admin (super-admin only), suspend/activate (Keycloak `enabled=false` + `UserProfile.Status`), assign or
 remove app roles, force logout (`POST /users/{id}/logout`), reset password email.
 
-### 4.7 Google sign-in (phase 2)
+### 4.8 Google sign-in (phase 2)
 
 Keycloak identity brokering with Google (`kc_idp_hint=google`) through the backend callback flow used in the
 reference (`GetSocialLoginUrl` → `SocialLoginCallback`). Tracked as BE-062.
@@ -213,6 +241,7 @@ Language does not depend on Keycloak at all:
 
 ## 7. Security checklist
 
+- On a server for real people the API refuses to start with the secrets and addresses of this repository ([10-server.md](10-server.md)).
 - Leaked legacy secrets (Google OAuth client secret, Stripe test key, SMTP) must be **rotated**; they are in git
   history of `appsettings.json`.
 - HTTPS everywhere outside development; `RequireHttpsMetadata = true` in staging/production.

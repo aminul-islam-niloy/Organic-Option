@@ -19,7 +19,7 @@ public static class PictureProcessor
     private static readonly SKSamplingOptions Smooth = new(SKFilterMode.Linear, SKMipmapMode.Linear);
 
     /// <exception cref="ValidationException">Not a readable JPEG, PNG or WebP picture, or more than <paramref name="maxPixels"/>.</exception>
-    public static PictureFiles Make(Stream content, long maxPixels = MaxPixels)
+    public static PictureFiles Make(Stream content, long maxPixels = MaxPixels, bool withVariants = true)
     {
         using var data = SKData.Create(content);
         using var codec = data is null ? null : SKCodec.Create(data);
@@ -37,7 +37,7 @@ public static class PictureProcessor
         {
             var original = Encode(picture, codec.EncodedFormat, OriginalQuality);
             var variants = new List<(PictureVariant, byte[])>();
-            foreach (var variant in PictureVariant.All)
+            foreach (var variant in withVariants ? PictureVariant.All : [])
             {
                 // Each one from the one before: the big picture is only read once.
                 picture = Shrink(picture, variant.LongestSide);

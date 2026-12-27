@@ -110,6 +110,8 @@ call("POST", "Support/Reply", {"ticketId": g["id"], "message": "Thanks, also Ame
 check("the guest can write back", call("GET", f"AdminSupport/Get/{g['id']}", token=S)["status"] == "open")
 
 print("== 4. urgent first, hand over, counts")
+# Requests of earlier runs would fill the first page.
+sql(f"""update content."SupportTickets" t set "Status"='closed' where "Status"='open' and "CreatedDateTime" < now() - interval '1 hour' and (t."Email" like '%@test.organicoption.local' or exists (select 1 from identity."UserProfiles" u where u."Id"=t."UserId" and u."Email" like '%@test.organicoption.local'))""")
 h = call("POST", "Support/Create", {"app": "rider", "topic": "safety", "subject": "Accident", "message": "I fell with the bike"}, token=R)
 queue = call("POST", "AdminSupport/GetAll", {"status": "open", "pageSize": 50}, token=S)["items"]
 order = [i["id"] for i in queue]

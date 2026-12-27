@@ -66,11 +66,11 @@ public class OrderRuleTests
     }
 
     [Fact]
-    public void Default_settings_keep_legacy_economics()
+    public void New_shops_give_5_percent_and_new_riders_keep_80_percent()
     {
         var settings = new OrganicOption.Common.Settings.PlatformSettingsSnapshot();
-        Assert.Equal(0m, OrderMath.Commission(500m, settings.CommissionFarmerPercent));
-        Assert.Equal(150m, OrderMath.RiderEarning(150m, settings.CommissionRiderSharePercent));
+        Assert.Equal(25m, OrderMath.Commission(500m, settings.CommissionFarmerPercent));
+        Assert.Equal(120m, OrderMath.RiderEarning(150m, settings.CommissionRiderSharePercent));
     }
 }
 

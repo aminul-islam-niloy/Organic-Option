@@ -61,6 +61,8 @@ public class ShopDetailModel : ShopCardModel
     public bool ShownToCustomers { get; set; }
     /// <summary>BR-108: the reward for the best shops and what is missing. Only for the owner (<c>FarmerShop/Get</c>), null for everybody else.</summary>
     public TopShopModel? Top { get; set; }
+    /// <summary>BR-116: verified certificates of the whole shop.</summary>
+    public IReadOnlyList<CertificateCardModel> Certificates { get; set; } = Array.Empty<CertificateCardModel>();
 }
 
 public class ShopReviewModel
@@ -80,6 +82,8 @@ public class FarmerProfileModel
     public int? FarmingExperienceYears { get; set; }
     public VerificationStatus VerificationStatus { get; set; }
     public string? RejectionReason { get; set; }
+    /// <summary>BR-117: a new NID that waits for the check.</summary>
+    public PendingProfileChangeModel? PendingChange { get; set; }
 }
 
 // ------------------------------------------------------------------ public queries
@@ -217,15 +221,17 @@ public class GetShopCategoriesQuery : IRequest<IReadOnlyList<ShopCategoryModel>>
         private readonly ICoreService _service;
         public Handler(ICoreService service) => _service = service;
 
-        public async Task<IReadOnlyList<ShopCategoryModel>> Handle(GetShopCategoriesQuery request, CancellationToken cancellationToken)
-        {
-            var bangla = _service.CurrentLocale == "bn";
-            var rows = await _service.Context.Products.AsNoTracking().Visible(DateTimeOffset.UtcNow).Where(p => p.ShopId == request.ShopId)
-                .GroupBy(p => new { p.CategoryId, p.Category!.Name, p.Category.NameBn })
-                .Select(g => new { g.Key.CategoryId, g.Key.Name, g.Key.NameBn, Count = g.Count() }).ToListAsync(cancellationToken);
-            return rows.Select(r => new ShopCategoryModel { Id = r.CategoryId, Name = bangla ? r.NameBn ?? r.Name : r.Name, ProductCount = r.Count })
-                .OrderByDescending(r => r.ProductCount).ThenBy(r => r.Name).ToList();
-        }
+        public Task<IReadOnlyList<ShopCategoryModel>> Handle(GetShopCategoriesQuery request, CancellationToken cancellationToken) =>
+            CountAsync(_service.Context.Products.AsNoTracking().Visible(DateTimeOffset.UtcNow).Where(p => p.ShopId == request.ShopId), _service.CurrentLocale == "bn", cancellationToken);
+    }
+
+    internal static async Task<IReadOnlyList<ShopCategoryModel>> CountAsync(IQueryable<Product> products, bool bangla, CancellationToken cancellationToken)
+    {
+        var rows = await products
+            .GroupBy(p => new { p.CategoryId, p.Category!.Name, p.Category.NameBn })
+            .Select(g => new { g.Key.CategoryId, g.Key.Name, g.Key.NameBn, Count = g.Count() }).ToListAsync(cancellationToken);
+        return rows.Select(r => new ShopCategoryModel { Id = r.CategoryId, Name = bangla ? r.NameBn ?? r.Name : r.Name, ProductCount = r.Count })
+            .OrderByDescending(r => r.ProductCount).ThenBy(r => r.Name).ToList();
     }
 }
 
@@ -261,6 +267,7 @@ public class GetShopQuery : IRequest<ShopDetailModel>
                     IsFavorite = userId != null && _service.Context.FavoriteShops.Any(f => f.ShopId == s.Id && f.UserId == userId)
                 })
                 .FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException(ErrorMessages.ShopNotFound);
+            shop.Certificates = await Certificates.CardsAsync(_service.Context, shop.Id, null, cancellationToken);
             shop.IsVipForMe = userId is { } me && await VipCustomers.IsVipAsync(_service.Context, shop.Id, me, DateTimeOffset.UtcNow, cancellationToken);
             return shop;
         }
@@ -298,8 +305,9 @@ public class GetMyFarmerProfileQuery : IRequest<FarmerProfileModel>
         private readonly ICoreService _service;
         public Handler(ICoreService service) => _service = service;
 
-        public async Task<FarmerProfileModel> Handle(GetMyFarmerProfileQuery request, CancellationToken cancellationToken) =>
-            await _service.Context.FarmerProfiles.AsNoTracking().Where(f => f.UserId == _service.CurrentUserId)
+        public async Task<FarmerProfileModel> Handle(GetMyFarmerProfileQuery request, CancellationToken cancellationToken)
+        {
+            var farmer = await _service.Context.FarmerProfiles.AsNoTracking().Where(f => f.UserId == _service.CurrentUserId)
                 .Select(f => new FarmerProfileModel
                 {
                     Id = f.Id, NationalId = f.NationalId, FarmName = f.FarmName, FarmingExperienceYears = f.FarmingExperienceYears,
@@ -307,9 +315,13 @@ public class GetMyFarmerProfileQuery : IRequest<FarmerProfileModel>
                 })
                 .FirstOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException(ErrorMessages.FarmerProfileRequired);
+            farmer.PendingChange = await ProfileChanges.PendingAsync(_service.Context, _service.CurrentUserId, AgreementParty.Farmer, cancellationToken);
+            return farmer;
+        }
     }
 }
 
+/// <summary>The farmer's own data. A new NID of a farmer who is approved waits for an admin (BR-117); everything else counts at once.</summary>
 public class UpsertMyFarmerProfileCommand : IRequest<Guid>
 {
     public string NationalId { get; set; } = string.Empty;
@@ -319,7 +331,13 @@ public class UpsertMyFarmerProfileCommand : IRequest<Guid>
     public class Handler : IRequestHandler<UpsertMyFarmerProfileCommand, Guid>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly INotificationService _notifications;
+
+        public Handler(ICoreService service, INotificationService notifications)
+        {
+            _service = service;
+            _notifications = notifications;
+        }
 
         public async Task<Guid> Handle(UpsertMyFarmerProfileCommand request, CancellationToken cancellationToken)
         {
@@ -330,9 +348,10 @@ public class UpsertMyFarmerProfileCommand : IRequest<Guid>
                 farmer = new FarmerProfile { Id = Guid.NewGuid(), UserId = profile.Id };
                 _service.Context.FarmerProfiles.Add(farmer);
             }
-            if (farmer.VerificationStatus is VerificationStatus.Approved or VerificationStatus.Suspended && farmer.NationalId != request.NationalId.Trim())
-                throw new BadRequestException(ErrorMessages.VerifiedIdentityLocked);
-            farmer.NationalId = request.NationalId.Trim();
+            var nationalId = request.NationalId.Trim();
+            if (farmer.VerificationStatus is VerificationStatus.Approved or VerificationStatus.Suspended)
+                await ProfileChanges.AskAsync(_service.Context, _notifications, profile, AgreementParty.Farmer, farmer.NationalId == nationalId ? null : nationalId, null, null, null, cancellationToken);
+            else farmer.NationalId = nationalId;
             farmer.FarmName = request.FarmName?.Trim();
             farmer.FarmingExperienceYears = request.FarmingExperienceYears;
             if (farmer.VerificationStatus == VerificationStatus.Rejected)
@@ -341,6 +360,7 @@ public class UpsertMyFarmerProfileCommand : IRequest<Guid>
                 farmer.RejectionReason = null;
             }
             await _service.Context.SaveChangesAsync(cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
             return farmer.Id;
         }
     }

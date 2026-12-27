@@ -1,3 +1,4 @@
+using OrganicOption.Application.ApplicationLogic.AdminLogic;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using OrganicOption.Application.Common;
@@ -171,47 +172,52 @@ public class CheckWaitingPaymentsCommand : IRequest<int>
 public class GatewayRefundResult
 {
     public GatewayRefundState State { get; set; }
-    /// <summary>What SSLCommerz accepted now.</summary>
+    /// <summary>What the gateway accepted now.</summary>
     public decimal Amount { get; set; }
-    /// <summary>Why it was refused, in the words of SSLCommerz.</summary>
+    /// <summary>Why it was refused, in the words of the gateway.</summary>
     public string? Reason { get; set; }
 }
 
 /// <summary>
-/// BR-106: an admin sends the money of a cancelled or doubly paid order back through SSLCommerz. Each order of the payment is
-/// marked as sent and saved first, then sent once: SSLCommerz pays a repeated request a second time.
+/// BR-106: an admin sends the money of a cancelled or doubly paid order back through SSLCommerz or, for a card, Stripe. Each
+/// order of the payment is marked as sent and saved first, then sent once: SSLCommerz pays a repeated request a second time.
 /// </summary>
 public class RefundPaymentCommand : IRequest<GatewayRefundResult>
 {
     public Guid PaymentId { get; set; }
     /// <summary>Only this order of the payment; null = all of them that wait for a refund.</summary>
     public Guid? OrderId { get; set; }
-    /// <summary>The first request got no answer, and the admin saw in the SSLCommerz panel that no refund was made.</summary>
+    /// <summary>The first request got no answer, and the admin saw in the panel of the gateway that no refund was made.</summary>
     public bool CheckedNotSent { get; set; }
 
     public class Handler : IRequestHandler<RefundPaymentCommand, GatewayRefundResult>
     {
         private readonly ICoreService _service;
         private readonly IMobileBankingGateway _gateway;
+        private readonly IPaymentGateway _cards;
+        private readonly INotificationService _notifications;
         private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IMobileBankingGateway gateway, ITransactionRunner transactions)
+        public Handler(ICoreService service, IMobileBankingGateway gateway, IPaymentGateway cards, INotificationService notifications, ITransactionRunner transactions)
         {
             _service = service;
             _gateway = gateway;
+            _cards = cards;
+            _notifications = notifications;
             _transactions = transactions;
         }
 
         public async Task<GatewayRefundResult> Handle(RefundPaymentCommand request, CancellationToken cancellationToken)
         {
-            if (!_gateway.IsConfigured) throw new BadRequestException(ErrorMessages.RefundOnlyByHand);
             var (payment, parts) = await _transactions.RunAsync(ct => MarkSentAsync(request, ct), cancellationToken);
 
             // From here on nothing may stop it: a closed browser must not leave a refund whose answer nobody saved.
             var result = new GatewayRefundResult { State = GatewayRefundState.Processing };
             foreach (var part in parts)
             {
-                var refund = await _gateway.RefundAsync(payment.ProviderPaymentId!, part.Amount, part.Order!.OrderNo, Guid.NewGuid(), CancellationToken.None);
+                var refund = payment.Provider == PaymentProvider.Stripe
+                    ? await _cards.RefundAsync(payment.ProviderPaymentId!, part.Amount, part.Order!.OrderNo, CancellationToken.None)
+                    : await _gateway.RefundAsync(payment.ProviderPaymentId!, part.Amount, part.Order!.OrderNo, Guid.NewGuid(), CancellationToken.None);
                 part.RefundReference = refund.Reference;
                 part.RefundNote = refund.Reason is { Length: > 500 } text ? text[..500] : refund.Reason;
                 part.RefundAskedAt = DateTimeOffset.UtcNow;
@@ -221,10 +227,15 @@ public class RefundPaymentCommand : IRequest<GatewayRefundResult>
                     GatewayRefundState.Refused => GatewayRefundStep.Refused,
                     _ => GatewayRefundStep.Sent
                 };
+                // Stripe answers at once; SSLCommerz needs a while (FollowRefundsCommand).
+                if (refund.State == GatewayRefundState.Refunded)
+                    await PaymentRefunds.DoneAsync(_notifications, payment, new[] { part }, refund.Reference!, null, CancellationToken.None);
                 await _service.Context.SaveChangesAsync(CancellationToken.None);
                 if (part.RefundStep == GatewayRefundStep.Processing) result.Amount += part.Amount;
                 else (result.State, result.Reason) = (refund.State, refund.Reason);
             }
+            if (result.Amount > 0 && parts.All(p => p.RefundedAt is not null)) result.State = GatewayRefundState.Refunded;
+            await _notifications.DispatchPendingAsync(CancellationToken.None);
             return result;
         }
 
@@ -235,7 +246,8 @@ public class RefundPaymentCommand : IRequest<GatewayRefundResult>
                           ?? throw new NotFoundException(ErrorMessages.PaymentNotFound);
             await ManualPaymentLocks.OrderAsync(context, orderId, cancellationToken); // two admins press the button: the second one finds it sent
             var payment = await context.Payments.Include(p => p.Parts).ThenInclude(p => p.Order).FirstAsync(p => p.Id == request.PaymentId, cancellationToken);
-            if (payment.Provider != PaymentProvider.SslCommerz || payment.ProviderPaymentId is null) throw new BadRequestException(ErrorMessages.RefundOnlyByHand);
+            var connected = payment.Provider == PaymentProvider.SslCommerz && _gateway.IsConfigured || payment.Provider == PaymentProvider.Stripe && _cards.IsConfigured;
+            if (!connected || payment.ProviderPaymentId is null) throw new BadRequestException(ErrorMessages.RefundOnlyByHand);
 
             var due = PaymentRefunds.Due(payment, request.OrderId);
             if (due.Count == 0) throw new BadRequestException(ErrorMessages.PaymentNotAwaitingRefund);
@@ -245,13 +257,14 @@ public class RefundPaymentCommand : IRequest<GatewayRefundResult>
             foreach (var part in ready)
                 (part.RefundStep, part.RefundRequestedAt, part.RefundRequestedById, part.RefundReference, part.RefundNote) =
                     (GatewayRefundStep.Sent, DateTimeOffset.UtcNow, _service.CurrentUserId, null, null);
+            _service.LogAdmin(AdminLogKind.RefundSent, string.Join(", ", ready.Select(p => p.Order!.OrderNo)), nameof(Payment), payment.Id, ready.Sum(p => p.Amount));
             await context.SaveChangesAsync(cancellationToken);
             return (payment, ready);
         }
     }
 }
 
-/// <summary>Worker: asks once an hour how far the refunds are that SSLCommerz accepted; done → the customer gets a message.</summary>
+/// <summary>Worker: asks once an hour how far the refunds are that a gateway accepted; done → the customer gets a message.</summary>
 public class FollowRefundsCommand : IRequest<int>
 {
     public static readonly TimeSpan Every = TimeSpan.FromHours(1);
@@ -260,27 +273,32 @@ public class FollowRefundsCommand : IRequest<int>
     {
         private readonly ICoreService _service;
         private readonly IMobileBankingGateway _gateway;
+        private readonly IPaymentGateway _cards;
         private readonly INotificationService _notifications;
 
-        public Handler(ICoreService service, IMobileBankingGateway gateway, INotificationService notifications)
+        public Handler(ICoreService service, IMobileBankingGateway gateway, IPaymentGateway cards, INotificationService notifications)
         {
             _service = service;
             _gateway = gateway;
+            _cards = cards;
             _notifications = notifications;
         }
 
         public async Task<int> Handle(FollowRefundsCommand request, CancellationToken cancellationToken)
         {
-            if (!_gateway.IsConfigured) return 0;
+            var (mobile, cards) = (_gateway.IsConfigured, _cards.IsConfigured);
+            if (!mobile && !cards) return 0;
             var context = _service.Context;
             var before = DateTimeOffset.UtcNow - Every;
             var parts = await context.PaymentOrders.Include(p => p.Order).Include(p => p.Payment!).ThenInclude(p => p.Parts)
-                .Where(p => p.RefundStep == GatewayRefundStep.Processing && p.RefundedAt == null && p.RefundReference != null && p.RefundAskedAt < before)
+                .Where(p => p.RefundStep == GatewayRefundStep.Processing && p.RefundedAt == null && p.RefundReference != null && p.RefundAskedAt < before
+                            && (p.Payment!.Provider == PaymentProvider.Stripe ? cards : mobile))
                 .OrderBy(p => p.RefundAskedAt).Take(50).ToListAsync(cancellationToken);
             var done = 0;
             foreach (var part in parts)
             {
-                var refund = await _gateway.GetRefundAsync(part.RefundReference!, cancellationToken);
+                var refund = part.Payment!.Provider == PaymentProvider.Stripe
+                    ? await _cards.GetRefundAsync(part.RefundReference!, cancellationToken) : await _gateway.GetRefundAsync(part.RefundReference!, cancellationToken);
                 part.RefundAskedAt = DateTimeOffset.UtcNow;
                 if (refund.State == GatewayRefundState.Refunded)
                 {

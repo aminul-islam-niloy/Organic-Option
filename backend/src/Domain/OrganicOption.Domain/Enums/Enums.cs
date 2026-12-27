@@ -353,7 +353,60 @@ public enum WalletTransactionType
     [EnumLabel("Paid for an order", "অর্ডারের পেমেন্ট")] WalletPayment = 13,
     [EnumLabel("Bonus", "বোনাস")] Bonus = 14,
     /// <summary>BR-105: cash a shop took at the door and keeps; it is taken off its balance.</summary>
-    [EnumLabel("Cash you kept", "নিজের কাছে রাখা নগদ")] CashKept = 15
+    [EnumLabel("Cash you kept", "নিজের কাছে রাখা নগদ")] CashKept = 15,
+    /// <summary>BR-110, BR-111: a trip that brought goods back or ended without a delivery.</summary>
+    [EnumLabel("Extra trip", "বাড়তি ট্রিপ")] TripPay = 16,
+    /// <summary>BR-120: the platform pays a shop for goods that were lost or spoiled on the road.</summary>
+    [EnumLabel("Paid for lost goods", "হারানো পণ্যের টাকা")] GoodsCompensation = 17
+}
+
+/// <summary>BR-123: a correction of a wallet by a super admin.</summary>
+[OptionSet]
+public enum WalletCorrectionStatus
+{
+    [EnumLabel("Waits for a second admin", "দ্বিতীয় অ্যাডমিনের অপেক্ষায়")] Waiting = 1,
+    [EnumLabel("Booked", "হিসাবে যোগ হয়েছে")] Done = 2,
+    [EnumLabel("Rejected", "বাতিল করা হয়েছে")] Rejected = 3
+}
+
+/// <summary>BR-124: work of an admin that is written down.</summary>
+[OptionSet]
+public enum AdminLogKind
+{
+    [EnumLabel("Setting changed", "সেটিং বদলানো")] SettingChanged = 1,
+    [EnumLabel("Delivery charge changed", "ডেলিভারি চার্জ বদলানো")] ChargeRuleChanged = 2,
+    [EnumLabel("Payout approved", "উত্তোলন অনুমোদন")] WithdrawalApproved = 3,
+    [EnumLabel("Payout rejected", "উত্তোলন বাতিল")] WithdrawalRejected = 4,
+    [EnumLabel("Payout paid", "উত্তোলন পরিশোধ")] WithdrawalPaid = 5,
+    [EnumLabel("Cash deposit confirmed", "নগদ জমা নিশ্চিত")] CashDepositConfirmed = 6,
+    [EnumLabel("Cash deposit rejected", "নগদ জমা বাতিল")] CashDepositRejected = 7,
+    [EnumLabel("Cash settled from balance", "ব্যালেন্স থেকে নগদ সমন্বয়")] CashNetted = 8,
+    [EnumLabel("Correction asked for", "সংশোধনের অনুরোধ")] CorrectionAsked = 9,
+    [EnumLabel("Correction booked", "সংশোধন হিসাবে যোগ")] CorrectionDone = 10,
+    [EnumLabel("Correction rejected", "সংশোধন বাতিল")] CorrectionRejected = 11,
+    [EnumLabel("Payment confirmed", "পেমেন্ট নিশ্চিত")] PaymentConfirmed = 12,
+    [EnumLabel("Payment rejected", "পেমেন্ট বাতিল")] PaymentRejected = 13,
+    [EnumLabel("Refund sent", "টাকা ফেরত পাঠানো")] RefundSent = 14,
+    [EnumLabel("Refund by hand", "হাতে টাকা ফেরত")] RefundByHand = 15,
+    [EnumLabel("Complaint decided", "অভিযোগের সিদ্ধান্ত")] ComplaintDecided = 16,
+    [EnumLabel("Lost goods decided", "হারানো পণ্যের সিদ্ধান্ত")] GoodsLossDecided = 17,
+    [EnumLabel("Coupon saved", "কুপন সংরক্ষণ")] CouponSaved = 18,
+    [EnumLabel("Order cancelled", "অর্ডার বাতিল")] OrderCancelled = 19
+}
+
+/// <summary>BR-122: what the nightly check compares.</summary>
+[OptionSet]
+public enum MoneyDifferenceKind
+{
+    [EnumLabel("Balance is not the sum of the entries", "ব্যালেন্স এন্ট্রির যোগফলের সমান নয়")] WalletBalance = 1,
+    [EnumLabel("Cash in hand is not the sum of the entries", "হাতের নগদ এন্ট্রির যোগফলের সমান নয়")] WalletCash = 2,
+    [EnumLabel("Parts of an order do not add up", "অর্ডারের ভাগগুলোর যোগফল মেলে না")] OrderParts = 3,
+    [EnumLabel("Payment is not the order total", "পেমেন্ট অর্ডারের মোটের সমান নয়")] OrderPayment = 4,
+    [EnumLabel("Shop earning is not booked", "দোকানের আয় হিসাবে নেই")] ShopEarning = 5,
+    [EnumLabel("Rider earning is not booked", "রাইডারের আয় হিসাবে নেই")] RiderEarning = 6,
+    [EnumLabel("Cash of a delivery", "ডেলিভারির নগদ")] DeliveryCash = 7,
+    [EnumLabel("Payout", "উত্তোলন")] Withdrawal = 8,
+    [EnumLabel("Cash deposit", "নগদ জমা")] CashDeposit = 9
 }
 
 /// <summary>How the goods of a shop get to the customer: BR-40, BR-96, BR-105.</summary>
@@ -489,6 +542,45 @@ public enum ProductColor
     [EnumLabel("Brown", "বাদামি")] Brown = 8,
     [EnumLabel("Pink", "গোলাপি")] Pink = 9,
     [EnumLabel("Mixed", "মিশ্র")] Mixed = 10
+}
+
+/// <summary>BR-130: what a code by SMS is for. A code of one kind does not work for another.</summary>
+public enum PhoneCodePurpose
+{
+    SignIn = 1,
+    ResetPassword = 2,
+    ChangeNumber = 3
+}
+
+/// <summary>BR-131: what an SMS tells. The admin switches every kind except the code.</summary>
+[OptionSet]
+public enum SmsKind
+{
+    [EnumLabel("Code", "কোড")] Code = 1,
+    [EnumLabel("Order confirmed", "অর্ডার নিশ্চিত")] OrderConfirmed = 2,
+    [EnumLabel("New order for the shop", "দোকানের নতুন অর্ডার")] NewOrder = 3,
+    [EnumLabel("Order cancelled", "অর্ডার বাতিল")] OrderCancelled = 4,
+    [EnumLabel("Delivered", "ডেলিভারি সম্পন্ন")] Delivered = 5,
+    [EnumLabel("Payout sent", "টাকা পাঠানো হয়েছে")] WithdrawalPaid = 6,
+    [EnumLabel("Account", "অ্যাকাউন্ট")] Account = 7
+}
+
+[OptionSet]
+public enum SmsStatus
+{
+    [EnumLabel("Waiting", "অপেক্ষায়")] Waiting = 1,
+    [EnumLabel("Sent", "পাঠানো হয়েছে")] Sent = 2,
+    [EnumLabel("Not sent", "পাঠানো যায়নি")] Failed = 3,
+    [EnumLabel("Left out: monthly limit", "মাসের সীমার জন্য বাদ")] OverLimit = 4
+}
+
+/// <summary>BR-131: whether important messages also come by SMS.</summary>
+[OptionSet]
+public enum SmsChoice
+{
+    [EnumLabel("Only when I have no e-mail and no push", "শুধু ই-মেইল ও পুশ না থাকলে")] WhenNeeded = 1,
+    [EnumLabel("Always", "সব সময়")] Always = 2,
+    [EnumLabel("Never", "কখনো না")] Never = 3
 }
 
 /// <summary>Notification groups a user can mute (push and banner); orders, offers and account notices are never muted.</summary>
@@ -682,7 +774,38 @@ public enum NotificationType
     /// <summary>BR-107: tells a person that they run the shop of a hub now.</summary>
     HubShopManager = 120,
     /// <summary>BR-107: somebody else runs the shop of the hub now.</summary>
-    HubShopManagerEnded = 121
+    HubShopManagerEnded = 121,
+    // 2026-12-27
+    ReturnTripNew = 400,
+    ReturnTripAssigned = 401,
+    GoodsComingBack = 402,
+    GoodsBack = 403,
+    FailedTripPaid = 404,
+    PickupReminder = 405,
+    RiderTooSlow = 406,
+    OrderTakenBack = 407,
+    WorkWaiting = 408,
+    ComplaintToAnswer = 409,
+    CertificateToCheck = 410,
+    CertificateApproved = 411,
+    CertificateRejected = 412,
+    ProfileChangeToCheck = 413,
+    ProfileChangeApproved = 414,
+    ProfileChangeRejected = 415,
+    DeliverAgain = 416,
+    GoodsToConfirm = 417,
+    CommentNew = 418,
+    CommentAnswered = 419,
+    /// <summary>BR-120: tells the shop that it was paid for lost or spoiled goods.</summary>
+    GoodsLossPaid = 420,
+    /// <summary>BR-122: the nightly check found money that does not add up.</summary>
+    MoneyDoesNotAddUp = 421,
+    /// <summary>BR-123: a large correction waits for a second super admin.</summary>
+    CorrectionToCheck = 422,
+    /// <summary>The daily copy of the database and the files was not made (BR-129).</summary>
+    BackupFailed = 423,
+    /// <summary>BR-131: most of this month's SMS are used up.</summary>
+    SmsLimit = 424
 }
 
 /// <summary>BR-101: changes a phone may send later. The first four are the farmer's, then the rider's, then the customer's.</summary>
@@ -811,7 +934,8 @@ public enum ReportKind
     [EnumLabel("Payments", "পেমেন্ট")] Payments = 12,
     [EnumLabel("Sales by shop", "দোকান অনুযায়ী বিক্রি")] ShopSales = 13,
     [EnumLabel("Rider earnings", "রাইডারদের আয়")] RiderEarnings = 14,
-    [EnumLabel("Complaints and returns", "অভিযোগ ও ফেরত")] Complaints = 15
+    [EnumLabel("Complaints and returns", "অভিযোগ ও ফেরত")] Complaints = 15,
+    [EnumLabel("All money", "সব টাকার হিসাব")] AllMoney = 16
 }
 
 public enum ReportColumnType { Text = 1, Date = 2, DateTime = 3, Money = 4, Quantity = 5, Number = 6 }
@@ -833,3 +957,80 @@ public enum WeatherCondition
 
 /// <summary>How much an advice matters: good news, be careful, or danger for goods and people.</summary>
 public enum WeatherAdviceLevel { Good = 1, Watch = 2, Warning = 3 }
+
+/// <summary>Why goods go back to the shop (BR-110).</summary>
+[OptionSet]
+public enum GoodsReturnKind
+{
+    [EnumLabel("Return of the customer", "গ্রাহকের ফেরত")] CustomerReturn = 1,
+    [EnumLabel("Not delivered", "ডেলিভারি হয়নি")] NotDelivered = 2
+}
+
+/// <summary>Who brings returned goods to the shop (BR-110).</summary>
+[OptionSet]
+public enum GoodsReturnWay
+{
+    [EnumLabel("A rider brings them", "রাইডার নিয়ে আসবেন")] Rider = 1,
+    [EnumLabel("The customer brings them", "গ্রাহক নিয়ে আসবেন")] Customer = 2,
+    [EnumLabel("The shop fetches them", "দোকান নিয়ে আসবে")] Shop = 3
+}
+
+[OptionSet]
+public enum GoodsReturnStatus
+{
+    [EnumLabel("Waiting for a rider", "রাইডারের অপেক্ষায়")] WaitingForRider = 1,
+    [EnumLabel("Not on the way yet", "এখনো পথে নয়")] ToFetch = 2,
+    [EnumLabel("On the way to the shop", "দোকানের পথে")] OnTheWay = 3,
+    [EnumLabel("Back in the shop", "দোকানে ফিরেছে")] BackInShop = 4,
+    [EnumLabel("Not needed", "দরকার নেই")] Cancelled = 5,
+    /// <summary>BR-120: they will not come back.</summary>
+    [EnumLabel("Lost", "হারিয়ে গেছে")] Lost = 6
+}
+
+/// <summary>BR-120: why a shop does not have its goods any more. Worked out from the way back, not stored.</summary>
+[OptionSet]
+public enum GoodsLossCause
+{
+    [EnumLabel("Lost by the rider", "রাইডার হারিয়ে ফেলেছেন")] LostByRider = 1,
+    [EnumLabel("Accident of the rider", "রাইডারের দুর্ঘটনা")] Accident = 2,
+    [EnumLabel("Came back, cannot be sold", "ফিরেছে, বিক্রি করা যাবে না")] Spoiled = 3,
+    [EnumLabel("Did not come back", "ফেরেনি")] NotBack = 4
+}
+
+[OptionSet]
+public enum CertificateStatus
+{
+    [EnumLabel("Waiting for check", "যাচাইয়ের অপেক্ষায়")] Pending = 1,
+    [EnumLabel("Verified", "যাচাই করা")] Approved = 2,
+    [EnumLabel("Not accepted", "গ্রহণ করা হয়নি")] Rejected = 3
+}
+
+/// <summary>BR-119: comments on articles.</summary>
+[OptionSet]
+public enum CommentStatus
+{
+    [EnumLabel("Waiting for check", "যাচাইয়ের অপেক্ষায়")] Waiting = 1,
+    [EnumLabel("Shown", "দেখানো হচ্ছে")] Shown = 2,
+    [EnumLabel("Hidden", "লুকানো")] Hidden = 3
+}
+
+/// <summary>BR-113: work that waits for an admin or a shop.</summary>
+[OptionSet]
+public enum WaitingWorkKind
+{
+    [EnumLabel("No rider found", "রাইডার পাওয়া যায়নি")] NoRiderFound = 1,
+    [EnumLabel("Rider does not move", "রাইডার যাচ্ছেন না")] SlowRiders = 2,
+    [EnumLabel("Failed deliveries", "ব্যর্থ ডেলিভারি")] FailedDeliveries = 3,
+    [EnumLabel("Goods coming back, lost or spoiled", "ফেরত আসা, হারানো বা নষ্ট পণ্য")] GoodsReturns = 4,
+    [EnumLabel("Complaints and returns", "অভিযোগ ও ফেরত")] Complaints = 5,
+    [EnumLabel("Refunds to send", "ফেরত দেওয়ার টাকা")] Refunds = 6,
+    [EnumLabel("Payments to check", "যাচাইয়ের অপেক্ষায় পেমেন্ট")] Payments = 7,
+    [EnumLabel("Payout requests", "উত্তোলনের অনুরোধ")] Withdrawals = 8,
+    [EnumLabel("Cash deposits", "নগদ জমা")] CashDeposits = 9,
+    [EnumLabel("New farmers and riders", "নতুন কৃষক ও রাইডার")] Verifications = 10,
+    [EnumLabel("Changed documents", "বদলানো কাগজপত্র")] ProfileChanges = 11,
+    [EnumLabel("Certificates", "সনদপত্র")] Certificates = 12,
+    [EnumLabel("Comments to check", "যাচাইয়ের অপেক্ষায় মন্তব্য")] Comments = 13,
+    [EnumLabel("Corrections to check", "যাচাইয়ের অপেক্ষায় সংশোধন")] Corrections = 14,
+    [EnumLabel("Money does not add up", "টাকার হিসাব মেলে না")] MoneyDifferences = 15
+}

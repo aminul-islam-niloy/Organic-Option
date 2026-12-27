@@ -10,12 +10,15 @@ public class CoreDbContext : DbContext, ICoreDbContext
 {
     private readonly ICurrentUserService? _currentUserService;
     private readonly Security.FieldProtector? _fieldProtector;
+    private readonly Conventions.FileAddresses? _files;
 
     /// <param name="fieldProtector">Encrypts [Encrypted] columns; null only at design time (migrations), never at runtime.</param>
+    /// <param name="files">Puts the server name before [FileAddress] columns; null only at design time.</param>
     public CoreDbContext(DbContextOptions<CoreDbContext> options, ICurrentUserService? currentUserService = null,
-        Security.FieldProtector? fieldProtector = null)
+        Security.FieldProtector? fieldProtector = null, Conventions.FileAddresses? files = null)
         : base(options)
     {
+        _files = files;
         _currentUserService = currentUserService;
         _fieldProtector = fieldProtector;
     }
@@ -26,6 +29,8 @@ public class CoreDbContext : DbContext, ICoreDbContext
     public DbSet<UserDevice> UserDevices => Set<UserDevice>();
     public DbSet<UserLoginLog> UserLoginLogs => Set<UserLoginLog>();
     public DbSet<UserActionToken> UserActionTokens => Set<UserActionToken>();
+    public DbSet<PhoneCode> PhoneCodes => Set<PhoneCode>();
+    public DbSet<ProfileChange> ProfileChanges => Set<ProfileChange>();
     public DbSet<SyncOperation> SyncOperations => Set<SyncOperation>();
 
     // shop
@@ -45,6 +50,7 @@ public class CoreDbContext : DbContext, ICoreDbContext
     public DbSet<ProductTag> ProductTags => Set<ProductTag>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
+    public DbSet<Certificate> Certificates => Set<Certificate>();
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<ProductPriceHistory> ProductPriceHistories => Set<ProductPriceHistory>();
 
@@ -75,17 +81,23 @@ public class CoreDbContext : DbContext, ICoreDbContext
     public DbSet<Delivery> Deliveries => Set<Delivery>();
     public DbSet<PastDelivery> PastDeliveries => Set<PastDelivery>();
     public DbSet<DeliveryProof> DeliveryProofs => Set<DeliveryProof>();
+    public DbSet<GoodsReturn> GoodsReturns => Set<GoodsReturn>();
 
     // finance
     public DbSet<Wallet> Wallets => Set<Wallet>();
     public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
     public DbSet<WithdrawalRequest> WithdrawalRequests => Set<WithdrawalRequest>();
     public DbSet<CashDeposit> CashDeposits => Set<CashDeposit>();
+    public DbSet<WalletCorrection> WalletCorrections => Set<WalletCorrection>();
+    public DbSet<AdminLog> AdminLogs => Set<AdminLog>();
+    public DbSet<MoneyCheck> MoneyChecks => Set<MoneyCheck>();
+    public DbSet<GoodsCompensation> GoodsCompensations => Set<GoodsCompensation>();
     public DbSet<CommissionTerm> CommissionTerms => Set<CommissionTerm>();
     public DbSet<SignedAgreement> SignedAgreements => Set<SignedAgreement>();
 
     // content
     public DbSet<BlogPost> BlogPosts => Set<BlogPost>();
+    public DbSet<BlogComment> BlogComments => Set<BlogComment>();
     public DbSet<ContentPage> ContentPages => Set<ContentPage>();
     public DbSet<AgreementText> AgreementTexts => Set<AgreementText>();
     public DbSet<FaqItem> FaqItems => Set<FaqItem>();
@@ -95,6 +107,7 @@ public class CoreDbContext : DbContext, ICoreDbContext
     public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
     public DbSet<SupportMessage> SupportMessages => Set<SupportMessage>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<SmsMessage> SmsMessages => Set<SmsMessage>();
 
     // config
     public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
@@ -189,6 +202,9 @@ public class CoreDbContext : DbContext, ICoreDbContext
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CoreDbContext).Assembly);
         Conventions.EnumConventions.Apply(modelBuilder);
         ApplyEncryptedColumns(modelBuilder);
+        if (_files is { } files)
+            foreach (var property in Conventions.FileAddresses.Of(modelBuilder))
+                property.SetValueConverter(new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<string, string>(v => files.Shorten(v), v => files.Full(v)));
 
         // Global soft-delete filter for every ISoftDelete entity (reference: HasQueryFilter(e => !e.IsDeleted)).
         foreach (var entityType in modelBuilder.Model.GetEntityTypes()

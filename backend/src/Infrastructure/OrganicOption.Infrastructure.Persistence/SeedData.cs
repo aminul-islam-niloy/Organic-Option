@@ -84,8 +84,8 @@ internal static partial class SeedData
 
         return new[]
         {
-            S(PlatformSettingKeys.CommissionFarmerPercent, "0", SettingValueType.Decimal, "Commission a new shop starts with, on the sale after discount (%); change it per shop afterwards"),
-            S(PlatformSettingKeys.CommissionRiderSharePercent, "100", SettingValueType.Decimal, "Share of the delivery charge a new rider starts with (%); change it per rider afterwards"),
+            S(PlatformSettingKeys.CommissionFarmerPercent, "5", SettingValueType.Decimal, "Commission a new shop starts with, on the sale after discount (%); change it per shop afterwards"),
+            S(PlatformSettingKeys.CommissionRiderSharePercent, "80", SettingValueType.Decimal, "Share of the delivery charge a new rider starts with (%); change it per rider afterwards"),
             S(PlatformSettingKeys.AgreementRequired, "true", SettingValueType.Boolean, "Farmers must sign the agreement before they sell and riders before they go online"),
             S(PlatformSettingKeys.AgreementNoticeDays, "7", SettingValueType.Integer, "Days between telling and starting a higher commission, a lower rider share or a new agreement text"),
             S(PlatformSettingKeys.DispatchOfferTimeoutSeconds, "60", SettingValueType.Integer, "Seconds a rider has to accept an offer"),
@@ -113,6 +113,12 @@ internal static partial class SeedData
             S(PlatformSettingKeys.TopRiderExtraHours, "2", SettingValueType.Integer, "Hours the best riders may work more on one day (only with a limit of working hours)"),
             S(PlatformSettingKeys.WithdrawalMinAmount, "100", SettingValueType.Decimal, "Minimum withdrawal amount"),
             S(PlatformSettingKeys.WithdrawalFarmerEveryDays, "7", SettingValueType.Integer, "A farmer can ask for a payout once in this many days (0 = as often as wanted)"),
+            S(PlatformSettingKeys.WithdrawalSecondAdminFrom, "5000", SettingValueType.Decimal, "From this amount (BDT) another admin than the one who approved marks a payout as paid (0 = never)"),
+            S(PlatformSettingKeys.WalletCorrectionSecondAdminFrom, "1000", SettingValueType.Decimal, "From this amount (BDT) a correction of a wallet needs a second super admin (0 = never)"),
+            S(PlatformSettingKeys.RiderFailedTripPercent, "50", SettingValueType.Decimal, "Part of the rider's earning for a trip that ended without a delivery and was not the rider's fault (%)"),
+            S(PlatformSettingKeys.DispatchPickupReminderMinutes, "20", SettingValueType.Integer, "Minutes after which a rider who has not picked the goods up is reminded (0 = never)"),
+            S(PlatformSettingKeys.DispatchSlowAlertMinutes, "40", SettingValueType.Integer, "Minutes after which the admins are told that a rider has not picked the goods up (0 = never)"),
+            S(PlatformSettingKeys.WorkReminderHours, "24", SettingValueType.Integer, "Hours after which waiting work is reported to the admins again (0 = never)"),
             S(PlatformSettingKeys.ShopNearbyRadiusKm, "7", SettingValueType.Decimal, "Default nearby-shop radius (km)"),
             S(PlatformSettingKeys.DeliveryProofMode, "code_or_photo", SettingValueType.String,
                 "What a rider needs to confirm a delivery: code_or_photo (the customer's code or a photo of the goods at the door), code (only the code) or none"),
@@ -125,7 +131,7 @@ internal static partial class SeedData
             S(PlatformSettingKeys.PaymentBkashNumber, "", SettingValueType.String, "bKash number customers send the money to (empty = no bKash)"),
             S(PlatformSettingKeys.PaymentBkashAccountKind, "personal", SettingValueType.String, "Kind of the bKash account: personal (Send Money) or merchant (Payment)"),
             S(PlatformSettingKeys.PaymentCheckReminderHours, "2", SettingValueType.Integer, "Admins are reminded of a bKash payment nobody checked after (hours)"),
-            S(PlatformSettingKeys.ShopAcceptTimeoutMinutes, "10", SettingValueType.Integer, "Minutes a shop has to accept a new order before it is cancelled"),
+            S(PlatformSettingKeys.ShopAcceptTimeoutMinutes, "30", SettingValueType.Integer, "Minutes a shop has to accept a new order before it is cancelled"),
             S(PlatformSettingKeys.BagMediumMaxKg, "8", SettingValueType.Decimal, "Heaviest order (kg) a medium bag carries"),
             S(PlatformSettingKeys.BagLargeMaxKg, "20", SettingValueType.Decimal, "Heaviest order (kg) a large bag carries; heavier needs a container"),
             S(PlatformSettingKeys.LoadKgPerPiece, "0.5", SettingValueType.Decimal, "Weight assumed per piece when estimating an order's load (kg)"),
@@ -165,7 +171,18 @@ internal static partial class SeedData
             S(PlatformSettingKeys.SupportCloseHour, "21", SettingValueType.Integer, "Hour of the day until which customer service answers (Bangladesh time)"),
             S(PlatformSettingKeys.SupportPhone, "", SettingValueType.String, "Phone number shown in the help centre (empty = not shown)"),
             S(PlatformSettingKeys.SupportEmail, "", SettingValueType.String, "E-mail address shown in the help centre (empty = not shown)"),
-            S(PlatformSettingKeys.SupportAutoCloseDays, "7", SettingValueType.Integer, "Quiet days after which an answered request counts as solved and a solved one is closed")
+            S(PlatformSettingKeys.SupportAutoCloseDays, "7", SettingValueType.Integer, "Quiet days after which an answered request counts as solved and a solved one is closed"),
+            S(PlatformSettingKeys.SignInPhoneEnabled, "true", SettingValueType.Boolean, "Register and sign in with a phone number (needs an SMS provider)"),
+            S(PlatformSettingKeys.SmsCodesPerNumber, "10", SettingValueType.Integer, "Codes by SMS for one phone number in 24 hours"),
+            S(PlatformSettingKeys.SmsCodesPerAddress, "100", SettingValueType.Integer, "Codes by SMS asked for from one internet address in 24 hours"),
+            S(PlatformSettingKeys.SmsMonthlyLimit, "5000", SettingValueType.Integer, "SMS a month (0 = no limit); above it only codes are sent, up to twice as many"),
+            S(PlatformSettingKeys.SmsPrice, "0.35", SettingValueType.Decimal, "Price of one SMS (BDT), when the provider does not tell it"),
+            S(PlatformSettingKeys.SmsOrderConfirmed, "true", SettingValueType.Boolean, "SMS to the customer when a shop confirmed the order"),
+            S(PlatformSettingKeys.SmsNewOrder, "true", SettingValueType.Boolean, "SMS to the farmer for a new order"),
+            S(PlatformSettingKeys.SmsOrderCancelled, "false", SettingValueType.Boolean, "SMS when an order was cancelled"),
+            S(PlatformSettingKeys.SmsDelivered, "false", SettingValueType.Boolean, "SMS to the customer after the delivery, with the amount"),
+            S(PlatformSettingKeys.SmsWithdrawalPaid, "true", SettingValueType.Boolean, "SMS when a payout was sent"),
+            S(PlatformSettingKeys.SmsAccount, "false", SettingValueType.Boolean, "SMS when an account was approved or suspended")
         };
     }
 }

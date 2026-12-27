@@ -1,3 +1,6 @@
+using OrganicOption.WebApi.Infrastructure;
+using Microsoft.AspNetCore.RateLimiting;
+using OrganicOption.Application.ApplicationLogic.ProfileLogic;
 using Microsoft.AspNetCore.Mvc;
 using OrganicOption.Application.ApplicationLogic.ProductLogic;
 using OrganicOption.Application.ApplicationLogic.AdminLogic;
@@ -50,6 +53,10 @@ public class AdminUserController : BaseController
 
     [HttpPost, AuthorizeSuperAdmin]
     public async Task<ActionResult<Guid>> CreateAdmin(CreateAdminCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>Opens an account for a farmer or rider, who gets a link by e-mail to choose a password.</summary>
+    [HttpPost]
+    public async Task<ActionResult<Guid>> InvitePartner(InvitePartnerCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 }
 
 [AuthorizeAdmin]
@@ -60,6 +67,20 @@ public class AdminVerificationController : BaseController
 
     [HttpPost]
     public async Task<ActionResult<bool>> Review(ReviewVerificationCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>BR-117: a new NID, licence, birth date or vehicle of somebody who is approved already.</summary>
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<ProfileChangeModel>>> Changes(GetProfileChangesQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> ReviewChange(ReviewProfileChangeCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>BR-116: certificates of shops and products.</summary>
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<CertificateModel>>> Certificates(GetCertificatesForAdminQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> ReviewCertificate(ReviewCertificateCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 }
 
 [AuthorizeAdmin]
@@ -125,8 +146,45 @@ public class AdminOrderController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> CheckProof(CheckDeliveryProofCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
-    [HttpPost("{id:guid}")]
-    public async Task<ActionResult<bool>> Redispatch(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new AdminRedispatchOrderCommand { OrderId = id }, ct));
+    /// <summary>After a failed delivery: a new search when the goods are back, or the same rider tries again (BR-110).</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> Redispatch(AdminRedispatchOrderCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>BR-112: the rider does not move; the order goes back to the search.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> TakeFromRider(TakeOrderFromRiderCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+/// <summary>BR-110: goods on their way back to a shop.</summary>
+[AuthorizeAdmin]
+public class AdminGoodsReturnController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<GoodsReturnModel>>> GetAll(GetGoodsReturnsForAdminQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    /// <summary>Who brings the goods back, which rider, and what the rider gets for it.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> Arrange(ArrangeGoodsReturnCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>When the farmer cannot confirm it.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> Confirm(ConfirmGoodsBackCommand command, CancellationToken ct)
+    {
+        command.AsAdmin = true;
+        return Ok(await Mediator.Send(command, ct));
+    }
+
+    /// <summary>BR-120: goods that were lost or spoiled on the road, those without a decision first.</summary>
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<GoodsLossModel>>> Losses(GetGoodsLossesQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    /// <summary>One of them with the amount the shop would have earned.</summary>
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<GoodsLossModel>> Loss(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetGoodsLossQuery { Id = id }, ct));
+
+    /// <summary>The platform pays the shop, or an admin decides that nothing is paid. Once for the same goods.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> DecideLoss(DecideGoodsLossCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 }
 
 [AuthorizeAdmin]
@@ -151,13 +209,24 @@ public class AdminPaymentController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> MarkRefunded(MarkPaymentRefundedCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
-    /// <summary>BR-106: sends the money back through SSLCommerz, once. 409 when it was sent before.</summary>
+    /// <summary>BR-106: sends the money back through SSLCommerz or Stripe, once. 409 when it was sent before.</summary>
     [HttpPost]
     public async Task<ActionResult<GatewayRefundResult>> Refund(RefundPaymentCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
     /// <summary>BR-95: confirms or rejects a bKash payment by its transaction ID, or a risky one (BR-106); the first decision counts (409 afterwards).</summary>
     [HttpPost]
     public async Task<ActionResult<ManualPaymentReviewResult>> Review(ReviewManualPaymentCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
+/// <summary>BR-131: the SMS of the platform, what they cost and which wait.</summary>
+[AuthorizeAdmin]
+public class AdminSmsController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<SmsMessageModel>>> List(GetSmsMessagesQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpGet]
+    public async Task<ActionResult<SmsSummaryModel>> Summary(CancellationToken ct) => Ok(await Mediator.Send(new GetSmsSummaryQuery(), ct));
 }
 
 [AuthorizeAdmin]
@@ -181,8 +250,33 @@ public class AdminFinanceController : BaseController
     [HttpPost]
     public async Task<ActionResult<PagedResult<WalletTransactionModel>>> WalletLedger(GetWalletForAdminQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
 
+    /// <summary>Books a correction, or keeps it for a second super admin when it is large (BR-123).</summary>
     [HttpPost, AuthorizeSuperAdmin]
-    public async Task<ActionResult<bool>> AdjustWallet(AdjustWalletCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+    public async Task<ActionResult<WalletCorrectionResult>> AdjustWallet(AdjustWalletCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<WalletCorrectionModel>>> Corrections(GetWalletCorrectionsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpPost, AuthorizeSuperAdmin]
+    public async Task<ActionResult<WalletCorrectionResult>> ReviewCorrection(ReviewWalletCorrectionCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>BR-125: the entries of all wallets with filters.</summary>
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<MoneyEntryModel>>> AllMoney(GetMoneyEntriesQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<MoneySummaryModel>> MoneySummary(GetMoneySummaryQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    /// <summary>BR-122: result of the last check of all the money.</summary>
+    [HttpGet]
+    public async Task<ActionResult<MoneyCheckModel>> MoneyCheck(CancellationToken ct) => Ok(await Mediator.Send(new GetLastMoneyCheckQuery(), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<MoneyCheckModel>> CheckMoneyNow(CancellationToken ct) => Ok(await Mediator.Send(new CheckMoneyNowCommand(), ct));
+
+    /// <summary>BR-124: who did what with money and settings.</summary>
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<AdminLogModel>>> Log(GetAdminLogsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
 }
 
 [AuthorizeAdmin]
@@ -197,7 +291,7 @@ public class AdminContentController : BaseController
     [HttpPost]
     public async Task<ActionResult<Guid>> UpsertBlog(UpsertBlogCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
-    [HttpPost]
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyUpload)]
     public async Task<ActionResult<string>> UploadBlogCover(IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
@@ -206,6 +300,16 @@ public class AdminContentController : BaseController
 
     [HttpPost("{id:guid}")]
     public async Task<ActionResult<bool>> DeleteBlog(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteBlogCommand { Id = id }, ct));
+
+    /// <summary>BR-119: comments on articles, for the check and the answers.</summary>
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<AdminBlogCommentModel>>> Comments(GetBlogCommentsForAdminQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<Guid>> AnswerComment(AnswerBlogCommentCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<bool>> ModerateComment(ModerateBlogCommentCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
     [HttpPost]
     public async Task<ActionResult<Guid>> UpsertMarketPrice(UpsertMarketPriceCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
@@ -264,7 +368,7 @@ public class AdminSupportController : BaseController
     [HttpPost]
     public async Task<ActionResult<Guid>> Answer(AnswerSupportTicketCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
-    [HttpPost("{id:guid}")]
+    [HttpPost("{id:guid}"), EnableRateLimiting(ApiSetup.PolicyUpload)]
     public async Task<ActionResult<string>> UploadPhoto(Guid id, IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
@@ -302,7 +406,7 @@ public class AdminProductController : BaseController
     }
 
     /// <summary>Products of the old site into one shop (BR-85): without <c>save</c> only a check of every line.</summary>
-    [HttpPost("{shopId:guid}"), RequestSizeLimit(3 * 1024 * 1024)]
+    [HttpPost("{shopId:guid}"), EnableRateLimiting(ApiSetup.PolicyUpload), RequestSizeLimit(3 * 1024 * 1024)]
     public async Task<ActionResult<ProductImportResult>> Import(Guid shopId, IFormFile file, [FromQuery] bool save, [FromQuery] bool updateExisting, [FromQuery] bool putOnSale,
         [FromQuery] bool ignoreErrors, [FromQuery] int expiresInDays = 7, CancellationToken ct = default)
     {

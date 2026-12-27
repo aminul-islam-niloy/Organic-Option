@@ -31,18 +31,23 @@ try:
     old, new = [[i["createdDateTime"] for i in queue("farmer", "approved", sortDirection=d, pageSize=5)["items"]] for d in ("asc", "desc")]
     check("oldest or newest first", old == sorted(old) and new == sorted(new, reverse=True) and old[0] < new[0], (old[0][:10], new[0][:10]))
 
-    print("== 2. checked ID data is locked, licence for motor vehicles")
-    call("POST", "FarmerProfile/Upsert", {"nationalId": "5555555555557", "farmName": "Other", "farmingExperienceYears": 2}, token=F, expect=(400, 409, 422))
+    print("== 2. changed ID data waits for an admin (BR-117), licence for motor vehicles")
+    call("POST", "FarmerProfile/Upsert", {"nationalId": "5555555555557", "farmName": "Other", "farmingExperienceYears": 2}, token=F)
+    mine = call("GET", "FarmerProfile/Get", token=F)
+    check("farmer: the old ID counts, the new one waits", mine["nationalId"] == "5555555555556" and mine["pendingChange"]["nationalId"] == "5555555555557")
     call("POST", "FarmerProfile/Upsert", {"nationalId": "5555555555556", "farmName": f"Gap Meadow {stamp} 2", "farmingExperienceYears": 3}, token=F)
-    step("farmer: ID locked after the check, the farm name can change")
+    check("the old ID sent again takes the change back, the farm name can change", not call("GET", "FarmerProfile/Get", token=F)["pendingChange"])
     R = approved_rider(A, "GapRider", LAT, LON)
     me = {"nationalId": "6666666666666", "dateOfBirth": "1997-07-07", "phoneNumber": "01800000011", "address": {"district": "Sylhet", "area": "Test area", "addressLine": "Road 2"},
           "vehicleType": "bicycle", "bagType": "large", "drivingLicenseNo": None}
     for label, change in {"another ID": {"nationalId": "7777777777777"}, "another birth date": {"dateOfBirth": "1990-01-01"}}.items():
-        text = call("POST", "RiderProfile/Upsert", {**me, **change}, token=R, expect=(400, 409, 422), locale="bn")["errorMessage"]
-        check(f"rider: {label} refused, in Bangla", "পরিচয়" in text or "তথ্য" in text, text)
+        call("POST", "RiderProfile/Upsert", {**me, **change}, token=R)
+        key, value = next(iter(change.items())); mine = call("GET", "RiderProfile/Get", token=R)
+        check(f"rider: {label} waits, the old one counts", mine[key] == me[key] and mine["pendingChange"][key] == value)
     call("POST", "RiderShift/End", token=R)
     call("POST", "RiderProfile/Upsert", me, token=R)
+    # A checked licence stays with the rider who changes to a bicycle, so this one never had any.
+    sql(f"""update delivery."RiderProfiles" set "DrivingLicenseNo"=null where "UserId"=(select "Id" from identity."UserProfiles" where "Email"='gaprider.{stamp}@test.organicoption.local')""")
     shift = {"bagType": "large", "latitude": LAT, "longitude": LON}
     text = call("POST", "RiderShift/Start", {**shift, "vehicleType": "motorcycle"}, token=R, expect=(400, 422))["errorMessage"]
     check("motorcycle without a licence number refused", "licence" in text, text)

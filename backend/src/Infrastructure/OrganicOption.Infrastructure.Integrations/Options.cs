@@ -16,6 +16,11 @@ public sealed class KeycloakOptions
     /// <summary>Admin app (every day). Only its tokens carry staff roles.</summary>
     public string StaffClientId { get; set; } = "organic-option-admin";
     public string StaffClientSecret { get; set; } = string.Empty;
+    /// <summary>BR-130: sign-in after a code by SMS, in a browser (7 days) and on a phone (30 days). Keycloak asks these two for no password.</summary>
+    public string CodeClientId { get; set; } = "organic-option-code";
+    public string CodeClientSecret { get; set; } = string.Empty;
+    public string CodeMobileClientId { get; set; } = "organic-option-code-mobile";
+    public string CodeMobileClientSecret { get; set; } = string.Empty;
     /// <summary>Service account for the Keycloak Admin API; nobody signs in with it.</summary>
     public string AdminClientId { get; set; } = "backend-admin";
     public string AdminSecret { get; set; } = string.Empty;

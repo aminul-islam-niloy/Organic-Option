@@ -49,10 +49,24 @@ public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
         return (id, secret);
     }
 
+    private (string Id, string Secret) CodeClientFor(SignInClient client)
+    {
+        var (id, secret, setting) = client switch
+        {
+            SignInClient.Web => (_options.CodeClientId, _options.CodeClientSecret, nameof(KeycloakOptions.CodeClientSecret)),
+            SignInClient.Mobile => (_options.CodeMobileClientId, _options.CodeMobileClientSecret, nameof(KeycloakOptions.CodeMobileClientSecret)),
+            _ => throw new ForbiddenException("Staff sign in with a password.")
+        };
+        EnsureConfigured(secret, setting);
+        return (id, secret);
+    }
+
     /// <summary>Keycloak takes a refresh token only from the client it was made for; the token names it (<c>azp</c>).</summary>
     private (string Id, string Secret) ClientOf(string refreshToken)
     {
         var name = AuthorizedParty(refreshToken);
+        if (name == _options.CodeClientId) return CodeClientFor(SignInClient.Web);
+        if (name == _options.CodeMobileClientId) return CodeClientFor(SignInClient.Mobile);
         return ClientFor(name == _options.StaffClientId ? SignInClient.Staff : name == _options.MobileClientId ? SignInClient.Mobile : SignInClient.Web);
     }
 
@@ -97,6 +111,25 @@ public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
         }
 
         return ToTokenResult(response);
+    }
+
+    public async Task<TokenResult> CodeLoginAsync(string userName, SignInClient signInClient, CancellationToken cancellationToken)
+    {
+        var client = CodeClientFor(signInClient);
+        var response = await _http.RequestTokenAsync(new TokenRequest
+        {
+            Address = _options.TokenEndpoint,
+            GrantType = "password",
+            ClientId = client.Id,
+            ClientSecret = client.Secret,
+            Parameters = { { "username", userName }, { "scope", "openid profile email" } }
+        }, cancellationToken);
+        if (!response.IsError) return ToTokenResult(response);
+        // Too many wrong passwords lock the account for a while, for this way as well.
+        if (response.HttpStatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized && response.Error == "invalid_grant")
+            throw new ForbiddenException("This account is locked for a few minutes after too many wrong passwords. Try again later.");
+        _logger.LogError("Keycloak sign-in after a code failed: {Status} {Error}", response.HttpStatusCode, response.Error);
+        throw new Shared.Exceptions.ServiceUnavailableException("The identity server is not available. Please try again later.");
     }
 
     public async Task<TokenResult> RefreshAsync(string refreshToken, CancellationToken cancellationToken)
@@ -148,14 +181,14 @@ public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
 
         var body = new
         {
-            username = user.Email.ToLowerInvariant(),
-            email = user.Email.ToLowerInvariant(),
+            username = user.UserName ?? user.Email!.ToLowerInvariant(),
+            email = user.Email?.ToLowerInvariant(),
             firstName = user.FirstName,
             lastName = user.LastName,
             enabled = true,
             emailVerified = user.EmailVerified,
             attributes,
-            credentials = new[] { new { type = "password", value = user.Password, temporary = false } }
+            credentials = user.Password is null ? null : new[] { new { type = "password", value = user.Password, temporary = false } }
         };
 
         using var request = await AdminRequestAsync(HttpMethod.Post, "/users", cancellationToken, body);
@@ -255,6 +288,12 @@ public sealed class KeycloakIdentityProvider : IIdentityProvider, IDisposable
     {
         using var request = await AdminRequestAsync(HttpMethod.Put, $"/users/{userId}", cancellationToken,
             new { emailVerified = true, requiredActions = Array.Empty<string>() });
+        using var response = await SendAdminAsync(request, cancellationToken);
+    }
+
+    public async Task SetEmailAsync(Guid userId, string email, CancellationToken cancellationToken)
+    {
+        using var request = await AdminRequestAsync(HttpMethod.Put, $"/users/{userId}", cancellationToken, new { email, emailVerified = true, requiredActions = Array.Empty<string>() });
         using var response = await SendAdminAsync(request, cancellationToken);
     }
 

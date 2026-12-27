@@ -49,6 +49,8 @@ public static class DependencyInjection
         services.AddScoped<ApplicationLogic.DeliveryLogic.ProofPhotos>();
         services.AddScoped<ApplicationLogic.OrderRequestLogic.RequestOrderMaker>();
         services.AddScoped<IAccountEmailService, AccountEmailService>();
+        services.AddScoped<ISmsOutbox, SmsOutbox>();
+        services.AddScoped<IPhoneCodes, PhoneCodes>();
         services.AddScoped<ApplicationLogic.SupportLogic.ISupportDesk, ApplicationLogic.SupportLogic.SupportDesk>();
         services.AddSingleton<OrganicOption.Shared.Localization.IErrorMessageLocalizer, Common.BanglaErrorMessages>();
 

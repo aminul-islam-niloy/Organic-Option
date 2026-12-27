@@ -34,10 +34,11 @@ Enum lists below show the members in order; the stored value is the snake_case n
 
 | Table | Key columns |
 |---|---|
-| **UserProfiles** | Id (= Keycloak sub), UserName, Email (unique), FirstName, LastName, PhoneNumber, AvatarUrl, DateOfBirth, Locale (`en`/`bn`, mirrored to the Keycloak `locale` attribute), Roles (flags: Customer=1, Farmer=2, Rider=4, Admin=8, SuperAdmin=16), Status (active/suspended/deactivated), LastLoginAt, EmailVerifiedAt, Location (geography), audit, soft delete |
+| **UserProfiles** | Id (= Keycloak sub), UserName, Email (unique when not empty), FirstName, LastName, PhoneNumber (`+8801…`; unique when confirmed), PhoneVerifiedAt, SmsChoice (when_needed, always, never), AvatarUrl, DateOfBirth, Locale (`en`/`bn`, mirrored to the Keycloak `locale` attribute), Roles (flags: Customer=1, Farmer=2, Rider=4, Admin=8, SuperAdmin=16), Status (active/suspended/deactivated), LastLoginAt, EmailVerifiedAt, Location (geography), audit, soft delete |
 | **UserDevices** | Id (client-generated per installation), UserId, AppType, Platform (android/ios/web), DeviceName, OsVersion, AppVersion, PushProvider (fcm/webpush/none), PushToken, Locale, LastSeenAt, RevokedAt (CodePack device model) |
 | **UserAddresses** | Id, UserId → UserProfiles, Label (Home/Work/Other), RecipientName, PhoneNumber, Division, District, Upazila, Area, AddressLine, PostCode, Location (geography), IsDefault, audit, soft delete |
 | **UserActionTokens** | Id, UserId, Purpose (verify_email/reset_password), AppType, TokenHash (SHA-256, unique), ExpiresAt, UsedAt, CreatedDateTime — one-time links e-mailed by the API |
+| **PhoneCodes** | Id, PhoneNumber, Purpose (sign_in, reset_password, change_number), UserId?, AppType, CodeHash, ExpiresAt, Tries, UsedAt, KeyHash (for the next step), KeyExpiresAt, KeyUsedAt, IpAddress, CreatedDateTime (BR-130; deleted after 2 days) |
 | **UserLoginLogs** | Id, UserId, AppType, IpAddress, UserAgent, LoggedInAt |
 | **SyncOperations** | OperationId (PK, made by the phone), UserId, DeviceId, Kind (product_create, product_update, product_stock, product_delete, pickup_confirm, delivery_confirm, delivery_failed, order_received), OccurredAt, ReceivedAt, Status (applied, conflict, rejected), Message?, Current jsonb? (the first answer), PhotoHashes text[] (SHA-256 of its photos, so none is saved twice); kept for 90 days (BR-101) |
 
@@ -93,9 +94,12 @@ Enum lists below show the members in order; the stored value is the snake_case n
 | Table | Key columns |
 |---|---|
 | **Wallets** | Id, OwnerUserId (null for platform), OwnerType (Farmer=1, Rider=2, Platform=3), Balance (withdrawable), CashInHand (rider COD not yet deposited), xmin, audit; unique (OwnerUserId, OwnerType) |
-| **WalletTransactions** | Id, WalletId, Type (OrderRevenue=1, DeliveryEarning=2, Commission=3, Withdrawal=4, WithdrawalReversal=5, CashCollected=6, CashDeposited=7, Refund=8, Adjustment=9), Amount (signed), BalanceAfter, CashInHandAfter, ReferenceType, ReferenceId, Description, OccurredAt, CreatedBy |
+| **WalletTransactions** | Id, WalletId, Type (OrderRevenue=1, DeliveryEarning=2, Commission=3, Withdrawal=4, WithdrawalReversal=5, CashCollected=6, CashDeposited=7, Refund=8, Adjustment=9), Amount (signed), BalanceAfter, CashInHandAfter, ReferenceType, ReferenceId, Description, OccurredAt, CreatedBy, BookingKey (unique in the wallet, BR-121). Rows are final: triggers refuse UPDATE, DELETE and TRUNCATE |
 | **WithdrawalRequests** | Id, WalletId, RequestedBy, Amount, Method (BKash=1, Nagad=2, Rocket=3, BankTransfer=4, Cash=5), AccountNumber (encrypted), AccountNumberEnding (last 4 digits), AccountName, Status (Pending=1, Approved=2, Paid=3, Rejected=4, Cancelled=5), ReviewedBy, ReviewedAt, PaidAt, TransactionReference, RejectionReason, audit |
 | **CashDeposits** | Id, WalletId (rider), Amount, Method, Reference, Status (Pending=1, Confirmed=2, Rejected=3), ConfirmedBy, ConfirmedAt, Note, audit |
+| **WalletCorrections** | Id, OwnerUserId, OwnerType, BalanceChange, CashInHandChange, Reason, Status (waiting, done, rejected), RequestedBy, DecidedBy, DecidedAt, DecisionNote, audit (BR-123) |
+| **AdminLogs** | Id, At, UserId, Kind, Subject, OldValue, NewValue, Amount, Note, ReferenceType, ReferenceId; final like the wallet entries (BR-124) |
+| **MoneyChecks**, **MoneyDifferences** | One check: CheckedAt, StartedBy? (empty = the night), Wallets, Entries, Orders, DifferenceCount; one difference: Kind, Subject, ReferenceId, Expected, Found (BR-122; 90 days) |
 
 ### content
 
@@ -110,6 +114,7 @@ Enum lists below show the members in order; the stored value is the snake_case n
 | **AgriInputPrices** | Id, Type (`agri_input_type`), Branch? (`agri_branch`), NameEn, NameBn, UnitEn, UnitBn, MinPrice, MaxPrice (CHECK 0 ≤ min ≤ max), NoteEn, NoteBn, Source, EffectiveDate (date), IsPublished, audit, soft delete (BR-79) |
 | **Feedbacks** | Id, UserId?, Name, Email, Subject, Message, Type (General=1, Complaint=2, Suggestion=3, Bug=4), Status (New=1, InReview=2, Resolved=3), OrderId?, AdminResponse, RespondedBy, RespondedAt, audit |
 | **Notifications** | Id, UserId, Type, Title, Message (rendered in the recipient's locale), Args (JSON string array of the text arguments, so lists render in the reader's current language), Route (app deep link), ReferenceType, ReferenceId, Data jsonb, IsRead, ReadAt, PushedAt, CreatedDateTime |
+| **SmsMessages** | Id, PhoneNumber, UserId?, Kind (code, order_confirmed, new_order, order_cancelled, delivered, withdrawal_paid, account), Status (waiting, sent, failed, over_limit), Text (codes as dots), Parts, Cost, Tries, NextTryAt, SentAt, ProviderId, Error, ReferenceId, CreatedDateTime (BR-131; 400 days) |
 
 ### config
 
@@ -145,8 +150,13 @@ Seeded `PlatformSettings`:
 | `Delivery.ProofMode` | code_or_photo | What the rider needs to confirm a delivery: `code_or_photo`, `code` or `none` (BR-102; took the place of `Delivery.RequireOtp`) |
 | `Delivery.ProofKeepDays` | 30 | Days the photos of a hand-over are kept (BR-102) |
 | `Dispatch.BatchPickupKm` | 1 | An order on the same way: largest distance of its shop from a pickup still in front (BR-100) |
+| `Dispatch.PickupReminderMinutes` | 20 | A rider who picked nothing up is reminded (0 = never; BR-112) |
+| `Dispatch.SlowAlertMinutes` | 40 | … and the admins are told (0 = never; BR-112) |
+| `Rider.FailedTripPercent` | 50 | Part of the earning for a trip without a delivery, paid by the platform (BR-111) |
+| `Withdrawal.SecondAdminFrom` | 5000 | From this amount another admin marks a payout as paid (0 = never; BR-115) |
+| `Work.ReminderHours` | 24 | Waiting work is reported after this time (0 = never; BR-113) |
 | `Dispatch.SameWaySeconds` | 20 | Time such an order is offered first to the rider on the way; 0 = off (BR-100) |
-| `Shop.AcceptTimeoutMinutes` | 10 | A new order not accepted by every shop within this is cancelled (BR-37, migration 007) |
+| `Shop.AcceptTimeoutMinutes` | 30 | A new order not accepted by every shop within this is cancelled (BR-37, migration 007) |
 | `Dispatch.BagMediumMaxKg` | 8 | Largest load (kg) for a medium bag (BR-38) |
 | `Dispatch.BagLargeMaxKg` | 20 | Largest load (kg) for a large bag; above → container (BR-38) |
 | `Dispatch.LoadKgPerPiece` | 0.5 | Estimated kg per piece (BR-38) |
@@ -303,6 +313,43 @@ New table `delivery.DeliverySlots` (StartTime, EndTime unique together, MaxOrder
 `sales.Orders` SlotStart, SlotEnd, SlotSaving, DispatchFrom (packing and rider search start then), PackReminderAt.
 `catalog.Products` AvailableFrom (date). Settings `Delivery.SlotDiscountPercent`, `SlotDaysAhead`, `SlotLeadMinutes`,
 `SlotDispatchMinutes`, `Order.PreOrderMaxDays`. The CHECK of `Notifications.Type` has the new messages.
+
+### Migration 042 `PhoneAndSms` (2026-12-27)
+
+New tables `identity.PhoneCodes` and `content.SmsMessages`; `identity.UserProfiles`: PhoneVerifiedAt and SmsChoice. The e-mail is unique only when
+there is one, a phone number only when it is confirmed. Saved numbers are changed into the one form `+8801…`; what is no mobile number of
+Bangladesh stays as it was. New message `sms_limit`, eleven settings (`SignIn.PhoneEnabled`, `Sms.*`).
+
+### Migration 041 `MoneySafety` and `BackupNews` (2026-12-27)
+
+`finance.WalletTransactions`: BookingKey with a unique index for each wallet; old entries got their key from what they belong to. New tables
+`finance.WalletCorrections`, `AdminLogs`, `MoneyChecks` and `MoneyDifferences`. The function `finance.entries_are_final()` and four triggers refuse
+every change of wallet entries and of the work log. A test that needs an empty ledger must use a new database. New messages
+`money_does_not_add_up`, `correction_to_check` and `backup_failed`, setting `Wallet.CorrectionSecondAdminFrom`.
+
+### Migration 040 `GoodsCompensation` (2026-12-27)
+
+New table `finance.GoodsCompensations` (GoodsReturnId unique, Proposed, Amount between 0 and Proposed, Reason, DecidedBy, audit): what an
+admin decided about goods that were lost or spoiled on the road (BR-120). `delivery.GoodsReturns`: new status `lost` (goods a rider lost have
+a row now, closed at once) and RiderReason (why the rider gave the delivery up; the delivery row is removed when a new rider is searched). New
+ledger type `goods_compensation`, new message `goods_loss_paid` (CHECKs of `WalletTransactions.Type`, `Notifications.Type`, `GoodsReturns.Status`).
+
+### Migration 039 `OrderRequestRadius` (2026-12-27)
+
+`sales.OrderRequests`: RadiusKm (the distance the customer chose; empty = the setting `OrderRequest.RadiusKm`, BR-46).
+
+### Migration 038 `ReturnsCertificatesComments` (2026-12-27)
+
+New tables: `delivery.GoodsReturns` (OrderId, ShopOrderId, ShopId, ComplaintId?, Kind customer_return / not_delivered, Way rider / customer /
+shop, Status waiting_for_rider / to_fetch / on_the_way / back_in_shop / cancelled, RiderId?, RiderPay, AssignedAt, PickedUpAt, ClosedAt,
+RestockWhenBack, CanBeSold?, Note, RemindedAt; BR-110). `catalog.Certificates` (ShopId, ProductId? (empty = whole shop), Title, Issuer, Number,
+ValidUntil, FileUrl, LinkUrl, Status pending / approved / rejected, ReviewNote, ReviewedBy, ReviewedAt; BR-116).
+`identity.ProfileChanges` (UserId, Party, the new NID (encrypted), birth date, licence (encrypted), vehicle, Status; BR-117). `content.BlogComments` (BlogId,
+ParentId? = answer, UserId?, Name, Body, Status waiting / shown / hidden, FlaggedTerms; BR-119).
+New columns: `delivery.Deliveries` FailedTripPay, PickupRemindedAt, SlowToldAt (BR-111, BR-112); `finance.WithdrawalRequests` HeldAt, ApprovedBy
+(BR-114, BR-115); `catalog.SaleCampaigns` BannerUrl; `sales.OrderComplaints` ShopRemindedAt (BR-113). New ledger type `trip_pay`.
+Settings `Rider.FailedTripPercent` (50), `Dispatch.PickupReminderMinutes` (20), `Dispatch.SlowAlertMinutes` (40), `Work.ReminderHours` (24),
+`Withdrawal.SecondAdminFrom` (5000); `Shop.AcceptTimeoutMinutes` is 30 now.
 
 ### Migration 037 `TopShopsAndRiders` (2026-12-25)
 

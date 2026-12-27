@@ -263,7 +263,11 @@ public class SyncTests
         var second = await _fixture.RideAsync(25.36, 89.36);
         (await _fixture.Api.PostAsync($"FarmerOrder/Release/{second.ShopOrderId}", token: second.Farm.Owner.Token)).Ok();
         for (var i = 0; i < 2; i++) Assert.Equal("applied", Status(await OneAsync(second.Rider, "delivery_failed", new { deliveryId = second.DeliveryId, reason = "Nobody at home" })));
-        (await _fixture.Api.PostAsync($"AdminOrder/Redispatch/{second.OrderId}", token: ApiFixture.AdminToken)).Ok();
+        // BR-110: another rider can only be sent when the shop has the goods again.
+        Assert.Equal(400, (await _fixture.Api.PostAsync("AdminOrder/Redispatch", new { orderId = second.OrderId }, ApiFixture.AdminToken)).Status);
+        var goods = await _fixture.DbAsync(db => db.GoodsReturns.Where(g => g.OrderId == second.OrderId).Select(g => g.Id).SingleAsync());
+        (await _fixture.Api.PostAsync("FarmerGoodsReturn/Confirm", new { id = goods, canBeSold = true }, second.Farm.Owner.Token)).Ok();
+        (await _fixture.Api.PostAsync("AdminOrder/Redispatch", new { orderId = second.OrderId, payRider = false }, ApiFixture.AdminToken)).Ok();
         late = await OneAsync(second.Rider, "delivery_confirm", new { deliveryId = second.DeliveryId, otp = second.Code, cashCollected = 0, hasPhoto = false });
         Assert.Equal("conflict", Status(late));
         Assert.Empty(await _fixture.MoneyAsync(second));

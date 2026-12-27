@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OutputCaching;
@@ -51,6 +52,21 @@ public class AdminSaleController : BaseController
 
     [HttpPost]
     public async Task<ActionResult<bool>> ChangeCampaign(ChangeSaleCampaignCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>The wide picture of a campaign.</summary>
+    [HttpPost("{id:guid}"), EnableRateLimiting(ApiSetup.PolicyUpload), RequestSizeLimit(11 * 1024 * 1024)]
+    public async Task<ActionResult<string?>> SetCampaignBanner(Guid id, IFormFile file, CancellationToken ct)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new SetSaleCampaignBannerCommand { Id = id, Content = stream, ContentType = file.ContentType }, ct));
+    }
+
+    [HttpPost("{id:guid}")]
+    public async Task<ActionResult<bool>> RemoveCampaignBanner(Guid id, CancellationToken ct)
+    {
+        await Mediator.Send(new SetSaleCampaignBannerCommand { Id = id }, ct);
+        return Ok(true);
+    }
 
     /// <summary>Sales of all shops.</summary>
     [HttpPost]

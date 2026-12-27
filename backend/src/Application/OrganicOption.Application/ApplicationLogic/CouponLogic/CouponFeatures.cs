@@ -1,3 +1,4 @@
+using OrganicOption.Application.ApplicationLogic.AdminLogic;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.CheckoutLogic;
@@ -284,6 +285,10 @@ public class SaveCouponByAdminCommand : CouponInput, IRequest<Guid>
         {
             if (request.ShopId is { } shop && !await _service.Context.Shops.AnyAsync(s => s.Id == shop, cancellationToken))
                 throw new NotFoundException(ErrorMessages.ShopNotFound);
+            var before = request.Id is { } id ? await _service.Context.Coupons.AsNoTracking().Where(c => c.Id == id).FirstOrDefaultAsync(cancellationToken) : null;
+            var words = (CouponKind kind, decimal value, decimal? max, bool active) => FormattableString.Invariant($"{kind} {value:0.##}{(max is { } m ? $" (max ৳{m:0.##})" : "")}{(active ? "" : ", off")}");
+            _service.LogAdmin(AdminLogKind.CouponSaved, before?.Code ?? CouponRules.Normalize(request.Code), nameof(Coupon), request.Id,
+                oldValue: before is null ? null : words(before.Kind, before.Value, before.MaxDiscount, before.IsActive), newValue: words(request.Kind, request.Value, request.MaxDiscount, request.IsActive), note: request.Title);
             return await CouponAdmin.SaveAsync(_service.Context, request, request.ShopId, CouponPayer.Platform, vipOnly: false, cancellationToken);
         }
     }
@@ -325,6 +330,7 @@ public class ChangeCouponCommand : IRequest<bool>
                 _service.Context.Coupons.Remove(coupon);
             }
             else coupon.IsActive = request.IsActive;
+            if (request.ByAdmin) _service.LogAdmin(AdminLogKind.CouponSaved, coupon.Code, nameof(Coupon), coupon.Id, newValue: request.Delete ? "deleted" : request.IsActive ? "on" : "off");
             await _service.Context.SaveChangesAsync(cancellationToken);
             return true;
         }

@@ -1,3 +1,4 @@
+using OrganicOption.Application.ApplicationLogic.ShopLogic;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
@@ -108,6 +109,26 @@ public class GetMyProductsQuery : PagedRequest, IRequest<PagedResult<FarmerProdu
             var page = await query.ToFarmerModels(_service.Context, now).ToPagedResultAsync(request, cancellationToken);
             await page.Items.WithSalesAsync(_service, now, cancellationToken);
             return page;
+        }
+    }
+}
+
+/// <summary>The categories of the farmer's own products with their number (filter of the product list): only what the shop has, not the whole catalogue.</summary>
+public class GetMyProductCategoriesQuery : IRequest<IReadOnlyList<ShopCategoryModel>>
+{
+    /// <summary>Count only products with this status; null = all.</summary>
+    public ProductStatus? Status { get; set; }
+
+    public class Handler : IRequestHandler<GetMyProductCategoriesQuery, IReadOnlyList<ShopCategoryModel>>
+    {
+        private readonly ICoreService _service;
+        public Handler(ICoreService service) => _service = service;
+
+        public async Task<IReadOnlyList<ShopCategoryModel>> Handle(GetMyProductCategoriesQuery request, CancellationToken cancellationToken)
+        {
+            var shop = await _service.GetMyShopAsync(cancellationToken);
+            var products = _service.Context.Products.AsNoTracking().Where(p => p.ShopId == shop.Id && (request.Status == null || p.Status == request.Status));
+            return await GetShopCategoriesQuery.CountAsync(products, _service.CurrentLocale == "bn", cancellationToken);
         }
     }
 }

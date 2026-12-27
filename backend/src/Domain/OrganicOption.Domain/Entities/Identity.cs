@@ -8,11 +8,17 @@ namespace OrganicOption.Domain.Entities;
 public class UserProfile : AuditableEntity
 {
     public string UserName { get; set; } = string.Empty;
+    /// <summary>Empty for an account with a phone number only (BR-130).</summary>
     public string Email { get; set; } = string.Empty;
     public string FirstName { get; set; } = string.Empty;
     public string LastName { get; set; } = string.Empty;
+    /// <summary>BR-130: a mobile number of Bangladesh as +8801XXXXXXXXX. It belongs to this account only once <see cref="PhoneVerifiedAt"/> is set.</summary>
     public string? PhoneNumber { get; set; }
-    public string? AvatarUrl { get; set; }
+    /// <summary>When a code by SMS proved the number. From then on the person can sign in with it, and no other account can have it.</summary>
+    public DateTimeOffset? PhoneVerifiedAt { get; set; }
+    /// <summary>BR-131: whether important messages also come by SMS.</summary>
+    public SmsChoice SmsChoice { get; set; } = SmsChoice.WhenNeeded;
+    [FileAddress] public string? AvatarUrl { get; set; }
     public DateOnly? DateOfBirth { get; set; }
     /// <summary>"en" or "bn"; mirrored to the Keycloak user attribute <c>locale</c> (login pages, e-mails, token claim).</summary>
     public string Locale { get; set; } = Locales.English;
@@ -115,6 +121,28 @@ public class UserActionToken : BaseEntity
     public DateTimeOffset CreatedDateTime { get; set; }
 }
 
+/// <summary>
+/// BR-130: a code sent by SMS. Only a hash is saved, made with a key of the server, so the database alone does not give the code away.
+/// The newest code of a number counts; after it was right, a key lets the person finish the registration without a second SMS.
+/// </summary>
+public class PhoneCode : BaseEntity
+{
+    public string PhoneNumber { get; set; } = string.Empty;
+    public PhoneCodePurpose Purpose { get; set; }
+    /// <summary>Who changes the number; null before the sign-in.</summary>
+    public Guid? UserId { get; set; }
+    public AppType AppType { get; set; }
+    public string CodeHash { get; set; } = string.Empty;
+    public DateTimeOffset ExpiresAt { get; set; }
+    public int Tries { get; set; }
+    public DateTimeOffset? UsedAt { get; set; }
+    public string? KeyHash { get; set; }
+    public DateTimeOffset? KeyExpiresAt { get; set; }
+    public DateTimeOffset? KeyUsedAt { get; set; }
+    public string? IpAddress { get; set; }
+    public DateTimeOffset CreatedDateTime { get; set; }
+}
+
 public class UserLoginLog : BaseEntity
 {
     public Guid UserId { get; set; }
@@ -144,4 +172,23 @@ public class SyncOperation
     public string? Current { get; set; }
     /// <summary>SHA-256 of the photos that arrived for this change: the same photo sent again is not saved twice.</summary>
     public string[] PhotoHashes { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>
+/// BR-117: a changed NID, birth date, licence or motor vehicle of a farmer or rider who is already approved. It waits here for an
+/// admin; until then the checked data count and the person goes on working.
+/// </summary>
+public class ProfileChange : AuditOnlyEntity
+{
+    public Guid UserId { get; set; }
+    public UserProfile? User { get; set; }
+    public AgreementParty Party { get; set; }
+    [Encrypted] public string? NationalId { get; set; }
+    [Encrypted] public string? DrivingLicenseNo { get; set; }
+    public DateOnly? DateOfBirth { get; set; }
+    public VehicleType? VehicleType { get; set; }
+    public VerificationStatus Status { get; set; } = VerificationStatus.Pending;
+    public Guid? ReviewedBy { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+    public string? RejectionReason { get; set; }
 }

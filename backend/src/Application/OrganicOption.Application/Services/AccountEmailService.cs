@@ -20,6 +20,8 @@ public interface IAccountEmailService
     Task SendPasswordResetAsync(UserProfile user, AppType appType, CancellationToken cancellationToken);
     /// <summary>Welcomes a new member of the team with a link to choose a password (BR-83).</summary>
     Task SendStaffInviteAsync(UserProfile user, CancellationToken cancellationToken);
+    /// <summary>To a farmer or rider whose account an admin opened: a link to choose a password.</summary>
+    Task SendPartnerInviteAsync(UserProfile user, AppType appType, CancellationToken cancellationToken);
     /// <summary>Consumes a token; returns the token row or null when invalid, used or expired.</summary>
     /// <summary>Uses up a link; null when it is unknown, over or used. Of two calls at the same moment one gets it.</summary>
     Task<UserActionToken?> ConsumeAsync(string token, UserActionPurpose purpose, CancellationToken cancellationToken);
@@ -50,7 +52,12 @@ public sealed class AccountEmailService : IAccountEmailService
         SendAsync(user, appType, UserActionPurpose.ResetPassword, ResetLifetime, "reset-password", cancellationToken);
 
     public Task SendStaffInviteAsync(UserProfile user, CancellationToken cancellationToken) =>
-        SendAsync(user, AppType.Admin, UserActionPurpose.ResetPassword, VerifyLifetime, "reset-password", cancellationToken, invite: true);
+        SendAsync(user, AppType.Admin, UserActionPurpose.ResetPassword, VerifyLifetime, "reset-password", cancellationToken,
+            link => EmailTemplates.StaffInvite(user.Locale, user.FirstName, (user.Roles & (UserRoles.Admin | UserRoles.SuperAdmin)) != 0, link, VerifyLifetime));
+
+    public Task SendPartnerInviteAsync(UserProfile user, AppType appType, CancellationToken cancellationToken) =>
+        SendAsync(user, appType, UserActionPurpose.ResetPassword, VerifyLifetime, "reset-password", cancellationToken,
+            link => EmailTemplates.PartnerInvite(user.Locale, user.FirstName, appType == AppType.Rider, link, VerifyLifetime));
 
     public async Task<UserActionToken?> ConsumeAsync(string token, UserActionPurpose purpose, CancellationToken cancellationToken)
     {
@@ -66,7 +73,8 @@ public sealed class AccountEmailService : IAccountEmailService
     public Task ReleaseAsync(Guid tokenId, CancellationToken cancellationToken) =>
         _context.UserActionTokens.Where(t => t.Id == tokenId).ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, (DateTimeOffset?)null), cancellationToken);
 
-    private async Task SendAsync(UserProfile user, AppType appType, UserActionPurpose purpose, TimeSpan lifetime, string page, CancellationToken cancellationToken, bool invite = false)
+    private async Task SendAsync(UserProfile user, AppType appType, UserActionPurpose purpose, TimeSpan lifetime, string page, CancellationToken cancellationToken,
+        Func<string, EmailMessage>? invitation = null)
     {
         var now = DateTimeOffset.UtcNow;
         // Older open links of the same purpose stop working when a new one is sent.
@@ -84,8 +92,7 @@ public sealed class AccountEmailService : IAccountEmailService
         var link = $"{_urls.AppBaseUrl(appType) ?? string.Empty}/auth/{page}?token={Uri.EscapeDataString(token)}";
         var message = purpose == UserActionPurpose.VerifyEmail
             ? EmailTemplates.Verification(user.Locale, user.FirstName, link, lifetime)
-            : invite ? EmailTemplates.StaffInvite(user.Locale, user.FirstName, (user.Roles & (UserRoles.Admin | UserRoles.SuperAdmin)) != 0, link, lifetime)
-            : EmailTemplates.PasswordReset(user.Locale, user.FirstName, link, lifetime);
+            : invitation?.Invoke(link) ?? EmailTemplates.PasswordReset(user.Locale, user.FirstName, link, lifetime);
         await _email.SendAsync(message with { To = user.Email }, cancellationToken);
     }
 
@@ -117,6 +124,14 @@ public static class EmailTemplates
             $"লিংকটি {Hours(lifetime, true)} পর্যন্ত কার্যকর। এরপর সাইন ইন পাতায় \"পাসওয়ার্ড ভুলে গেছেন\" ব্যবহার করুন।")
         : Build("Welcome to the Organic Option team", $"Dear {firstName},",
             $"{(admin ? "An admin" : "A customer service")} account in the Organic Option admin app was created for you. Choose a password to start.", "Choose a password", link,
+            $"The link is valid for {Hours(lifetime, false)}. After that use \"Forgot password\" on the sign-in page.");
+
+    public static EmailMessage PartnerInvite(string locale, string firstName, bool rider, string link, TimeSpan lifetime) => locale == "bn"
+        ? Build(rider ? "রাইডার হিসেবে অর্গানিক অপশনে স্বাগতম" : "কৃষক হিসেবে অর্গানিক অপশনে স্বাগতম", $"প্রিয় {firstName},",
+            $"আপনার জন্য অর্গানিক অপশনের {(rider ? "রাইডার" : "কৃষক")} অ্যাপে একটি অ্যাকাউন্ট খোলা হয়েছে। প্রথমে একটি পাসওয়ার্ড বেছে নিন। তারপর সাইন ইন করে আপনার প্রোফাইল পূরণ করুন, আমরা সেটি যাচাই করব।", "পাসওয়ার্ড বেছে নিন", link,
+            $"লিংকটি {Hours(lifetime, true)} পর্যন্ত কার্যকর। এরপর সাইন ইন পাতায় \"পাসওয়ার্ড ভুলে গেছেন\" ব্যবহার করুন।")
+        : Build(rider ? "Welcome to Organic Option as a rider" : "Welcome to Organic Option as a farmer", $"Dear {firstName},",
+            $"We opened an account for you in the Organic Option {(rider ? "rider" : "farmer")} app. First choose a password. Then sign in and fill in your profile, and we will check it.", "Choose a password", link,
             $"The link is valid for {Hours(lifetime, false)}. After that use \"Forgot password\" on the sign-in page.");
 
     /// <summary>To a guest who wrote to customer service: the private link to the conversation (BR-83).</summary>

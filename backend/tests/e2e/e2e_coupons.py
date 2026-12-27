@@ -122,7 +122,7 @@ try:
     m = money(o1["orderId"])
     parts = dict(r.split("|") for r in sql(f"""select "ShopId", "FarmerEarning"+"CommissionAmount" from sales."ShopOrders" where "OrderId"='{o1['orderId']}'""").splitlines())
     check("the shop pays: base for its commission 433.33 − 43.33 = 390, the other shop full 80", num(parts[shop1]) == 390 and num(parts[shop2]) == 80, parts)
-    check("10 % commission of 390 = 39", m["commission"][0] == 39, m)
+    check("commission: 10 % of 390 and 5 % (start value) of 80 = 43", m["commission"][0] == 43, m)
     check("the platform pays nothing for it", "coupon_cost" not in m, m)
     check("cash of the rider = the lower total", m["cash_collected"][1] == q["total"], m["cash_collected"][1])
     split = lambda m: round(sum(m[t][0] for t in m if t in ("order_revenue", "commission", "delivery_earning", "coupon_cost")), 2)

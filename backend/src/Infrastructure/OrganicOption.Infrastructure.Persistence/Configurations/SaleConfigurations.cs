@@ -15,6 +15,7 @@ public class SaleCampaignConfiguration : IEntityTypeConfiguration<SaleCampaign>
         });
         entity.HasGuidKey();
         entity.ConfigureAudit();
+        entity.Property(e => e.BannerUrl).HasMaxLength(1000);
         entity.Property(e => e.Title).IsRequired().HasMaxLength(120);
         entity.Property(e => e.TitleBn).HasMaxLength(120);
         entity.Property(e => e.Note).HasMaxLength(500);

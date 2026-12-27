@@ -46,7 +46,7 @@ public class Product : AuditableEntity
     public DateOnly? AvailableFrom { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public ProductCampaigns Campaigns { get; set; }
-    public string? PrimaryImageUrl { get; set; }
+    [FileAddress] public string? PrimaryImageUrl { get; set; }
     public ProductStatus Status { get; set; } = ProductStatus.Active;
     public DateTimeOffset? LastSoldAt { get; set; }
     /// <summary>BR-77 moderation: when an admin last checked the listing (null = new or changed since, needs a check).</summary>
@@ -74,7 +74,7 @@ public class ProductImage : BaseEntity
 {
     public Guid ProductId { get; set; }
     public Product? Product { get; set; }
-    public string Url { get; set; } = string.Empty;
+    [FileAddress] public string Url { get; set; } = string.Empty;
     public int SortOrder { get; set; }
 }
 
@@ -85,6 +85,8 @@ public class SaleCampaign : AuditableEntity
     public string? TitleBn { get; set; }
     public string? Note { get; set; }
     public string? NoteBn { get; set; }
+    /// <summary>Wide picture for the sale pages and the home page.</summary>
+    [FileAddress] public string? BannerUrl { get; set; }
     /// <summary>Joined products must be at least this much cheaper than their normal price.</summary>
     public decimal MinDiscountPercent { get; set; }
     public DateTimeOffset JoinUntil { get; set; }
@@ -149,4 +151,30 @@ public class StockMovement : BaseEntity
     public string? Note { get; set; }
     public DateTimeOffset OccurredAt { get; set; }
     public string? CreatedBy { get; set; }
+}
+
+/// <summary>
+/// BR-116: a certificate of a product or of the whole shop (organic, BSTI, laboratory test ...): a file, a link, or both. Customers
+/// see it, and the "verified" badge, only after an admin checked it and only until its last day.
+/// </summary>
+public class Certificate : AuditableEntity
+{
+    public Guid ShopId { get; set; }
+    public Shop? Shop { get; set; }
+    /// <summary>Null = it counts for everything the shop sells.</summary>
+    public Guid? ProductId { get; set; }
+    public Product? Product { get; set; }
+    public string Title { get; set; } = string.Empty;
+    /// <summary>Who gave it, e.g. BSTI.</summary>
+    public string? Issuer { get; set; }
+    public string? Number { get; set; }
+    public DateOnly? ValidUntil { get; set; }
+    /// <summary>Picture or PDF.</summary>
+    [FileAddress] public string? FileUrl { get; set; }
+    /// <summary>Page of the issuer where anybody can check it; the apps show it as a QR code.</summary>
+    public string? LinkUrl { get; set; }
+    public CertificateStatus Status { get; set; } = CertificateStatus.Pending;
+    public string? ReviewNote { get; set; }
+    public Guid? ReviewedBy { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
 }

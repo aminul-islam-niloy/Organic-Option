@@ -66,9 +66,10 @@ public class RequestAndShopDeliveryTests
         order = await OrderOfAsync(requestId);
         Assert.Equal((OrderStatus.Delivered, PaymentStatus.Paid), (order.Status, order.PaymentStatus));
         var posted = await _fixture.DbAsync(db => db.WalletTransactions.Include(t => t.Wallet).AsNoTracking().Where(t => t.ReferenceId == part.Id).ToListAsync());
-        // 300 - 10 % for the goods, the whole delivery (rider share 100 %), and the cash is already in the farmer's hand.
-        Assert.Equal(270m + order.DeliveryCharge - order.Total, posted.Where(t => t.Wallet!.OwnerType == WalletOwnerType.Farmer).Sum(t => t.Amount));
-        Assert.Equal(30m, posted.Where(t => t.Wallet!.OwnerType == WalletOwnerType.Platform).Sum(t => t.Amount));
+        // 300 - 10 % for the goods, the part of a new rider (80 %) of the delivery, and the cash is already in the farmer's hand.
+        var delivery = Math.Round(order.DeliveryCharge * 0.8m, 2, MidpointRounding.AwayFromZero);
+        Assert.Equal(270m + delivery - order.Total, posted.Where(t => t.Wallet!.OwnerType == WalletOwnerType.Farmer).Sum(t => t.Amount));
+        Assert.Equal(30m + order.DeliveryCharge - delivery, posted.Where(t => t.Wallet!.OwnerType == WalletOwnerType.Platform).Sum(t => t.Amount));
         Assert.Equal(-order.Total, Assert.Single(posted, t => t.Type == WalletTransactionType.CashKept).Amount);
         Assert.Equal(1, await _fixture.DbAsync(db => db.Payments.CountAsync(p => p.OrderId == order.Id)));
     }
@@ -98,7 +99,7 @@ public class RequestAndShopDeliveryTests
         // It could not be delivered: no money, the admin decides and a rider takes over.
         (await _fixture.Api.PostAsync("FarmerOrder/DeliveryFailed", new { shopOrderId = part, reason = "Nobody at home" }, farm.Owner.Token)).Ok();
         Assert.False(await _fixture.DbAsync(db => db.WalletTransactions.AnyAsync(t => t.ReferenceId == part)));
-        (await _fixture.Api.PostAsync($"AdminOrder/Redispatch/{orderId}", token: ApiFixture.AdminToken)).Ok();
+        (await _fixture.Api.PostAsync("AdminOrder/Redispatch", new { orderId }, ApiFixture.AdminToken)).Ok();
         var after = await _fixture.DbAsync(db => db.Orders.AsNoTracking().SingleAsync(o => o.Id == orderId));
         Assert.Equal((OrderStatus.Placed, false), (after.Status, after.DeliveredByShop));
     }
@@ -149,5 +150,36 @@ public class RequestAndShopDeliveryTests
         var order = await OrderOfAsync(requests[taken[0].Status == 200 ? 0 : 1]);
         Assert.Equal((hub.Id, false, order.SlotStart!.Value.AddMinutes(-60)), (order.ShopOrders.Single().HubId!.Value, order.DeliveredByShop, order.DispatchFrom!.Value));
         Assert.Equal(TimeSpan.FromHours(1), order.SlotEnd - order.SlotStart);
+    }
+
+    [DockerFact]
+    public async Task A_list_reaches_the_shops_within_the_distance_of_the_customer()
+    {
+        var (near, far) = (await _fixture.FarmAsync(), await _fixture.FarmAsync(23.8230, 90.3960)); // the second one is 10 km away
+        var products = new[] { await _fixture.ProductAsync(near, price: 100, stock: 50), await _fixture.ProductAsync(far, price: 100, stock: 50) };
+        async Task<(int Near, int Far, Guid Id)> SeenAsync(object body)
+        {
+            var id = (await SendAsync(await _fixture.CustomerAsync(), body)).Ok().GetGuid();
+            return ((await _fixture.Api.GetAsync($"FarmerOrderRequest/Get/{id}", near.Owner.Token)).Status, (await _fixture.Api.GetAsync($"FarmerOrderRequest/Get/{id}", far.Owner.Token)).Status, id);
+        }
+        async Task<int> InListAsync(Guid id) => (await _fixture.Api.PostAsync("FarmerOrderRequest/Open", new { pageIndex = 1, pageSize = 100 }, far.Owner.Token)).Ok()
+            .GetProperty("items").EnumerateArray().Count(r => r.GetProperty("id").GetGuid() == id);
+
+        var usual = await SeenAsync(new { target = ApiFixture.Target, lines = Lines() }); // the setting: 7 km
+        var close = await SeenAsync(new { target = ApiFixture.Target, radiusKm = 5, lines = Lines() });
+        var wide = await SeenAsync(new { target = ApiFixture.Target, radiusKm = 15, lines = Lines() });
+        Assert.Equal((200, 404, 200, 404, 200, 200), (usual.Near, usual.Far, close.Near, close.Far, wide.Near, wide.Far));
+        Assert.Equal((0, 0, 1), (await InListAsync(usual.Id), await InListAsync(close.Id), await InListAsync(wide.Id)));
+        Assert.Equal(404, (await QuoteAsync(far, close.Id, products[1])).Status);
+        (await QuoteAsync(far, wide.Id, products[1])).Ok();
+        Assert.Equal(422, (await SendAsync(await _fixture.CustomerAsync(), new { target = ApiFixture.Target, radiusKm = 51, lines = Lines() })).Status);
+
+        async Task<int> AskedAsync(double? radiusKm) => (await _fixture.Api.PostAsync("CustomerOrderRequest/Estimate",
+            new { latitude = 23.7330, longitude = 90.3960, radiusKm, lines = Lines() })).Ok().GetProperty("shopCount").GetInt32();
+        Assert.True(await AskedAsync(15) > await AskedAsync(5));
+
+        // "Last viewed" asks for its products by their ids.
+        var cards = (await _fixture.Api.PostAsync("PublicCatalog/SearchProducts", new { pageIndex = 1, pageSize = 10, productIds = products })).Ok().GetProperty("items");
+        Assert.Equal(products.Order(), cards.EnumerateArray().Select(c => c.GetProperty("id").GetGuid()).Order());
     }
 }

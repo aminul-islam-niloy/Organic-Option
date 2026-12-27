@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using OrganicOption.Domain.Entities;
+using OrganicOption.Domain.Enums;
 
 namespace OrganicOption.Infrastructure.Persistence.Configurations;
 
@@ -20,7 +21,10 @@ public class UserProfileConfiguration : IEntityTypeConfiguration<UserProfile>
         entity.Property(e => e.Locale).IsRequired().HasMaxLength(5).HasDefaultValue("en");
         entity.Property(e => e.Location).HasColumnType(ConfigurationExtensions.GeographyPoint);
         entity.Ignore(e => e.FullName);
-        entity.HasIndex(e => e.Email).IsUnique().HasFilter("\"IsDeleted\" = false");
+        // An account with a phone number only has no e-mail; a number belongs to one account once a code proved it (BR-130).
+        entity.HasIndex(e => e.Email).IsUnique().HasFilter("\"IsDeleted\" = false AND \"Email\" <> ''");
+        entity.HasIndex(e => e.PhoneNumber).IsUnique().HasFilter("\"IsDeleted\" = false AND \"PhoneVerifiedAt\" IS NOT NULL");
+        entity.Property(e => e.SmsChoice).HasDefaultValue(SmsChoice.WhenNeeded).HasSentinel((SmsChoice)0);
         entity.HasIndex(e => new { e.Status, e.Roles });
 
         entity.HasOne(e => e.FarmerProfile).WithOne(f => f.User).HasForeignKey<FarmerProfile>(f => f.UserId);
@@ -78,6 +82,23 @@ public class UserActionTokenConfiguration : IEntityTypeConfiguration<UserActionT
     }
 }
 
+public class PhoneCodeConfiguration : IEntityTypeConfiguration<PhoneCode>
+{
+    public void Configure(EntityTypeBuilder<PhoneCode> entity)
+    {
+        entity.ToTable("PhoneCodes", Schemas.Identity);
+        entity.HasGuidKey();
+        entity.Property(e => e.PhoneNumber).IsRequired().HasMaxLength(20);
+        entity.Property(e => e.CodeHash).IsRequired().HasMaxLength(64);
+        entity.Property(e => e.KeyHash).HasMaxLength(64);
+        entity.Property(e => e.IpAddress).HasMaxLength(64);
+        entity.HasOne<UserProfile>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasIndex(e => new { e.PhoneNumber, e.CreatedDateTime });
+        entity.HasIndex(e => new { e.IpAddress, e.CreatedDateTime });
+        entity.HasIndex(e => e.KeyHash).IsUnique();
+    }
+}
+
 public class UserLoginLogConfiguration : IEntityTypeConfiguration<UserLoginLog>
 {
     public void Configure(EntityTypeBuilder<UserLoginLog> entity)
@@ -105,5 +126,20 @@ public class SyncOperationConfiguration : IEntityTypeConfiguration<SyncOperation
         entity.HasOne<UserProfile>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
         entity.HasIndex(e => new { e.UserId, e.ReceivedAt });
         entity.HasIndex(e => e.ReceivedAt, "BRIN_SyncOperations_ReceivedAt").HasMethod("brin");
+    }
+}
+
+public class ProfileChangeConfiguration : IEntityTypeConfiguration<ProfileChange>
+{
+    public void Configure(EntityTypeBuilder<ProfileChange> entity)
+    {
+        entity.ToTable("ProfileChanges", Schemas.Identity);
+        entity.HasGuidKey();
+        entity.ConfigureAudit();
+        entity.Property(e => e.RejectionReason).HasMaxLength(1000);
+        entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasIndex(e => new { e.Status, e.CreatedDateTime });
+        // A newer change replaces the one that still waits.
+        entity.HasIndex(e => new { e.UserId, e.Party }, "UX_ProfileChanges_UserId_Party_Open").IsUnique().HasFilter("\"Status\" = 'pending'");
     }
 }

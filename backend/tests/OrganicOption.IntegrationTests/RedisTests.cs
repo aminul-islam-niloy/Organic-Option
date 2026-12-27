@@ -35,8 +35,8 @@ public sealed class RedisFixture : IAsyncLifetime
             .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted("redis-cli", "ping")).Build();
         await _redis.StartAsync();
 
-        A = new ApiFactory(_api.ConnectionString, ("ConnectionStrings:Redis", $"127.0.0.1:{port}"));
-        B = new ApiFactory(_api.ConnectionString, ("ConnectionStrings:Redis", $"127.0.0.1:{port}"));
+        A = new ApiFactory(_api.ConnectionString, ("ConnectionStrings:Redis", $"127.0.0.1:{port}"), ("RateLimiting:Auth:PermitLimit", "30"));
+        B = new ApiFactory(_api.ConnectionString, ("ConnectionStrings:Redis", $"127.0.0.1:{port}"), ("RateLimiting:Auth:PermitLimit", "30"));
         _ = A.Server;
         _ = B.Server;
     }

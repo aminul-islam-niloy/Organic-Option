@@ -23,12 +23,17 @@ public sealed record PictureVariant(string Name, int LongestSide)
 
 /// <summary>
 /// Pictures everybody may see (products, shops, blog): stored upright, without metadata (a phone writes the place of the
-/// photo into it) and with their <see cref="PictureVariant"/>s. Private photos go through <see cref="IFileStorage"/>.
+/// photo into it) and with their <see cref="PictureVariant"/>s. Private photos are written new too, in one size.
 /// </summary>
 public interface IPictureStorage
 {
     /// <exception cref="OrganicOption.Shared.Exceptions.ValidationException">The file cannot be read or has too many pixels.</exception>
     Task<StoredFile> SaveAsync(Stream content, string folder, CancellationToken cancellationToken);
+    /// <summary>
+    /// One picture without small forms: private photos and scanned papers. Written new as well, so no place, no metadata and
+    /// nothing hidden in the file is kept (BR-126).
+    /// </summary>
+    Task<StoredFile> SaveSingleAsync(Stream content, string folder, CancellationToken cancellationToken);
     /// <summary>Deletes a picture and its variants; addresses outside our storage are ignored.</summary>
     Task DeleteAsync(string url, CancellationToken cancellationToken);
     /// <summary>Makes the variants of a picture stored before BE-102. False when it has them already or is not in our storage.</summary>

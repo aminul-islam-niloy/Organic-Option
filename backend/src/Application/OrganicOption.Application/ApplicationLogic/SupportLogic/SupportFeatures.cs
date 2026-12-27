@@ -33,7 +33,7 @@ public class SupportMessageModel
     /// <summary>First name for our team, full name for the person.</summary>
     public string AuthorName { get; set; } = string.Empty;
     public string Body { get; set; } = string.Empty;
-    public string? PhotoUrl { get; set; }
+    [PrivateFile] public string? PhotoUrl { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 
@@ -281,13 +281,15 @@ public class AddSupportPhotoCommand : IRequest<string>
     public class Handler : IRequestHandler<AddSupportPhotoCommand, string>
     {
         private readonly ICoreService _service;
-        private readonly IFileStorage _storage;
+        private readonly IPictureStorage _pictures;
+        private readonly IPrivateFileLinks _links;
         private readonly ISupportDesk _desk;
 
-        public Handler(ICoreService service, IFileStorage storage, ISupportDesk desk)
+        public Handler(ICoreService service, IPictureStorage pictures, IPrivateFileLinks links, ISupportDesk desk)
         {
             _service = service;
-            _storage = storage;
+            _pictures = pictures;
+            _links = links;
             _desk = desk;
         }
 
@@ -298,10 +300,10 @@ public class AddSupportPhotoCommand : IRequest<string>
             var photos = await _service.Context.SupportMessages.CountAsync(m => m.TicketId == request.TicketId && m.PhotoUrl != null, cancellationToken);
             if (photos >= MaxPhotos) throw new BadRequestException(ErrorMessages.SupportPhotoLimit);
 
-            var stored = await _storage.SaveAsync(request.Content, request.FileName, request.ContentType, $"support/{request.TicketId}", cancellationToken);
+            var stored = await _pictures.SaveSingleAsync(request.Content, $"{PrivateFolders.Support}/{request.TicketId}", cancellationToken);
             await _desk.WriteAsync(new SupportLine(request.TicketId, request.AsSupport ? SupportMessageKind.Support : SupportMessageKind.User,
                 string.Empty, stored.Url), cancellationToken);
-            return stored.Url;
+            return _links.For(stored.Url)!;
         }
     }
 }

@@ -1,6 +1,6 @@
 <#
   Starts the whole local Organic Option stack with one command:
-    PostgreSQL check -> Docker Desktop -> Keycloak + SeaweedFS + Mailpit (docker compose) -> Web API + worker -> 4 Angular apps.
+    PostgreSQL check -> Docker Desktop -> Keycloak + SeaweedFS + Mailpit + road router (docker compose) -> Web API + worker -> 4 Angular apps.
 
   powershell -ExecutionPolicy Bypass -File "D:\Web Application\Organic-Option\scripts\start-all.ps1"
      -SkipFrontend   only infrastructure + API + worker
@@ -20,6 +20,7 @@ $frontend  = Join-Path $webRoot 'organic-option-web-apps'
 $keycloak  = Join-Path $webRoot 'keycloak'
 $storage   = Join-Path $root 'infra\object-storage'
 $mail      = Join-Path $root 'infra\mail'
+$routing   = Join-Path $root 'infra\routing'
 $logs      = Join-Path $root 'logs'
 New-Item -ItemType Directory -Force $logs | Out-Null
 
@@ -94,6 +95,12 @@ if (-not $SkipBackend) {
 
   Write-Step 'E-mail catcher Mailpit (SMTP localhost:1025, inbox http://localhost:8025)'
   Push-Location $mail; docker compose up -d; Pop-Location
+
+  # The road data is made once by infra/routing/prepare.ps1; without it the maps show a straight dashed line.
+  if (Test-Path (Join-Path $routing 'data\bangladesh-roads.osrm.mldgr')) {
+    Write-Step 'Road router OSRM (http://localhost:5005)'
+    Push-Location $routing; docker compose up -d; Pop-Location
+  }
 
   Write-Step 'Web API (https://localhost:5002/api) + worker'
   $apiUp = Test-Port 5002

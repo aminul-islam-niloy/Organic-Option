@@ -108,7 +108,8 @@ public class ManualPaymentTests
         public Task<Wallet> GetOrCreateAsync(Guid? ownerUserId, WalletOwnerType ownerType, CancellationToken cancellationToken) =>
             ownerType == WalletOwnerType.Customer ? Task.FromResult(Wallet) : throw new NotSupportedException("only the customer's wallet");
         public Task<Wallet> GetPlatformWalletAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-        public WalletTransaction Post(Wallet wallet, WalletTransactionType type, decimal balanceChange, decimal cashInHandChange, string? referenceType, Guid? referenceId, string? description, string? createdBy)
+        public Task LockAsync(Guid walletId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public WalletTransaction Post(Wallet wallet, WalletTransactionType type, decimal balanceChange, decimal cashInHandChange, string referenceType, Guid referenceId, string? description, string? createdBy, string? part = null)
         {
             Assert.Equal((WalletTransactionType.Refund, 0m), (type, cashInHandChange));
             wallet.Balance += balanceChange;

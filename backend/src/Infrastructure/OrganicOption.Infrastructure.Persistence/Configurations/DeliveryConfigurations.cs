@@ -103,3 +103,27 @@ public class DeliveryProofConfiguration : IEntityTypeConfiguration<DeliveryProof
         entity.HasIndex(e => e.ReceivedAt).HasFilter("\"PhotoUrl\" IS NOT NULL");
     }
 }
+
+public class GoodsReturnConfiguration : IEntityTypeConfiguration<GoodsReturn>
+{
+    public void Configure(EntityTypeBuilder<GoodsReturn> entity)
+    {
+        entity.ToTable("GoodsReturns", Schemas.Delivery);
+        entity.HasGuidKey();
+        entity.ConfigureAudit();
+        entity.Property(e => e.Note).HasMaxLength(500);
+        entity.Property(e => e.RowVersion).IsRowVersion();
+        entity.HasOne(e => e.Order).WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne(e => e.ShopOrder).WithMany().HasForeignKey(e => e.ShopOrderId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne(e => e.Shop).WithMany().HasForeignKey(e => e.ShopId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasOne(e => e.Complaint).WithMany().HasForeignKey(e => e.ComplaintId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne(e => e.Rider).WithMany().HasForeignKey(e => e.RiderId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasIndex(e => e.OrderId);
+        entity.HasIndex(e => new { e.ShopId, e.Status });
+        entity.HasIndex(e => new { e.RiderId, e.Status });
+        entity.HasIndex(e => new { e.Status, e.CreatedDateTime });
+        // The goods of one shop are on one way back at a time.
+        entity.HasIndex(e => e.ShopOrderId, "UX_GoodsReturns_ShopOrderId_Open").IsUnique()
+            .HasFilter("\"Status\" IN ('waiting_for_rider', 'to_fetch', 'on_the_way')");
+    }
+}

@@ -21,6 +21,8 @@ public class OrderRequest : AuditableEntity
     /// <summary>BR-105: the shops that bring their goods to this hub are asked.</summary>
     public Guid? HubId { get; set; }
     public Hub? Hub { get; set; }
+    /// <summary>How far away the asked shops may be, as the customer chose it; null = <c>OrderRequest.RadiusKm</c>. Not used with a shop or a hub.</summary>
+    public double? RadiusKm { get; set; }
     /// <summary>BR-105: the delivery time the customer wants (BR-91); null = as soon as possible.</summary>
     public DateTimeOffset? SlotStart { get; set; }
     public DateTimeOffset? SlotEnd { get; set; }

@@ -1,3 +1,5 @@
+using OrganicOption.WebApi.Infrastructure;
+using Microsoft.AspNetCore.RateLimiting;
 using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using Microsoft.AspNetCore.Mvc;
 using OrganicOption.Application.ApplicationLogic.CartLogic;
@@ -141,7 +143,7 @@ public class CustomerComplaintController : BaseController
     [HttpPost]
     public async Task<ActionResult<Guid>> Create(CreateComplaintCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
-    [HttpPost("{complaintId:guid}"), RequestSizeLimit(11 * 1024 * 1024)]
+    [HttpPost("{complaintId:guid}"), EnableRateLimiting(ApiSetup.PolicyUpload), RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ActionResult<string>> AddPhoto(Guid complaintId, IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
@@ -179,4 +181,23 @@ public class CustomerWalletController : BaseController
         query.OwnerType = WalletOwnerType.Customer;
         return Ok(await Mediator.Send(query, ct));
     }
+
+    /// <summary>BR-118: refund money to bKash, Nagad or a bank; bonuses stay in the wallet.</summary>
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyMoney)]
+    public async Task<ActionResult<Guid>> RequestWithdrawal(RequestWithdrawalCommand command, CancellationToken ct)
+    {
+        command.OwnerType = WalletOwnerType.Customer;
+        return Ok(await Mediator.Send(command, ct));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<WithdrawalModel>>> Withdrawals(GetMyWithdrawalsQuery query, CancellationToken ct)
+    {
+        query.OwnerType = WalletOwnerType.Customer;
+        return Ok(await Mediator.Send(query, ct));
+    }
+
+    [HttpPost("{withdrawalId:guid}")]
+    public async Task<ActionResult<bool>> CancelWithdrawal(Guid withdrawalId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new CancelMyWithdrawalCommand { WithdrawalId = withdrawalId }, ct));
 }

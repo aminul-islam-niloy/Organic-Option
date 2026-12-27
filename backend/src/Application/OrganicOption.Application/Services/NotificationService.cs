@@ -165,6 +165,7 @@ public sealed class NotificationDelivery
     private readonly IPushSender _push;
     private readonly IEmailSender _email;
     private readonly IAppUrls _urls;
+    private readonly ISmsOutbox _sms;
     private readonly ILogger<NotificationDelivery> _logger;
 
     /// <summary>Events that are also sent by e-mail (order receipt, delivery, payouts, account decisions).</summary>
@@ -176,12 +177,13 @@ public sealed class NotificationDelivery
         NotificationType.AccountReactivated, NotificationType.PaymentRejected, NotificationType.SupportAnswered
     };
 
-    public NotificationDelivery(ICoreDbContext context, IPushSender push, IEmailSender email, IAppUrls urls, ILogger<NotificationDelivery> logger)
+    public NotificationDelivery(ICoreDbContext context, IPushSender push, IEmailSender email, IAppUrls urls, ISmsOutbox sms, ILogger<NotificationDelivery> logger)
     {
         _context = context;
         _push = push;
         _email = email;
         _urls = urls;
+        _sms = sms;
         _logger = logger;
     }
 
@@ -194,6 +196,14 @@ public sealed class NotificationDelivery
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Push messages failed; the e-mails are still sent");
+        }
+        try
+        {
+            await _sms.QueueAsync(batch, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "No SMS for these messages; the e-mails are still sent");
         }
         await EmailAsync(batch, cancellationToken);
     }
@@ -243,7 +253,9 @@ public sealed class NotificationDelivery
         var toSend = batch.Where(n => EmailTypes.Contains(n.Type)).ToList();
         if (toSend.Count == 0 || !_email.IsConfigured) return;
         var userIds = toSend.Select(n => n.UserId).Distinct().ToList();
-        var users = await _context.UserProfiles.AsNoTracking().Where(u => userIds.Contains(u.Id))
+        var users = await _context.UserProfiles.AsNoTracking().Where(u => userIds.Contains(u.Id)
+                // Not to an address that somebody added to a phone account and nobody confirmed yet.
+                && (u.PhoneVerifiedAt == null || u.EmailVerifiedAt != null || u.UserName == u.Email))
             .ToDictionaryAsync(u => u.Id, u => new { u.Email, u.FirstName, u.Locale }, cancellationToken);
         // Order e-mails to the order's customer carry the whole order (items, totals, address, link).
         var orderIds = toSend.Where(n => OrderEmails.Types.Contains(n.Type) && n.ReferenceType == nameof(Order) && n.ReferenceId is not null)

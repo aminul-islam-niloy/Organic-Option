@@ -36,6 +36,8 @@ public class ProductCardModel
     public double? DistanceKm { get; set; }
     /// <summary>BR-88: the sale that runs now. Then <see cref="EffectiveUnitPrice"/> is the sale price and <see cref="DiscountPercent"/> the whole saving.</summary>
     public SaleModel? Sale { get; set; }
+    /// <summary>BR-116: an admin checked a certificate of the product or of its shop.</summary>
+    public bool IsCertified { get; set; }
 }
 
 public class ProductDetailModel : ProductCardModel
@@ -57,6 +59,8 @@ public class ProductDetailModel : ProductCardModel
     public decimal HeldByOthers { get; set; }
     public ProductColor? Color { get; set; }
     public IReadOnlyList<string> Images { get; set; } = Array.Empty<string>();
+    /// <summary>BR-116: verified certificates of the product and of its shop.</summary>
+    public IReadOnlyList<CertificateCardModel> Certificates { get; set; } = Array.Empty<CertificateCardModel>();
 }
 
 public class CategoryModel
@@ -103,20 +107,33 @@ public static class CatalogQueries
             CategoryName = bangla && p.Category!.NameBn != null ? p.Category.NameBn : p.Category!.Name
         });
 
-    /// <summary>BR-88: puts running sales on the cards (two small queries for the whole page, one when no sale runs).</summary>
+    /// <summary>
+    /// What changes without the product: the running sale (BR-88) and the mark for a verified certificate (BR-116). At most three small
+    /// queries for the whole page.
+    /// </summary>
     /// <param name="customerId">Only for answers that are not cached for everybody: also what this customer can still get.</param>
     public static async Task<IReadOnlyList<ProductCardModel>> WithSalesAsync(this IReadOnlyList<ProductCardModel> cards, ICoreService service, DateTimeOffset now,
         CancellationToken cancellationToken, Guid? customerId = null)
     {
         var sales = await SaleQueries.RunningAsync(service.Context, cards.Select(c => c.Id).ToList(), customerId, now, service.CurrentLocale == "bn", cancellationToken);
+        var certified = await CertifiedAsync(service.Context, cards, cancellationToken);
         foreach (var card in cards)
         {
+            card.IsCertified = certified.Contains(card.Id) || certified.Contains(card.ShopId);
             if (!sales.TryGetValue(card.Id, out var sale) || sale.Price >= card.EffectiveUnitPrice) continue;
             card.Sale = sale;
             card.EffectiveUnitPrice = sale.Price;
             card.DiscountPercent = SaleRules.PercentOff(card.UnitPrice, sale.Price);
         }
         return cards;
+    }
+
+    /// <summary>Ids of the products with a certificate of their own and of the shops with one for everything.</summary>
+    private static async Task<HashSet<Guid>> CertifiedAsync(ICoreDbContext context, IReadOnlyList<ProductCardModel> cards, CancellationToken cancellationToken)
+    {
+        if (cards.Count == 0) return new HashSet<Guid>();
+        var shopIds = cards.Select(c => c.ShopId).Distinct().ToList();
+        return (await context.Certificates.AsNoTracking().Shown().Where(c => shopIds.Contains(c.ShopId)).Select(c => c.ProductId ?? c.ShopId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
     }
 }
 
@@ -129,6 +146,8 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
     public Guid? ShopId { get; set; }
     /// <summary>Only products of these shops (multi-select; empty or null: any shop).</summary>
     public List<Guid>? ShopIds { get; set; }
+    /// <summary>Only these products, at most 50 ("seen last" in the app).</summary>
+    public List<Guid>? ProductIds { get; set; }
     public decimal? MinPrice { get; set; }
     public decimal? MaxPrice { get; set; }
     /// <summary>
@@ -186,6 +205,8 @@ public class SearchProductsQuery : PagedRequest, IRequest<PagedResult<ProductCar
             if (request.ShopId is { } s) query = query.Where(p => p.ShopId == s);
             if (request.ShopIds?.Distinct().Take(50).ToList() is { Count: > 0 } shopList)
                 query = query.Where(p => shopList.Contains(p.ShopId));
+            if (request.ProductIds?.Distinct().Take(50).ToList() is { Count: > 0 } productList)
+                query = query.Where(p => productList.Contains(p.Id));
             if (request.MinPrice is { } min) query = query.Where(p => p.UnitPrice >= min);
             if (request.MaxPrice is { } max) query = query.Where(p => p.UnitPrice <= max);
             if (request.Quantities?.Where(q => q > 0).Distinct().Take(10).ToList() is { Count: > 0 } quantities)
@@ -281,6 +302,7 @@ public class GetProductQuery : IRequest<ProductDetailModel>
             if (product is null) throw new NotFoundException(ErrorMessages.ProductNotFound);
             product.NormalUnitPrice = product.EffectiveUnitPrice;
             await new ProductCardModel[] { product }.WithSalesAsync(_service, now, cancellationToken, _service.CurrentUserIdOrNull);
+            product.Certificates = await Certificates.CardsAsync(_service.Context, product.ShopId, product.Id, cancellationToken);
             if (product.StockQuantity > 0)
             {
                 var held = await _stock.HeldByOthersAsync(new[] { product.Id }, _service.CurrentUserIdOrNull, now, cancellationToken);

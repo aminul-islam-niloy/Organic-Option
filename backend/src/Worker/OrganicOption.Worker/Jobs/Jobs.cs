@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.AdminLogic;
 using OrganicOption.Application.ApplicationLogic.AgreementLogic;
 using OrganicOption.Application.ApplicationLogic.CartLogic;
 using OrganicOption.Application.ApplicationLogic.CheckoutLogic;
@@ -12,7 +14,9 @@ using OrganicOption.Application.ApplicationLogic.PaymentLogic;
 using OrganicOption.Application.ApplicationLogic.SaleLogic;
 using OrganicOption.Application.ApplicationLogic.SyncLogic;
 using OrganicOption.Application.ApplicationLogic.TopLogic;
+using OrganicOption.Application.ApplicationLogic.WalletLogic;
 using OrganicOption.Application.Common;
+using OrganicOption.Common.Contracts;
 using OrganicOption.Shared.Mediator;
 
 namespace OrganicOption.Worker.Jobs;
@@ -308,4 +312,74 @@ internal sealed class TopShopsAndRidersJob : ScheduledJob
         _done = today; // a failed run is tried again at the next tick
         return changed;
     }
+}
+
+/// <summary>BR-112: reminds riders who accepted and do not go to the shop, then tells the admins.</summary>
+internal sealed class SlowPickupJob : ScheduledJob
+{
+    public SlowPickupJob(IServiceScopeFactory scopeFactory, ILogger<SlowPickupJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "delivery.slow_pickups";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(1);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new WatchSlowPickupsCommand(), cancellationToken);
+}
+
+/// <summary>BR-113: tells admins and shops about work that waits too long.</summary>
+internal sealed class WaitingWorkJob : ScheduledJob
+{
+    public WaitingWorkJob(IServiceScopeFactory scopeFactory, ILogger<WaitingWorkJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "system.waiting_work";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(10);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new RemindWaitingWorkCommand(), cancellationToken);
+}
+
+/// <summary>
+/// BR-122: compares all the money with itself once a night, from two in the morning. After a restart it looks in the database whether
+/// today's check is there already.
+/// </summary>
+internal sealed class MoneyCheckJob : ScheduledJob
+{
+    private const int FromHour = 2;
+
+    public MoneyCheckJob(IServiceScopeFactory scopeFactory, ILogger<MoneyCheckJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "finance.money_check";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(15);
+
+    protected override async Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var from = BangladeshTime.StartOf(BangladeshTime.DayOf(now)).AddHours(FromHour);
+        if (now < from || await services.GetRequiredService<ICoreDbContext>().MoneyChecks.AnyAsync(c => c.StartedBy == null && c.CheckedAt >= from, cancellationToken)) return 0;
+        return 1 + (await services.GetRequiredService<IMediator>().Send(new CheckMoneyCommand(), cancellationToken)).DifferenceCount;
+    }
+}
+
+/// <summary>BR-131: sends the SMS that wait, and tries again what did not work.</summary>
+internal sealed class SmsJob : ScheduledJob
+{
+    public SmsJob(IServiceScopeFactory scopeFactory, ILogger<SmsJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "content.sms";
+    protected override TimeSpan Interval => TimeSpan.FromSeconds(20);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new SendWaitingSmsCommand(), cancellationToken);
+}
+
+/// <summary>The daily copy of the database and the files (BR-129); does nothing while <c>Backup:Folder</c> is empty.</summary>
+internal sealed class BackupJob : ScheduledJob
+{
+    public BackupJob(IServiceScopeFactory scopeFactory, ILogger<BackupJob> logger) : base(scopeFactory, logger) { }
+
+    protected override string Name => "system.backup";
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(15);
+
+    protected override Task<int> RunAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IMediator>().Send(new MakeBackupCommand(), cancellationToken);
 }

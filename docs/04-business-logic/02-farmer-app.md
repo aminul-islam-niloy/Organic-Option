@@ -8,8 +8,8 @@ expected: large buttons, Bangla by default, few steps per task, voice-friendly l
 
 | Step | Description | API | Rules |
 |---|---|---|---|
-| F0 | Register (`appType = Farmer`) or apply from an existing account | `Authentication/Register`, `Onboarding/Apply` | auth §4.3–4.4 |
-| F1 | Verify email, log in | `Authentication/Login` | |
+| F0 | "Create account" on the login page (`/auth/register`), an invitation of the admin (link by e-mail, 48 hours), or apply from an existing account | `Authentication/Register`, `AdminUser/InvitePartner`, `Onboarding/Apply` | auth §4.3–4.4 |
+| F1 | Register, confirm e-mail, log in, forgot password (pages of C19) | `Authentication/*` with `appType = Farmer` | |
 | F2 | Farmer profile: NID, farm name, experience, phone | `FarmerProfile/Upsert` | |
 | F3 | Create shop: name, description, cover photo, contact, address + map pin | `FarmerShop/Create` | BR-60 |
 | F4 | Wait for approval (status banner); can already add products as hidden drafts | `FarmerProfile/Get` | BR-60 |
@@ -20,8 +20,8 @@ expected: large buttons, Bangla by default, few steps per task, voice-friendly l
 |---|---|---|---|---|
 | F5 | Dashboard | Today's orders, pending releases, revenue today/week/month, wallet balance, expiring products, low stock, rating. Card "best shops": what is reached and what is missing, and for a top shop the lower commission with its last day | `FarmerDashboard/Summary` | BR-108 |
 | F6 | Shop settings | Edit shop, open/close toggle (vacation), cover/logo, location | `FarmerShop/Get`, `Update`, `SetOpen` | BR-60 |
-| F7 | Products | List with stock, price, expiry countdown, status filter (active/hidden/expired) | `FarmerProduct/GetAll` | |
-| F8 | Add/Edit product | Name, category, tag, unit, unit price, discount %, stock, min order, preservation flag, harvested/expiry time, campaigns, images | `FarmerProduct/Upsert`, `FarmerProduct/UploadImage`, `DeleteImage` | BR-61, BR-62 |
+| F7 | Products | List with stock, price, expiry countdown, status filter (active/hidden/expired), filter by the categories the shop really has | `FarmerProduct/GetAll` | |
+| F8 | Add/Edit product | Name, category, tag, unit, unit price, discount %, stock, min order, preservation flag, harvested/expiry time, campaigns, images. Wide window in two columns; the description has an editor (bold, italic, headings, lists, links; at most 4,000 characters, counter) and certificates | `FarmerProduct/Upsert`, `FarmerProduct/UploadImage`, `DeleteImage` | BR-61, BR-62 |
 | F9 | Quick stock / price update | Restock, adjust (with reason), mark unavailable | `FarmerProduct/AdjustStock`, `SetAvailability` | BR-63 |
 | F10 | Inventory (time-based) | Products ordered by remaining time; sold vs unsold; stock movement history | `FarmerInventory/ByExpiry`, `FarmerInventory/Movements`, `FarmerInventory/SoldUnsold` | BR-62, BR-63 |
 | F11 | Order board | Tabs: New (waiting for the shop, countdown to `acceptBy`) · Preparing · Ready · Handed over · All; each card shows items to pack (cold-chain icon), customer area, payment method, earning, rider name/phone/vehicle or "looking for a rider"; live on notifications / status changes | `FarmerOrder/GetAll`, `FarmerOrder/Get` | BR-37, BR-40 |
@@ -41,6 +41,9 @@ expected: large buttons, Bangla by default, few steps per task, voice-friendly l
 | F25 | Delivery times and pre-order | Product form: "ready on" day; orders board: the chosen time, "pack from" and a "Later" group | `FarmerProduct/Upsert` (`availableFrom`), `FarmerOrder/GetAll` | farmer (BR-91) |
 | F26 | Collection hub (`/dashboard`, `/orders`) | When the shop has a hub: a card with name, address, hours, phone and directions. Accepting asks "How do the goods get to the customer?": the rider comes to me (as always), I bring it to the hub, or I bring it myself (F27); it can be changed until a rider has the order. "It is at the hub now" starts the rider search; there is no hand-over by the farmer at a hub. Cold goods and livestock never go to a hub. The person who runs the own shop of a hub uses the same app: name, phone and place come from the hub, there is no agreement to sign, and the sales belong to the platform | `FarmerShop/Hub`, `FarmerOrder/Accept?way=`, `SetDeliveryWay`, `MarkAtHub` | BR-96, BR-107 |
 | F27 | The shop delivers itself (`/orders`) | On the order: name, phone, address, directions, note, cash to collect, own earning for the delivery. "I leave now" → "Handed over" tab with the field for the customer's code, or "Could not deliver" with a reason | `FarmerOrder/SetDeliveryWay`, `StartDelivery`, `ConfirmDelivery`, `DeliveryFailed` | BR-105 |
+| F28 | Goods coming back (`/returns`, banner on `/orders`) | Goods of a return or of a delivery that did not work: who brings them, phone; "They are back" with "can be sold" or not. Only then stock, refund and rider pay move. For goods that were lost or spoiled on the way the platform can pay the shop: a message, and a line "Paid for lost goods" in the wallet | `FarmerGoodsReturn/GetAll`, `Confirm`, `FarmerComplaint/ConfirmReturn` | BR-110, BR-120 |
+| F29 | Certificates (`/certificates`, and in the product window) | For the shop or one product: name, issuer, number, last day, picture or PDF, link (shown as a QR code); state and the reason of a "no" | `FarmerCertificate/*` | BR-116 |
+| F30 | Farmer details | A new NID waits for the admin, the old one counts until then | `FarmerProfile/Upsert` | BR-117 |
 
 ## Key flows
 

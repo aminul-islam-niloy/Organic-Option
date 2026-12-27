@@ -1,3 +1,5 @@
+using OrganicOption.WebApi.Infrastructure;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using OrganicOption.Application.ApplicationLogic.DeliveryLogic;
 using OrganicOption.Application.ApplicationLogic.RiderLogic;
@@ -94,7 +96,7 @@ public class RiderDeliveryController : BaseController
     public async Task<ActionResult<bool>> CollectFromHub(Guid shopOrderId, CancellationToken ct) => Ok(await Mediator.Send(new CollectFromHubCommand { ShopOrderId = shopOrderId }, ct));
 
     /// <summary>BR-102: the photo of the goods at the door, sent before <c>Confirm</c>; then no code is needed (<c>proofMode</c> = code_or_photo).</summary>
-    [HttpPost("{deliveryId:guid}"), RequestSizeLimit(11 * 1024 * 1024)]
+    [HttpPost("{deliveryId:guid}"), EnableRateLimiting(ApiSetup.PolicyUpload), RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ActionResult<Guid>> UploadProof(Guid deliveryId, IFormFile file, [FromForm] double? latitude, [FromForm] double? longitude, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
@@ -118,6 +120,22 @@ public class RiderDeliveryController : BaseController
     public async Task<ActionResult<PagedResult<DeliveryHistoryItemModel>>> History(GetMyDeliveryHistoryQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
 }
 
+/// <summary>BR-110: trips that bring goods back to a shop.</summary>
+[AuthorizeRider]
+public class RiderReturnTripController : BaseController
+{
+    /// <summary>Trips near me that nobody has taken.</summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<GoodsReturnModel>>> Nearby(CancellationToken ct) => Ok(await Mediator.Send(new GetReturnTripsNearQuery(), ct));
+
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<GoodsReturnModel>>> Mine(CancellationToken ct) => Ok(await Mediator.Send(new GetMyReturnTripsQuery(), ct));
+
+    /// <summary>Take the trip, "I have the goods", or give the trip back.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> Move(MoveReturnTripCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+}
+
 [AuthorizeRider]
 public class RiderWalletController : BaseController
 {
@@ -131,7 +149,7 @@ public class RiderWalletController : BaseController
         return Ok(await Mediator.Send(query, ct));
     }
 
-    [HttpPost]
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyMoney)]
     public async Task<ActionResult<Guid>> RequestWithdrawal(RequestWithdrawalCommand command, CancellationToken ct)
     {
         command.OwnerType = WalletOwnerType.Rider;
@@ -149,7 +167,7 @@ public class RiderWalletController : BaseController
     public async Task<ActionResult<bool>> CancelWithdrawal(Guid withdrawalId, CancellationToken ct) =>
         Ok(await Mediator.Send(new CancelMyWithdrawalCommand { WithdrawalId = withdrawalId }, ct));
 
-    [HttpPost]
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyMoney)]
     public async Task<ActionResult<Guid>> SubmitCashDeposit(SubmitCashDepositCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
     [HttpPost]

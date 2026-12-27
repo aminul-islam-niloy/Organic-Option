@@ -5,6 +5,7 @@ using OrganicOption.Application.ApplicationLogic.IdentityLogic.Model;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
+using OrganicOption.Domain.Common;
 using OrganicOption.Domain.Entities;
 using OrganicOption.Domain.Enums;
 using OrganicOption.Shared.Enums;
@@ -46,25 +47,34 @@ public class LoginCommand : IRequest<IdentityResponseModel>
             if (!bool.TryParse(jwt.Claims.FirstOrDefault(c => c.Type == "email_verified")?.Value, out var verified) || !verified)
                 throw new UnAuthorizedException("Please verify your email address before signing in.");
 
+            return await OpenSessionAsync(_service, tokens, jwt, request.AppType, request.UserAgent, cancellationToken);
+        }
+
+        /// <summary>The same end of every sign-in, with a password or with a code: role, status, log, what the app needs.</summary>
+        internal static async Task<IdentityResponseModel> OpenSessionAsync(ICoreService service, TokenResult tokens, JwtSecurityToken jwt, AppType app, string? userAgent, CancellationToken cancellationToken)
+        {
             var roles = TokenRoles(jwt);
-            EnsureAppRole(request.AppType, roles);
+            EnsureAppRole(app, roles);
 
             var userId = Guid.Parse(jwt.Subject);
-            var profile = await ProfileSync.EnsureProfileAsync(_service.Context, userId, jwt, roles, cancellationToken);
+            var profile = await ProfileSync.EnsureProfileAsync(service.Context, userId, jwt, roles, cancellationToken);
             if (profile.Status != UserStatus.Active)
                 throw new ForbiddenException(ErrorMessages.AccountSuspended);
 
             profile.LastLoginAt = DateTimeOffset.UtcNow;
-            _service.Context.UserLoginLogs.Add(new UserLoginLog
+            // Keycloak knows this address only once it is confirmed.
+            if (profile.EmailVerifiedAt is null && profile.Email.Length > 0 && string.Equals(jwt.Claims.FirstOrDefault(c => c.Type == "email")?.Value, profile.Email, StringComparison.OrdinalIgnoreCase))
+                profile.EmailVerifiedAt = DateTimeOffset.UtcNow;
+            service.Context.UserLoginLogs.Add(new UserLoginLog
             {
                 Id = Guid.NewGuid(),
                 UserId = userId,
-                AppType = request.AppType,
-                IpAddress = _service.UserIPAddress,
-                UserAgent = request.UserAgent?.Length > 500 ? request.UserAgent[..500] : request.UserAgent,
+                AppType = app,
+                IpAddress = service.UserIPAddress,
+                UserAgent = userAgent?.Length > 500 ? userAgent[..500] : userAgent,
                 LoggedInAt = DateTimeOffset.UtcNow
             });
-            await _service.Context.SaveChangesAsync(cancellationToken);
+            await service.Context.SaveChangesAsync(cancellationToken);
 
             return new IdentityResponseModel
             {
@@ -72,7 +82,7 @@ public class LoginCommand : IRequest<IdentityResponseModel>
                 RefreshToken = tokens.RefreshToken,
                 ExpiresIn = tokens.ExpiresIn,
                 RefreshExpiresIn = tokens.RefreshExpiresIn,
-                LoginInfo = await ProfileSync.BuildLoginInfoAsync(_service.Context, profile, request.AppType, roles, cancellationToken)
+                LoginInfo = await ProfileSync.BuildLoginInfoAsync(service.Context, profile, app, roles, cancellationToken)
             };
         }
 
@@ -83,14 +93,17 @@ public class LoginCommand : IRequest<IdentityResponseModel>
         private async Task<TokenResult> SignInAsync(LoginCommand request, CancellationToken cancellationToken)
         {
             var name = request.UserName.Trim();
+            // BR-130: with the phone number of the account instead of the e-mail; staff keep the e-mail.
+            if (request.AppType != AppType.Admin && PhoneNumbers.Normalize(name) is { } phone)
+                name = await PhoneAccounts.Of(_service.Context, phone).Select(u => u.UserName).FirstOrDefaultAsync(cancellationToken) ?? name;
             try
             {
                 return await _identity.PasswordLoginAsync(name, request.Password, request.KeycloakClient(), cancellationToken);
             }
             catch (UnAuthorizedException)
             {
-                var email = name.ToLowerInvariant();
-                if (await _service.Context.UserProfiles.AnyAsync(u => u.Email == email && u.Status == UserStatus.Suspended, cancellationToken))
+                var known = name.ToLowerInvariant();
+                if (await _service.Context.UserProfiles.AnyAsync(u => (u.Email == known || u.UserName == known) && u.Status == UserStatus.Suspended, cancellationToken))
                     throw new ForbiddenException(ErrorMessages.AccountSuspended);
                 throw;
             }
@@ -241,7 +254,7 @@ public class RegisterCommand : IRequest<RegisterResponseModel>
                 throw new BadRequestException(ErrorMessages.EmailAlreadyExists);
 
             var locale = Locales.Normalize(request.Locale);
-            var newUser = new NewIdentityUser(email, request.FirstName.Trim(), request.LastName.Trim(), request.PhoneNumber, request.Password, locale);
+            var newUser = new NewIdentityUser(email, request.FirstName.Trim(), request.LastName.Trim(), PhoneNumbers.ForContact(request.PhoneNumber), request.Password, locale);
             Guid keycloakId;
             try
             {
@@ -267,13 +280,13 @@ public class RegisterCommand : IRequest<RegisterResponseModel>
                     Email = email,
                     FirstName = request.FirstName.Trim(),
                     LastName = request.LastName.Trim(),
-                    PhoneNumber = request.PhoneNumber,
+                    PhoneNumber = PhoneNumbers.ForContact(request.PhoneNumber),
                     Locale = locale,
                     Roles = RoleMap.ToFlag(request.AppType),
                     Status = UserStatus.Active
                 };
                 _service.Context.UserProfiles.Add(profile);
-                Onboarding.AddPendingProfile(_service.Context, profile, request.AppType, request.PhoneNumber);
+                Onboarding.AddPendingProfile(_service.Context, profile, request.AppType, PhoneNumbers.ForContact(request.PhoneNumber));
                 await _service.Context.SaveChangesAsync(cancellationToken);
             }
             catch
@@ -336,8 +349,10 @@ public class ForgotPasswordCommand : IRequest<bool>
         {
             // Same response whether or not the e-mail exists (no account enumeration).
             var email = request.Email.Trim().ToLowerInvariant();
-            var user = await _service.Context.UserProfiles.FirstOrDefaultAsync(u => u.Email == email && u.Status == UserStatus.Active, cancellationToken);
-            if (user is not null)
+            // An address that somebody added to a phone account counts only after it is confirmed: it may be mistyped and belong to a stranger.
+            var user = await _service.Context.UserProfiles.FirstOrDefaultAsync(u => u.Email == email && u.Status == UserStatus.Active
+                && (u.PhoneVerifiedAt == null || u.EmailVerifiedAt != null || u.UserName == u.Email), cancellationToken);
+            if (user is not null && email.Length > 0)
                 await _accountEmails.SendPasswordResetAsync(user, request.AppType, cancellationToken);
             return true;
         }
@@ -364,7 +379,7 @@ public class ResendVerificationCommand : IRequest<bool>
         {
             var email = request.Email.Trim().ToLowerInvariant();
             var user = await _service.Context.UserProfiles.FirstOrDefaultAsync(u => u.Email == email && u.EmailVerifiedAt == null, cancellationToken);
-            if (user is not null)
+            if (user is not null && email.Length > 0)
                 await _accountEmails.SendVerificationAsync(user, request.AppType, cancellationToken);
             return true;
         }
@@ -394,7 +409,9 @@ public class VerifyEmailCommand : IRequest<bool>
             var token = await _accountEmails.ConsumeAsync(request.Token, UserActionPurpose.VerifyEmail, cancellationToken)
                         ?? throw new BadRequestException("This verification link is invalid or has expired. Please request a new one.");
             var user = await _service.Context.UserProfiles.FirstAsync(u => u.Id == token.UserId, cancellationToken);
-            await _identity.SetEmailVerifiedAsync(user.Id, cancellationToken);
+            // Keycloak hears of the address of a phone account only now.
+            if (user.UserName == user.Email) await _identity.SetEmailVerifiedAsync(user.Id, cancellationToken);
+            else await _identity.SetEmailAsync(user.Id, user.Email, cancellationToken);
             user.EmailVerifiedAt = DateTimeOffset.UtcNow;
             await _service.Context.SaveChangesAsync(cancellationToken);
             return true;
@@ -613,6 +630,7 @@ internal static class ProfileSync
         {
             UserId = profile.Id,
             Email = profile.Email,
+            PhoneNumber = profile.PhoneNumber,
             FullName = profile.FullName,
             AvatarUrl = profile.AvatarUrl,
             Locale = profile.Locale,

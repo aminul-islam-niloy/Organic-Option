@@ -195,7 +195,7 @@ try:
     call("GET", "CustomerOrder/FrequentCategories", expect=401)
 
     # ------------------------------------------------------------------------------------------------ 1b. cancel request + rider cancel
-    print("== 1b. cancel request pauses dispatch; after a rider accepted only the rider can cancel (BR-02a, BR-45)")
+    print("== 1b. cancel request pauses dispatch; the customer may ask until goods leave a shop (BR-02a, BR-45)")
     o1b = place(qty=1)
     accept(o1b)
     offer = wait_for(lambda: current_offer(R1), 12)
@@ -216,10 +216,12 @@ try:
     rider_tok = R1 if current_offer(R1) else R2
     call("POST", f'RiderOffer/Accept/{again["offerId"]}', token=rider_tok)
     detail = call("GET", f'CustomerOrder/Get/{o1b["orderId"]}', token=C)
-    check("rider accepted -> customer can no longer cancel or request", detail["status"] == "rider_assigned"
-          and not detail.get("canCancel") and not detail.get("canRequestCancel"))
-    call("POST", "CustomerOrder/RequestCancel", {"orderId": o1b["orderId"], "reason": "Please cancel"}, token=C, expect=400)
-    step("cancel request after rider accepted refused (400)")
+    check("rider accepted -> the customer can still ask, not cancel", detail["status"] == "rider_assigned"
+          and not detail.get("canCancel") and detail.get("canRequestCancel"))
+    call("POST", "CustomerOrder/RequestCancel", {"orderId": o1b["orderId"], "reason": "Please cancel"}, token=C)
+    call("POST", "CustomerOrder/RequestCancel", {"orderId": o1b["orderId"], "reason": "Please cancel"}, token=C, expect=(400, 409))
+    call("POST", "FarmerOrder/AnswerCancel", {"shopOrderId": so1b["shopOrderId"], "approve": False, "note": "The rider is here"}, token=F)
+    check("declined -> the rider keeps the order", order_status(o1b["orderId"]) == "rider_assigned")
     act = call("GET", "RiderDelivery/Active", token=rider_tok)
     call("POST", "RiderDelivery/Cancel", {"deliveryId": act["deliveryId"], "reason": "items_lost"}, token=rider_tok, expect=400)
     step("items_lost before pickup refused (400)")
@@ -262,13 +264,33 @@ try:
     check("failure reported -> delivery_failed", order_status(o2["orderId"]) == "delivery_failed")
     check("realtime: customer + assigned rider got delivery_failed", status_event("customer", o2["orderId"], "delivery_failed") is not None
           and status_event("far", o2["orderId"], "delivery_failed") is not None)
-    call("POST", f'AdminOrder/Redispatch/{o2["orderId"]}', token=A)
+    call("POST", "AdminOrder/Redispatch", {"orderId": o2["orderId"]}, token=A)
     redo = wait_for(lambda: current_offer(R1) or current_offer(R2), 12)
     check("admin re-dispatch -> new offer", redo is not None and redo["orderId"] == o2["orderId"], "to " + ("near" if current_offer(R1) else "far") + " rider")
     rider_token = R1 if current_offer(R1) else R2
     call("POST", f'RiderOffer/Accept/{redo["offerId"]}', token=rider_token)
     so = next(i for i in call("POST", "FarmerOrder/GetAll", {"pageSize": 50}, token=F)["items"] if i["orderId"] == o2["orderId"])
     call("POST", f'FarmerOrder/Release/{so["shopOrderId"]}', token=F)
+    # BR-110: goods a rider could not deliver come back first; the same rider may try once more at once.
+    active = call("GET", "RiderDelivery/Active", token=rider_token)["deliveryId"]
+    call("POST", "RiderDelivery/ReportFailure", {"deliveryId": active, "reason": "Nobody at home"}, token=rider_token)
+    call("POST", "AdminOrder/Redispatch", {"orderId": o2["orderId"]}, token=A, expect=400)
+    step("another rider while the goods are not back refused (400)")
+    call("POST", "AdminOrder/Redispatch", {"orderId": o2["orderId"], "sameRider": True}, token=A)
+    check("the same rider goes again with the goods", order_status(o2["orderId"]) == "on_delivery")
+    call("POST", "RiderDelivery/ReportFailure", {"deliveryId": active, "reason": "Nobody at home again"}, token=rider_token)
+    check("the rider sees the goods to bring back", any(t["orderNo"] == o2["orderNo"] for t in call("GET", "RiderReturnTrip/Mine", token=rider_token)))
+    back = next(g for g in call("POST", "FarmerGoodsReturn/GetAll", {"pageSize": 50}, token=F)["items"] if g["orderNo"] == o2["orderNo"])
+    call("POST", "FarmerGoodsReturn/Confirm", {"id": back["id"], "canBeSold": True}, token=F)
+    call("POST", "FarmerGoodsReturn/Confirm", {"id": back["id"], "canBeSold": True}, token=F, expect=(400, 404, 409))
+    call("POST", "AdminOrder/Redispatch", {"orderId": o2["orderId"], "payRider": True}, token=A)
+    third = wait_for(lambda: current_offer(R1) or current_offer(R2), 25)
+    check("goods back -> a rider is searched again", third is not None and third["orderId"] == o2["orderId"])
+    rider_token = R1 if current_offer(R1) else R2
+    call("POST", f'RiderOffer/Accept/{third["offerId"]}', token=rider_token)
+    call("POST", f'FarmerOrder/Release/{so["shopOrderId"]}', token=F)
+    paid = sql(f"""select count(*) from finance."WalletTransactions" where "Type"='trip_pay' and "Description" like '%{o2["orderNo"]}%'""")
+    check("two failed trips, each paid once by the platform (BR-111)", paid == "4", paid)  # one row for the rider and one for the platform each
     active = call("GET", "RiderDelivery/Active", token=rider_token)["deliveryId"]
     call("POST", "RiderDelivery/Confirm", {"deliveryId": active, "otp": code_of(active)}, token=rider_token)
     check("delivered after re-dispatch", order_status(o2["orderId"]) == "delivered")
@@ -345,9 +367,10 @@ try:
     check("settings", len(call("GET", "AdminSettings/GetAll", token=A)) > 0)
     check("delivery charge rules", len(call("GET", "AdminSettings/DeliveryChargeRules", token=A)) > 0)
     opts = {o["name"]: o["items"] for o in call("GET", "Lookup/Options?names=blog_category")}
+    cover = json.loads(sql("""select json_agg("CoverImageUrl") from content."BlogPosts" where "CoverImageUrl" is not null""") or "[]")[0]  # a picture is required (BR-119)
     blog = call("POST", "AdminContent/UpsertBlog", {"titleEn": f"Edge blog {stamp}", "summaryEn": "Summary", "contentEn": "Body text for the edge blog.",
                                                    "category": opts["blog_category"][0]["value"], "audience": "all",
-                                                   "status": "published"}, token=A)
+                                                   "status": "published", "coverImageUrl": cover}, token=A)
     check("blog published -> public list", any(b["id"] == blog for b in call("POST", "PublicContent/Blogs", {**paged, "pageSize": 50})["items"]))
     call("POST", f"AdminContent/DeleteBlog/{blog}", token=A)
     check("blog deleted -> gone from public list", all(b["id"] != blog for b in call("POST", "PublicContent/Blogs", {**paged, "pageSize": 50})["items"]))

@@ -1,3 +1,4 @@
+using OrganicOption.Application.ApplicationLogic.AdminLogic;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -273,6 +274,8 @@ public class ReviewManualPaymentCommand : IRequest<ManualPaymentReviewResult>
                             new object?[] { amount, one.OrderNo }, "/wallet", nameof(Order), one.Id), cancellationToken);
                 }
             }
+            _service.LogAdmin(request.Confirm ? AdminLogKind.PaymentConfirmed : AdminLogKind.PaymentRejected, string.Join(", ", orders.Select(o => o.OrderNo)), nameof(Payment), payment.Id,
+                payment.Amount, note: request.Reason?.Trim());
             await context.SaveChangesAsync(cancellationToken);
             return (new ManualPaymentReviewResult
             {

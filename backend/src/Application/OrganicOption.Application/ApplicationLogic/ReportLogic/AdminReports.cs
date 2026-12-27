@@ -11,6 +11,10 @@ public class GetAdminReportQuery : ReportRequest, IRequest<ReportModel>
 {
     /// <summary>Only this shop: orders, sales by product, product list, complaints.</summary>
     public Guid? ShopId { get; set; }
+    /// <summary>Only for "all money" (BR-125): the same filters as the page.</summary>
+    public WalletTransactionType? MoneyType { get; set; }
+    public WalletOwnerType? MoneyOwner { get; set; }
+    public string? MoneySearch { get; set; }
 
     public class Handler : IRequestHandler<GetAdminReportQuery, ReportModel>
     {
@@ -128,6 +132,18 @@ public class GetAdminReportQuery : ReportRequest, IRequest<ReportModel>
                     return await ReportSources.WithdrawalsAsync(context, request, table, null, null, table.Text("Shops and riders", "দোকান ও রাইডার"), null, cancellationToken);
                 case ReportKind.CashDeposits:
                     return await ReportSources.CashDepositsAsync(context, request, table, null, table.Text("All riders", "সব রাইডার"), null, cancellationToken);
+                case ReportKind.AllMoney:
+                {
+                    var found = await WalletLogic.AllMoney.FilterAsync(context, request.MoneyType, request.MoneyOwner, null, request.Start, request.End, request.MoneySearch, cancellationToken);
+                    var rows = await WalletLogic.AllMoney.ToModels(found.OrderBy(x => x.OccurredAt).ThenBy(x => x.Id), context).Take(request.MaxRows + 1).ToListAsync(cancellationToken);
+                    await WalletLogic.AllMoney.CompleteAsync(context, rows, table.Bangla, cancellationToken);
+                    table.Column("Time", "সময়", ReportColumnType.DateTime).Column("Whose", "কার").Column("App", "অ্যাপ").Column("Type", "ধরন").Column("Order", "অর্ডার").Column("Details", "বিবরণ")
+                        .Column("In", "জমা", Money, total: true).Column("Out", "খরচ", Money, total: true).Column("Balance", "ব্যালেন্স", Money).Column("Cash", "নগদ", Money, total: true);
+                    foreach (var r in rows)
+                        table.Row(r.OccurredAt, r.OwnerUserId is null ? table.Text("Platform", "প্ল্যাটফর্ম") : r.OwnerName, table.Label(r.OwnerType), table.Label(r.Type), r.OrderNo, r.Description,
+                            r.Amount > 0 ? r.Amount : null, r.Amount < 0 ? -r.Amount : null, r.BalanceAfter, r.CashInHandChange != 0 ? r.CashInHandChange : null);
+                    return table.Fact("Entries", "এন্ট্রি", Math.Min(rows.Count, request.MaxRows), Number).Build(table.Text("All wallets", "সব ওয়ালেট"), null);
+                }
                 case ReportKind.OrderSlip:
                     return await ReportSources.OrderSlipAsync(table, context.Orders.Where(o => o.Id == request.OrderId), null, cancellationToken);
                 default:

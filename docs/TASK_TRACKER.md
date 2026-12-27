@@ -33,7 +33,7 @@ scripts (about 1,250 checks; after them only the texts of wallet entries and one
 delivery, parts of an order, work without internet, proof by code or photo, hub shops, rewards, payout day). **Left:** one card payment that succeeds (BE-060,
 FE-026: a person types the test card), the Android build (OI-07, FE-036, FE-031h: later, owner), new keys and passwords before production (OPS-004).
 
-## Status snapshot (2026-12-25)
+## Status snapshot (2026-12-27)
 
 **Numbers of the day:** `python scripts/tracker_status.py` counts the rows below (by area and priority) and lists what is
 open; `--short`, `--area rq`, `--status todo`, `--priority P1`, `--md`, `--json`. The table here is the estimate by screens.
@@ -49,7 +49,7 @@ for the items finished since, not re-scored screen by screen.
 | Area | Built | Checked live | Basis | Main open items |
 |---|---|---|---|---|
 | Foundation (solution, DB, Keycloak, storage, worker, local stack, road router) | ~95 % | ~95 % | 14 of 16 rows ✅ | OPS-004 rotate legacy secrets (owner) |
-| Backend API + worker | 100 % | 99 % | 135 rows: 133 ✅ · 1 🧪 · 1 ⏸ (2026-12-25) | one card payment that succeeds (BE-060); refunds of card payments stay manual (BE-094) |
+| Backend API + worker | 100 % | 99 % | all rows ✅ except 1 🧪 and 1 ⏸ (2026-12-27) | one card payment that succeeds (BE-060); refunds of card payments stay manual (BE-094) |
 | Customer app | ~96 % | ~93 % | 20 screens; the open ones of 2026-12-22 are done | paid page after a real card payment (FE-026) |
 | Farmer app | ~97 % | ~94 % | 20 screens + complaints + insights | a real block by an admin seen from the farmer side |
 | Rider app | ~97 % | ~95 % | 18 screens; work without internet, several orders at once and offer history added 2026-12-25 | background location (phone build) |
@@ -57,6 +57,7 @@ for the items finished since, not re-scored screen by screen.
 | Planned new features (RQ list) | 100 % | 100 % | 23 rows ✅ (2026-12-25) | — |
 | **Improvements of 2026-12-25** (order by distance, weather, help page, chat bubble, digits) | 100 % | 100 % | 11 rows ✅: BE-150, BE-151, FE-084…091, DATA-01 | — |
 | **New wishes of 2026-12-25** (shared delivery, work without internet, answers of the owner) | 100 % | 100 % | BE-145…149, BE-155…162, FE-077…082, FE-098…105 ✅ | a look on a real phone (camera, storage, touch) |
+| **Next features** (owner 2026-12-25: phone sign-in, SMS, safety of money, uploaded files) | 100 % | 100 % | 20 rows ✅ (2026-12-27): BE-163…173, FE-106…108, SEC-003…007, OPS-010 | a real SMS provider (OD-11); place of the pictures (OD-15) |
 | Owner instructions OI-01…OI-22 | — | — | 21 ✅ · 1 ⏸ (2026-12-25) | OI-07: only the Android build |
 | **Whole product (to launch)** | **~99 %** | **~97 %** | same weights as before; the scores of customer, farmer and admin app are those of 2026-12-24 | no data migration: new development (owner) |
 
@@ -77,6 +78,17 @@ for the items finished since, not re-scored screen by screen.
 - **2026-12-24, third part** (three agents, allowed by the owner for this session): request orders (BR-46), delivery times and
   pre-order (BR-91), featured shops (BR-90), further-item saving and live charge (BR-89), past offers, claims report; migrations
   024–026; scripts `e2e_order_requests.py`, `e2e_shop_extras.py`, `e2e_slots.py`; doc `04-business-logic/05-order-cycle.md`.
+- **2026-12-27, second part:** all open rows built and tested (money safety, phone sign-in, SMS, private pictures, virus scan, limits, backup, server
+  settings). Left: four rows that need a person (BE-060, FE-026, FE-031h, FE-036) and three postponed ones (OI-07, OPS-004, BE-098).
+
+### Tests that need a person (2026-12-27)
+
+1. **Card payment** (BE-060, FE-026): in the customer app order something for more than ৳100, choose card, and pay on the page of Stripe with the test
+   card 4242 4242 4242 4242, any date in the future, CVC 123. Expected: the page of the order says "paid", and the admin sees the payment under Payments.
+2. **Push message on a real phone** (FE-036): needs the Android build. Sign in, allow messages, close the app, let another account order something.
+   Expected: the phone rings, and a tap opens the order.
+3. **Location of the rider in the background** (FE-031h): needs the Android build. Start a shift, accept a delivery, lock the phone and move about 500 m.
+   Expected: the customer's map goes on moving; after the end of the shift nothing is sent.
 
 ## Owner instructions 2026-12-22 — priority list (kept up to date)
 
@@ -114,6 +126,7 @@ Status as above; "Who": **me** = main session, **agent:x** = running agent.
 |---|---|---|---|---|
 | DOC-001…008 | Project understanding, architecture, auth, database, business logic (4 apps), frontend, migration, API docs | P0 | ✅ | `docs/` |
 | DOC-009 | CLAUDE.md + backend/frontend skills | P0 | ✅ | `.claude/skills/*` |
+| DOC-010 | Full flow for every role with diagrams, in easy English, checked against the code (2026-12-26); 12 open points G1–G12 wait for the owner | P1 | ✅ | `docs/business/organic-option-full-flow.html` |
 | OPS-001 | Legacy MVC app moved to `legacy/OrganicOption.Mvc` | P0 | ✅ | reference only |
 | OPS-003 | Keycloak realm builder (CodePack pattern); official image, no custom theme | P0 | ✅ | separate repo `D:\Web Application\keycloak` |
 | OPS-005 | Install PostGIS 3.7 on local PostgreSQL 18 | P0 | ✅ | installed 2026-11-23 (checksum verified) |
@@ -522,6 +535,107 @@ Rule BR-105. Nobody chosen: the list goes to the shops nearby, as before.
 | BE-162 | Texts of wallet entries in the language of the reader ("Withdrawal via Cash" was English in the Bangla app); "bKash" and "Bank transfer" instead of the names in the code | P2 | ✅ | me | found 2026-12-25 in Chrome; 15 unit tests; wallet of a farmer looked at live in both languages. Texts typed by an admin stay as written |
 | FE-105 | Phone, order list: a long payment status ("Refund pending") was cut, now it goes to a second line. Admin: the badge "99+" covered the word "Notifications" | P3 | ✅ | me | found 2026-12-25 in Chrome while doing OI-07; looked at in both languages, the longest status fits on one line |
 
+## Owner request 2026-12-25 — next features: phone sign-in, SMS, safety of money, uploaded files (built 2026-12-27)
+
+The owner asked for all of them on 2026-12-27. Rules: BR-121 … BR-131. Questions OD-11 … OD-17 at the end of this file: five have a default, OD-11 (SMS provider)
+and OD-15 (place of the pictures) are still open and do not stop the development.
+
+**Check of the money, 2026-12-25** (code read; local database read with SQL, nothing changed). Result: no taka is missing.
+
+- Balances change in one place only (`WalletLedger`), and every change writes an entry with the new balance in the same save.
+- 377 wallets, 1,263 entries: every balance and every cash in hand is the sum of its entries.
+- 240 delivered orders: what the customer paid = farmer + commission + delivery charge, less a coupon of the platform; no difference.
+- 240 paid orders: payments and wallet part = order total. Cash collected by riders = cash of their deliveries (৳68,421).
+- Every paid withdrawal and confirmed cash deposit has exactly one entry; requests that were not paid have none.
+- Prices, discounts, flash sale and coupon are counted by the API; an app cannot send a price. A rider who types another cash amount than the order says is refused.
+- Weak points found are the rows BE-167 … BE-172 below.
+
+| ID | Task | Pri | Status | Who | Notes |
+|---|---|---|---|---|---|
+| BE-163 | Account with a phone number, e-mail optional, for customer, farmer and rider: number saved in one form (+8801…), checked by a code, one account per number | P1 | ✅ | me | BR-130: one form `+8801…`, one confirmed number per account, accounts in Keycloak without e-mail, migration PhoneAndSms (042). 17 integration tests; live 2026-12-27 (`e2e_phone.py account`, 21 checks) |
+| BE-164 | Sign in with a code by SMS (OTP); the same code for a forgotten password and for a new number | P1 | ✅ | me | BR-130: sign in, register, forgotten password and new number with a code; two own Keycloak clients (7 and 30 days). Live 2026-12-27 (`e2e_phone.py account`) with the test sender; no real phone yet, because the provider is open (OD-11) |
+| BE-165 | Sending SMS: one interface for the provider, a test sender for local work, queue with new tries in the worker, list of sent messages with state and cost, monthly limit | P1 | ✅ | me | BR-131: `ISmsSender`, test sender into Mailpit, queue in the worker (1, 5, 30 minutes), list with cost, monthly limit. Live 2026-12-27. **For real phones the owner must choose a provider (OD-11)**; how to connect it: docs/10-server.md |
+| BE-166 | SMS for important messages: order confirmed, new order for the shop, order cancelled, delivered with the amount, withdrawal paid, account approved or suspended | P1 | ✅ | me | BR-131: order confirmed, new order, withdrawal paid are on; cancelled, delivered, account are off (OD-12). Live 2026-12-27 (`e2e_phone.py orders`, 11 checks: farmer, customer, choice "never", Bangla text) |
+| FE-106 | Customer, farmer and rider app: register and sign in with phone or e-mail, field for the code with a countdown for a new one, change the number in the profile | P1 | ✅ | me | Seen 2026-12-27: customer app on a computer (English) and at phone size (Bangla) from the registration to the new password; farmer and rider app at phone size (Bangla) from the registration to the first page |
+| FE-107 | Admin: SMS settings (kinds, limits) and the list of sent SMS with cost; people choose SMS in their notification settings | P2 | ✅ | me | Settings, tab SMS: number and cost of the month, limit, list with filters; switches in the settings; choice of the person in the notification settings. Seen 2026-12-27 in both languages |
+| BE-167 | Withdrawal: hold the money from the request on, so it cannot be used or taken twice | P1 | ✅ | me | Done with BR-114 (2026-12-27): the amount leaves the balance with the request (`HeldAt`), reject and cancel give it back. Integration tests, live `e2e_open_points.py` |
+| BE-168 | The database refuses the same booking twice; corrections and cash netting by an admin carry their own number, so a double click counts once | P1 | ✅ | me | BR-121: every wallet entry has a key of its event, unique in the wallet; corrections and netting carry the number of the opened form. Migration MoneySafety (041). Integration tests; live 2026-12-27 (all money scripts, then the money check: 0 differences) |
+| BE-169 | Wallet entries can never be changed or deleted, not even with SQL; mistakes are corrected with a new entry | P1 | ✅ | me | BR-121: database triggers refuse UPDATE, DELETE and TRUNCATE on wallet entries and on the work log. Integration tests; the triggers are in the running database and in the restored backup |
+| BE-170 | Money check every night in the worker (the checks listed above), result saved, message to the admins when one taka differs | P1 | ✅ | me | BR-122: job `finance.money_check` after 2:00 at night, nine checks in one SQL statement, results kept 90 days, message to the admins. Integration tests; live 2026-12-27: 473 wallets, 1,686 entries, 291 orders, 0 differences |
+| BE-171 | Two people for risky money work: whoever approves a withdrawal does not mark it paid; a correction above a limit needs a second super admin; log of all money work and changed settings (who, when, old and new value) | P1 | ✅ | me | Part 1: BR-115. Part 2: BR-123, a correction from ৳1,000 (setting) waits for a second super admin; BR-124, log of money work and settings. Integration tests; the log was seen in the admin app 2026-12-27 with the entries of the live scripts. A correction with two real people was only tested by integration tests |
+| BE-172 | Two deliveries that end at the same moment both write to the platform wallet: try again automatically | P2 | ✅ | me | BR-121: the wallet row is locked, and a collision is tried again up to four times. Integration tests 2026-12-27 (deliveries at the same moment, all booked) |
+| BE-173 | All money in one place for the admin: every entry of all wallets with filter (kind, person, order, date) and totals; money in, shops' part, riders' part, platform, coupons and bonuses, refunds, withdrawals, cash with riders, what we owe | P1 | ✅ | me | BR-125: `AdminFinance/AllMoney`, `MoneySummary`, report `all_money` (CSV, PDF). Integration tests; seen in the admin app 2026-12-27 with real entries |
+| FE-108 | Admin: page "All money" from BE-173 with export and a way to the order or payment; dashboard cards for money owed, refunds waiting and the result of the nightly check | P1 | ✅ | me | Finance has the tabs All money, Corrections, Money check and Work log, the dashboard three new cards (owed, refunds waiting, money check). Seen 2026-12-27 on a computer in English and Bangla |
+| SEC-003 | Write pictures of support, complaints, profiles and delivery proofs new, as is done for products, shops and news | P1 | ✅ | me | BR-126: all pictures are written new, also certificates sent as pictures. Integration tests; live 2026-12-27 (`e2e_pictures.py`, `e2e_support.py`, `e2e_complaints.py`) |
+| SEC-004 | Pictures of support and complaints in the private bucket | P1 | ✅ | me | BR-126: private bucket; the API gives a signed link that works one to two hours. Integration tests; live 2026-12-27; the 39 old local pictures were moved to the private bucket |
+| SEC-005 | Virus scan of uploaded files before they are saved (for example ClamAV) | P2 | ✅ | me | BR-126: PDF certificates go through ClamAV (`VirusScan` settings), PDFs with programs inside are refused, without an answer of the scanner no PDF is taken. Live 2026-12-27 with a real ClamAV and the EICAR test virus (`e2e_virus.py`); the full virus list was not loaded |
+| SEC-006 | Before production: HTTPS only, security headers, API page (Swagger) off, no localhost addresses allowed, address of the proxy set so that the limits count real visitors | P1 | ✅ | me | Security headers, `ProductionCheck` (the API does not start in Production with local settings), `appsettings.Production.json`, proxy setting, docs/10-server.md. Integration tests; a real server does not exist yet |
+| SEC-007 | Own limits for uploads, coupon codes and withdrawal requests | P2 | ✅ | me | BR-128: 100 uploads and 10 requests for money in 10 minutes, a pause after 10 different wrong coupon codes. Integration tests; live 2026-12-27: the 11th wrong code and the 11th request for money had to wait |
+| OPS-010 | Pictures on the server: both buckets, daily backup of database and pictures, picture address from a setting | P1 | ✅ | me | BR-127: addresses are stored without the server name. BR-129: daily backup by the worker and `restore-files`. Live 2026-12-27: the dump restored into an empty database with the same numbers, 1,098 of 1,098 files put back into an empty storage. Guide: docs/10-server.md |
+
+## Owner request 2026-12-27 — 15 wishes and the open points G1–G12
+
+The owner asked for the recommended rule for each open point of `docs/business/organic-option-full-flow.html`, part 18, and for the 15 requests below.
+
+| ID | Task | Pri | Status | Who | Notes |
+|---|---|---|---|---|---|
+| BE-175 | Goods on their way back (G1, G2, G6): one record per trip for an approved return and for goods of a failed or cancelled delivery; a rider brings them, the shop confirms, only then the stock goes up | P1 | ✅ | me | BR-110, table `GoodsReturns`, controllers `FarmerGoodsReturn`, `RiderReturnTrip`, `AdminGoodsReturn`. Integration tests and live 2026-12-27: `e2e_scenarios.py` (77 steps, goods of a failed delivery), `e2e_complaints.py` (46 steps, return of a customer) |
+| BE-176 | Pay the rider for a failed trip that was not their fault (G3) | P1 | ✅ | me | BR-111, setting `Rider.FailedTripPercent` 50 %, ledger type `trip_pay`. Integration tests and live 2026-12-27 (`e2e_scenarios.py`: two failed trips, each paid once) |
+| BE-177 | A rider who accepted but does not move (G4): reminder, alert, admin gives the order to another rider | P1 | ✅ | me | BR-112: reminder after 20 min, admins after 40 min. Live 2026-12-27: `e2e_open_points.py` (another rider) and `e2e_work_reminders.py` (both reminders sent by the running worker, the times set back by the script) |
+| BE-178 | Reminder for work that waits too long for the admin or farmer (G5) | P1 | ✅ | me | BR-113: `Work.ReminderHours` 24. Live 2026-12-27 (`e2e_work_reminders.py`): one message to the admins about 32 waiting things, and the shop is reminded of a complaint it has not answered |
+| BE-179 | Customer can ask to cancel until the goods leave the shop (G7) | P1 | ✅ | me | BR-02a changed. Integration tests and live 2026-12-27 (`e2e_scenarios.py`, 77 steps) |
+| BE-180 | Customer can take refund money out of the wallet, bonuses stay for orders (G8) | P1 | ✅ | me | BR-118. Live 2026-12-27 (`e2e_open_points.py`): the money leaves the balance with the request, cancelled = it is back; e2e_rewards for bonuses. The part that stays for orders: unit and integration tests (BE-193) |
+| BE-181 | Start values for new shops and riders so that the platform earns (G10); signed agreements stay | P1 | ✅ | me | Commission 5 %, rider share 80 % for new accounts only. Live 2026-12-27 (`e2e_open_points.py`): a new shop and a new rider get these values |
+| BE-182 | Admin invites a farmer or rider by e-mail (request 1, G11) | P1 | ✅ | me | `AdminUser/InvitePartner`, link valid 48 h. Live 2026-12-27 (`e2e_open_points.py`): account with the role, mail with the link arrives, the same e-mail again is refused |
+| BE-183 | Card refund with one button through Stripe (G12) | P1 | ✅ | me | Live 2026-12-27 in Stripe test mode: ৳650 refunded once with the button, second press refused, Stripe shows one refund. The test card was charged through the Stripe API (its payment page did not load in the test browser on the slow connection), so paying on that page is still the open test of BE-060 |
+| BE-184 | Certificates of a product or shop: picture, PDF or link with QR code, checked by an admin, badge for customers (requests 3 and 13) | P1 | ✅ | me | BR-116. Live 2026-12-27 (`e2e_open_points.py`): hidden until checked, badge and link afterwards, a change needs a new check |
+| BE-185 | Banner picture of a sale campaign (request 5) | P2 | ✅ | me | Integration tests green; upload live 2026-12-27 (`seed_demo_extras.py`), the banner is shown on the customer's sale page (1600 × 500) |
+| BE-186 | Product description with simple formatting, limit shown (request 13) | P2 | ✅ | me | 4,000 characters, small Markdown. Live 2026-12-27: 4,001 characters are refused (`e2e_open_points.py`), editor tried in the browser |
+| BE-187 | Change NID or licence after the approval: goes to the admin, the old one counts until then (request 2) | P1 | ✅ | me | BR-117. Live 2026-12-27 (`e2e_open_points.py`): the old NID counts until the admin says yes |
+| BE-188 | Shop pages list only the categories the shop sells (request 13) | P2 | ✅ | me | Live 2026-12-27: `PublicShop/Categories` of a shop with 4 kinds of goods gives these 4 of the 12 categories, hidden products do not count |
+| BE-189 | Shop has 30 minutes to accept (request 15); a further order only when it lies on the way | P1 | ✅ | me | 30 min; detour at most 2 km, no address behind the shop. Live 2026-12-27 (`e2e_same_way.py` 11 checks), integration tests |
+| BE-190 | Demo shops in the districts of Bangladesh instead of suspended test shops (request 2) | P2 | ✅ | me | `seed_district_shops.py` run twice 2026-12-27: 256 old test shops are now shops in all 64 districts (4 each) with 1,262 products and pictures, 272 active shops in all; the API finds them by place. 86 test shops stay suspended (no signed agreement or one shop too many) |
+| BE-191 | Pay the shop for goods a rider lost or brought back spoiled (found while writing BR-110; no tool for it yet, an admin can adjust the wallet by hand) | P2 | ✅ | me | New rule BR-120; the platform pays the shop, an admin decides (`AdminGoodsReturn`, tab "Lost or spoiled"), migration 040. 7 integration tests; live 2026-12-27 (`e2e_open_points.py`, 39 checks); decided on the screen, the shop reads the amount |
+| BE-192 | Comments on articles: anybody may write, guests wait for a check, the team answers (BR-119); every article needs a picture (asked during the work) | P1 | ✅ | me | BR-119. Live 2026-12-27 (`e2e_open_points.py`): customer comment shown at once, guest comment waits, answer of the team, delete |
+| BE-193 | 13 faults found by a review of the new money and stock code (2026-12-27): same rider again although one shop has its goods back; bonus could be paid out; send out again in two steps; stock after spoiled or lost goods; two admins decide one complaint; return trip for ৳0; trip pay lost or doubled by "arrange"; approval of data nobody saw; private data of the customer to shops and riders; closing an account with money on its way; vehicle check at the start of a shift; small races | P1 | ✅ | me | None of them had happened in the local data. Fixed 2026-12-27, each with a test: 422 unit and 135 integration tests green; live again: open_points 32, complaints 46, payments 14, offline_sync 35, bkash 58, shared_delivery 24 |
+| FE-110 | Way back of goods in the admin, rider, farmer and customer app | P1 | ✅ | me | Clicked through 2026-12-27: customer return with rider, brought by the customer, and spoiled goods (customer, rider, farmer, admin); "the shop fetches them" seen with made-up data only |
+| FE-111 | "Create account" in the farmer and rider app; "Add farmer / rider" in the admin app (request 1) | P1 | ✅ | me | Seen 2026-12-27: "New farmer or rider" in the admin app, "Create account" on both login pages up to the first sign-in |
+| FE-112 | Admin: what "waiting for check" means, certificates to check, why the platform balance is below zero (requests 1 and 3) | P2 | ✅ | me | Built; seen in a browser 2026-12-27 (desktop 1366 px, English), no errors. The text under the platform balance explains the minus |
+| FE-113 | Admin prices page is empty while customers see prices (request 4) | P1 | ✅ | me | Built; seen in a browser 2026-12-27 (desktop 1366 px, English), no errors: opens on the newest day with prices |
+| FE-114 | All windows wide instead of long, no coloured top edge; campaign banner (request 5) | P1 | ✅ | me | Seen 2026-12-27: 14 windows of the admin and farmer app are 720 or 1,080 px wide and lower than wide; the 5 windows of the rider app fit a phone (390 px) |
+| FE-115 | Times with AM and PM everywhere (request 6) | P1 | ✅ | me | Seen 2026-12-27: sale and campaign windows with hour, minute, AM/PM; 165 unit tests pass |
+| FE-116 | Admin tabs do not cut the last status on a small laptop (request 7) | P1 | ✅ | me | Built; seen in a browser 2026-12-27 (desktop 1366 px, English), no errors: all nine tabs of the orders page are visible, the last ones go to a second row |
+| FE-117 | Own list: the distance of the top bar is used (request 8) | P2 | ✅ | me | Seen in a browser 2026-12-27: the 5 km of the top bar are chosen; 1 km reaches no shop, 10 km two, 30 km four; list sent with 10 km |
+| FE-118 | Pictures of the payment ways: taka notes, Visa, Mastercard, bKash, Nagad, banks (request 9) | P2 | ✅ | me | Built; seen in a browser 2026-12-27 on a computer (1366 px), no errors: taka note, Visa, Mastercard, bKash, Nagad, Rocket, bank in the accept window |
+| FE-119 | Order tracking: road route, phone number on the call button, square buttons, recent orders on the right (request 10) | P1 | ✅ | me | Seen 2026-12-27 with a delivery on the way in Dhaka: the line follows the real roads for the customer and the rider; phone number on the call button, square tiles, recent orders. The road router (OSRM) now reads its data from the disk (`--mmap`): 5 MB of memory instead of 1.3 GB |
+| FE-120 | Home: three cards with drawings and square corners (request 11) | P2 | ✅ | me | Built; seen in a browser 2026-12-27 on a computer (1366 px), no errors |
+| FE-121 | Accepting an offer with the wallet spins without end (request 12) | P0 | ✅ | me | Cause: Ionic detaches the page that is left, so the window did not update any more; fixed in `sheet.component.ts`. Checked in a browser 2026-12-27 with two offers (cash; cash with a part from the wallet): the order opens after about 0.5 s, the window is gone, also after going back |
+| FE-122 | Farmer products: filter by own categories, wider window, editor, certificate (request 13) | P1 | ✅ | me | Clicked through 2026-12-27: category filter with counts, editor (heading, bold, list, preview, counter), certificates with picture and link |
+| FE-123 | More page of farmer and rider over the full width in two columns (request 14) | P2 | ✅ | me | Built; seen in a browser 2026-12-27 on a computer (1366 px), no errors in both apps |
+| FE-124 | Notifications page in the admin app, like the one of the customer app (asked during the work) | P1 | ✅ | me | Built; seen in a browser 2026-12-27 (desktop 1366 px, English), no errors |
+| FE-125 | Dashboards of the admin and the farmer with pie, line and bar charts beside the number cards (asked during the work) | P1 | ✅ | me | Built; seen in a browser 2026-12-27 on a computer (1366 px), no errors: charts on the admin and the farmer dashboard |
+| FE-126 | Customer: page with all categories as pictures in sections, opened from "Categories" in the top bar; the menu cards of the top bar without round corners (asked during the work) | P1 | ✅ | me | Built; seen in a browser 2026-12-27 on a computer (1366 px), no errors |
+| FE-127 | Articles: picture required in the editor, square cards with a thumbnail, full-page article with comments, admin page for comments and answers (asked during the work) | P1 | ✅ | me | Clicked through 2026-12-27: list, article, comments of a customer and a guest, the admin shows and answers them |
+| FE-128 | Cards without round corners in the farmer and rider app (weather, more, shift …) and on the product page of the customer app (asked during the work) | P1 | ✅ | me | Built; seen in a browser 2026-12-27 on a computer (1366 px), no errors |
+| FE-129 | Product page: no "more from this shop" tab; three full rows with arrows: more from this shop, the same in other shops, last viewed (favourites when nothing was viewed) (asked during the work) | P1 | ✅ | me | Seen 2026-12-27 on phone and computer: three rows, "You looked at these" with the newest first |
+| FE-130 | Pages of the footer (about, delivery, terms …): full width without the card in the middle, a drawing on every page (asked during the work) | P1 | ✅ | me | Built; seen in a browser 2026-12-27 on a computer (1366 px), no errors, in Bangla |
+| FE-131 | Pages the account mails lead to, in all four apps: confirm e-mail, choose a new password (also the invitation of staff, farmers and riders), forgot password, send the confirmation again; links on the login page | P1 | ✅ | me | Found 2026-12-27 while registering on the screen: the API sent these links (BE-023, BE-028, the invitation of G11) but no app had a page for them. Clicked through in farmer (en), rider and customer (bn, 390 px): register, new link, old link refused, confirm, forgot, new password, sign in; admin app: forgot and new password. API: e2e_accounts links 22, password 12, users 33 |
+| FE-132 | "Write to us" as a long panel at the right side with smaller text and tabs; the hint of the date field in the product window of the farmer is readable (owner 2026-12-27) | P2 | ✅ | me | `oo-sheet [side]` and `oo-date-field`. Seen in a browser 2026-12-27 |
+| FE-133 | Icons and colours for the newest messages (money check, correction, backup, SMS limit) | P3 | ✅ | me | found by the unit test 2026-12-27; 165 of 165 pass |
+| DOC-011 | Ten names for the business with free domains (owner 2026-12-27) | P2 | ✅ | me | `docs/business/business-name-suggestions.txt`; the choice is the owner's. Trademark and Facebook are not checked |
+
+
+## Owner request 2026-12-26 — look at the four apps in visible Chrome
+
+One whole order in desktop view, English, finished builds of 2026-12-25: OO-261226-001000, ৳122, cash on delivery (customer → farmer → rider →
+code → delivered). Wallets are right: farmer +৳72 (0 % commission agreed), rider +৳50 and ৳122 cash. 54 pages opened (customer 13, farmer 11,
+rider 8, admin 22): no error, no raw text, none wider than the screen. The road router was off, so the maps show straight lines.
+
+| ID | Task | Pri | Status | Who | Notes |
+|---|---|---|---|---|---|
+| BE-174 | A call that the browser breaks off while it is still sending is logged as an error with status 500; it should be 499 like the other cancelled calls | P3 | ✅ | me | `ExceptionHandlerMiddleware.BrokenOff`; unit test 2026-12-27 |
+| FE-109 | A product without a picture: empty box in the customer's order and in the admin's order list and order window; the cart shows a leaf there | P3 | ✅ | me | A leaf in all empty picture boxes of the customer, farmer and admin app. Seen 2026-12-27: customer's order, admin order list and order window |
+
 ## Owner request 2026-12-08 — request order (RQ-09, plan only, rule draft BR-46)
 
 The customer writes their own list — product name, quantity, unit, the price they expect — without picking products
@@ -579,3 +693,10 @@ Dropped by the owner on 2026-12-22: Organic Option is new development — there 
 | OD-8 | Is the customer's expected price binding, or only a guide for the shop's quote? | Guide only; the accepted quote's prices are final |
 | OD-9 | Delivery estimate before a shop is known: a range (nearest … farthest shop in the radius) or one number? | Range, final charge from the quoting shop's distance |
 | OD-10 | Can a guest get the estimate, and can a request mix shops (split like the cart)? | Guest estimate yes, submit needs login; one shop per accepted quote (no split in v1) |
+| OD-11 | Which SMS provider for Bangladesh, which sender name, and how much money a month? | open; built with a test sender until then |
+| OD-12 | Which messages go out by SMS (each one costs money)? | order confirmed, new order for the shop, withdrawal paid; only to people without e-mail or push |
+| OD-13 | From which amount does a correction need a second super admin? | ৳1,000 |
+| OD-14 | Virus scan from the start, or only when PDF files are allowed? | only when PDF files are allowed |
+| OD-15 | Where are the pictures kept in production: own server (SeaweedFS) or a cloud service (S3, Cloudflare R2)? | open; only settings change |
+| OD-16 | Is a password still needed for people who sign in by phone? | no, the code is enough; a password can be added |
+| OD-17 | May one person use one phone number for a customer, a shop and a rider account? | yes, one account with several roles, as with e-mail |

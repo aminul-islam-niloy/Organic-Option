@@ -213,6 +213,12 @@ internal static class OrderRequestRules
         return await context.OrderRequests.FirstOrDefaultAsync(r => r.Id == id, cancellationToken) ?? throw new NotFoundException(Common.ErrorMessages.OrderRequestNotFound);
     }
 
+    /// <summary>What a customer can choose as distance (km). The farthest one also bounds the search for the shops' lists.</summary>
+    public const double SmallestRadiusKm = 0.5, LargestRadiusKm = 50;
+
+    /// <summary>Bounds the search by place (index) before the distance of each request is looked at.</summary>
+    public static double MostMeters(PlatformSettingsSnapshot settings) => Math.Max(settings.OrderRequestRadiusKm, LargestRadiusKm) * 1000;
+
     /// <summary>
     /// Shops that are asked: the chosen one, or the active shops of the chosen hub (BR-105), or those within the radius; of a hub
     /// or nearby only shops that sell one of the categories (any shop when no line has a category). The own shop of a hub (BR-107) is

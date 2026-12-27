@@ -6,7 +6,7 @@ This page follows one order through the three apps and shows who has to act at e
 ## 1. The cycle in short
 
 1. The **customer** puts products in the cart, chooses an address and places the order.
-2. The **farmer** accepts the order within 10 minutes and starts packing.
+2. The **farmer** accepts the order within 30 minutes and starts packing.
 3. The system looks for the nearest free rider. The **rider** has 60 seconds to accept the offer.
 4. The rider goes to the shop. The farmer gives the goods to the rider and presses "release".
 5. The rider brings the goods to the customer, who can follow the rider on the map.
@@ -44,7 +44,7 @@ sequenceDiagram
     Note over S: Stock goes down. Order: Placed<br/>(card: Awaiting payment first)
     S-->>F: New order
 
-    alt Farmer accepts within 10 minutes
+    alt Farmer accepts within 30 minutes
         F->>S: Accept
         Note over S: Shop part: Preparing
         S-->>C: The shop confirmed your order
@@ -94,7 +94,7 @@ What the other two see at the same moment:
 
 | After step | Customer | Farmer | Rider |
 |---|---|---|---|
-| 1 | "Order placed", can still cancel at once | New order with a 10 minute clock | Nothing yet |
+| 1 | "Order placed", can still cancel at once | New order with a 30 minute clock | Nothing yet |
 | 2 | "Shop confirmed" | Packing list. Fresh goods get a 45 minute clock | An offer, if the rider is the nearest free one |
 | 3 | Rider's name, phone and position | Which rider is coming | Address, phone, route to the shop and to the customer |
 | 5 | "On the way", live map, arrival time | Nothing more to do for this order | Route to the customer |
@@ -204,18 +204,21 @@ flowchart LR
 |---|---|---|
 | Customer changes their mind before a shop accepted | The order is cancelled at once and the stock goes back | BR-02 |
 | Customer changes their mind after a shop accepted | The customer sends a request. The shop or an admin says yes or no. No rider is searched during this time | BR-02a |
-| Customer changes their mind after a rider accepted | Not possible any more. After the delivery the customer can complain | BR-02a |
-| Shop rejects or does not answer in 10 minutes | The whole order is cancelled and the customer is told why | BR-37 |
+| Customer changes their mind after a rider accepted | The same request, as long as the goods are in the shop. When the answer is yes, the platform pays the rider for the trip. Later it is not possible; after the delivery the customer can complain | BR-02a, BR-111 |
+| Rider accepted and does not go to the shop | A reminder after 20 minutes. After 40 minutes the admins are told and can give the order to another rider | BR-112 |
+| Shop rejects or does not answer in 30 minutes | The whole order is cancelled and the customer is told why | BR-37 |
 | Card or bKash payment is not finished in 30 minutes | The order is cancelled and the stock goes back | BR-22 |
 | Customer paid with bKash and closed the page | The system asks SSLCommerz every minute how the payment ended and places the order by itself | BR-106 |
 | SSLCommerz does not trust a payment | The order waits. An admin accepts the payment, or rejects it and the money goes back | BR-106 |
-| A paid order is cancelled | An admin sends the money back: bKash with one button, cards in the Stripe panel | BR-106 |
+| A paid order is cancelled | An admin sends the money back: one button for bKash, Nagad and cards | BR-106 |
 | Customer sent a bKash transaction ID | The order waits for an admin and does not expire; confirmed → Placed, rejected → the customer can send another ID | BR-95 |
 | Rider declines or does not answer in 60 seconds | The next nearest rider gets the offer | BR-35 |
 | No rider is free | The system keeps trying. After 20 tries the admin and the customer are told, and the admin can choose a rider | BR-36 |
 | Rider has an accident before pickup | The order goes back to Placed and a new rider is searched | BR-45 |
-| Goods are lost, or the shop gave wrong goods | Delivery failed. The admin decides: send again, or cancel and refund | BR-42, BR-45 |
-| Customer is not at home or refuses the goods | Delivery failed. No money moves. The admin decides | BR-42 |
+| Goods are lost, or the shop gave wrong goods | Delivery failed. The admin decides: send again, or cancel and refund. Wrong goods go back to the shop first. For lost or spoiled goods the platform pays the shop what an admin decides | BR-42, BR-45, BR-110, BR-120 |
+| Customer is not at home or refuses the goods | Delivery failed. The same rider tries again, or brings the goods back. When the shop says "they are back", the stock goes up, the rider gets 50 % of the earning, and another rider can be sent | BR-42, BR-110, BR-111 |
+| An admin cancels while the rider has the goods | The order is cancelled, paid money goes back. The rider brings the goods back as above | BR-110 |
+| Something waits for an admin or a shop for 24 hours | One message with the whole list to the admins, one reminder to the shop | BR-113 |
 | Goods are bad | The customer complains within 24 hours with photos. The shop answers, the admin decides about refund and fine | BR-44 |
 
 ```mermaid
@@ -226,13 +229,15 @@ stateDiagram-v2
     AwaitingPayment --> Cancelled: not paid in 30 minutes
     Placed --> Cancelled: customer, shop or admin
     Placed --> RiderAssigned: shops accepted, rider accepted
-    RiderAssigned --> Placed: rider had an accident before pickup
+    RiderAssigned --> Placed: accident before pickup, or admin takes the order from the rider
     RiderAssigned --> OnDelivery: every shop released
     RiderAssigned --> DeliveryFailed: wrong product or goods lost
-    RiderAssigned --> Cancelled: admin, before any release
+    RiderAssigned --> Cancelled: admin, or the customer asked and the shop said yes
     OnDelivery --> Delivered: rider confirms
     OnDelivery --> DeliveryFailed: customer not there, goods lost
-    DeliveryFailed --> Placed: admin sends it again
+    OnDelivery --> Cancelled: admin, the goods come back
+    DeliveryFailed --> OnDelivery: the same rider tries again
+    DeliveryFailed --> Placed: goods are back, admin sends another rider
     DeliveryFailed --> Cancelled: admin cancels
     Delivered --> [*]
 ```
@@ -252,7 +257,9 @@ An admin can change all of these in Settings.
 |---|---|---|
 | Goods are kept in the cart | 15 minutes, and 10 more at checkout | `Cart.HoldMinutes`, `Cart.CheckoutHoldMinutes` |
 | Online payment | 30 minutes | `Payment.PendingTimeoutMinutes` |
-| Shop accepts | 10 minutes | `Shop.AcceptTimeoutMinutes` |
+| Shop accepts | 30 minutes | `Shop.AcceptTimeoutMinutes` |
+| Rider goes to the shop: reminder, then the admins | 20 and 40 minutes | `Dispatch.PickupReminderMinutes`, `Dispatch.SlowAlertMinutes` |
+| Waiting work is reported | every 24 hours | `Work.ReminderHours` |
 | Rider answers an offer | 60 seconds | `Dispatch.OfferTimeoutSeconds` |
 | Shop hands over fresh goods | 45 minutes after accepting | `Shop.FreshHandOverMinutes` |
 | "Rider is close" message | 400 metres from the address | `Delivery.NearbyNotifyMeters` |

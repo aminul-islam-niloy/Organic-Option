@@ -231,7 +231,7 @@ public sealed class DispatchService : IDispatchService
     private const int SameWayPauseSeconds = 60;
 
     /// <summary>
-    /// BR-100: a rider who still has a pickup close by in front, and an address close to this one, is asked first and alone for
+    /// BR-100: a rider who still has a pickup close by in front, and this address near or on the way (BR-97), is asked first and alone for
     /// <c>Dispatch.SameWaySeconds</c>. Each rider once per search; it is not a try of the search and no answer has no bad effect.
     /// Null = nobody fits, the normal search starts.
     /// </summary>
@@ -247,7 +247,6 @@ public sealed class DispatchService : IDispatchService
 
         // Only who can fit at all; TakeAlong checks every limit (number, bag, cold box, cash) in detail.
         var pickupMeters = Math.Max(settings.DispatchBatchPickupKm * 1000, 1);
-        var dropOffMeters = settings.DispatchBatchDropOffKm * 1000;
         var address = order.DeliveryLocation;
         var needsCold = order.NeedsColdBox;
         var riders = await _context.RiderProfiles.AsNoTracking().WithTimeLeft(_context, settings, now)
@@ -256,8 +255,6 @@ public sealed class DispatchService : IDispatchService
                         && _context.Deliveries.Any(d => d.RiderId == r.Id && d.Status == DeliveryStatus.Assigned && d.Order!.ShopOrders.Any(s =>
                             (s.Status == ShopOrderStatus.Preparing || s.Status == ShopOrderStatus.ReadyForPickup)
                             && (s.HubId == null && s.Shop!.Location.IsWithinDistance(pickup, pickupMeters) || s.HubId != null && s.Hub!.Location.IsWithinDistance(pickup, pickupMeters))))
-                        && _context.Deliveries.Any(d => d.RiderId == r.Id && (d.Status == DeliveryStatus.Assigned || d.Status == DeliveryStatus.PickedUp)
-                                                        && d.Order!.DeliveryLocation.IsWithinDistance(address, dropOffMeters))
                         && !_context.DeliveryOffers.Any(o => o.RiderId == r.Id && o.Status == DeliveryOfferStatus.Pending)
                         && _context.UserProfiles.Any(u => u.Id == r.UserId && u.Status == UserStatus.Active && (u.Roles & UserRoles.Rider) != 0))
             .OrderBy(r => r.CurrentLocation!.Distance(pickup)).ThenBy(r => r.Id).Take(5)

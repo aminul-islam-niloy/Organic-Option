@@ -35,7 +35,7 @@ public static class TestTokens
 /// <summary>Keycloak for the tests: users in memory. Everything the tests do not use says so instead of doing nothing.</summary>
 public sealed class FakeIdentityProvider : IIdentityProvider
 {
-    private sealed record User(Guid Id, string Email, string Password, List<string> Roles);
+    private sealed record User(Guid Id, string Email, string? Password, List<string> Roles);
     private readonly ConcurrentDictionary<string, User> _users = new(StringComparer.OrdinalIgnoreCase);
 
     private User ById(Guid id) => _users.Values.First(u => u.Id == id);
@@ -45,13 +45,19 @@ public sealed class FakeIdentityProvider : IIdentityProvider
             ? Task.FromResult(new TokenResult(TestTokens.Create(user.Id, user.Roles.ToArray(), user.Email), "refresh", 3600, 7200, null))
             : throw new UnAuthorizedException("Wrong e-mail or password.");
 
+    public Task<TokenResult> CodeLoginAsync(string userName, SignInClient signInClient, CancellationToken cancellationToken) =>
+        _users.TryGetValue(userName, out var user)
+            ? Task.FromResult(new TokenResult(TestTokens.Create(user.Id, user.Roles.ToArray(), user.Email), "refresh", 3600, 7200, null))
+            : throw new UnAuthorizedException("Unknown user.");
+
     public Task<Guid?> FindUserByEmailAsync(string email, CancellationToken cancellationToken) =>
         Task.FromResult(_users.TryGetValue(email, out var user) ? user.Id : (Guid?)null);
 
     public Task<Guid> CreateUserAsync(NewIdentityUser user, CancellationToken cancellationToken)
     {
         var id = Guid.NewGuid();
-        return _users.TryAdd(user.Email, new User(id, user.Email, user.Password, new List<string>())) ? Task.FromResult(id)
+        var name = user.UserName ?? user.Email!;
+        return _users.TryAdd(name, new User(id, user.Email ?? string.Empty, user.Password, new List<string>())) ? Task.FromResult(id)
             : throw new InvalidOperationException("This user exists already.");
     }
 
@@ -73,9 +79,22 @@ public sealed class FakeIdentityProvider : IIdentityProvider
     public Task RemoveRealmRolesAsync(Guid userId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken) => throw Unused();
     public Task SendActionsEmailAsync(Guid userId, IReadOnlyList<string> actions, string? redirectUri, CancellationToken cancellationToken) => throw Unused();
     public Task SetEnabledAsync(Guid userId, bool enabled, CancellationToken cancellationToken) => throw Unused();
-    public Task SetPasswordAsync(Guid userId, string password, bool temporary, CancellationToken cancellationToken) => throw Unused();
+    public Task SetPasswordAsync(Guid userId, string password, bool temporary, CancellationToken cancellationToken)
+    {
+        var (name, user) = _users.First(u => u.Value.Id == userId);
+        _users[name] = user with { Password = password };
+        return Task.CompletedTask;
+    }
+
+    public Task SetEmailAsync(Guid userId, string email, CancellationToken cancellationToken)
+    {
+        var (name, user) = _users.First(u => u.Value.Id == userId);
+        _users[name] = user with { Email = email };
+        return Task.CompletedTask;
+    }
+
     public Task SetEmailVerifiedAsync(Guid userId, CancellationToken cancellationToken) => throw Unused();
-    public Task LogoutUserAsync(Guid userId, CancellationToken cancellationToken) => throw Unused();
+    public Task LogoutUserAsync(Guid userId, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task EndOtherSessionsAsync(Guid userId, string? currentSessionId, CancellationToken cancellationToken) => throw Unused();
 
     private static NotSupportedException Unused() => new("The fake identity provider has no such operation yet; add it when a test needs it.");

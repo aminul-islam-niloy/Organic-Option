@@ -1,6 +1,7 @@
 using OrganicOption.Common.Geo;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.OrderLogic;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
@@ -423,7 +424,10 @@ public class ConfirmDeliveryCommandValidator : AbstractValidator<ConfirmDelivery
     }
 }
 
-/// <summary>Rider reports a failed delivery (BR-42). No money is posted; admin resolves.</summary>
+/// <summary>
+/// Rider reports a failed delivery (BR-42). An admin decides what happens next; until then the goods are on their way back to the
+/// shop (BR-110) and the rider is paid for the trip with the decision (BR-111).
+/// </summary>
 public class ReportDeliveryFailureCommand : IRequest<bool>
 {
     public Guid DeliveryId { get; set; }
@@ -434,17 +438,27 @@ public class ReportDeliveryFailureCommand : IRequest<bool>
         private readonly ICoreService _service;
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, ITransactionRunner transactions)
         {
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
+            _transactions = transactions;
         }
 
         public async Task<bool> Handle(ReportDeliveryFailureCommand request, CancellationToken cancellationToken)
         {
+            await _transactions.RunAsync(ct => ReportAsync(request, ct), cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            return true;
+        }
+
+        private async Task<bool> ReportAsync(ReportDeliveryFailureCommand request, CancellationToken cancellationToken)
+        {
             var rider = await _service.GetMyRiderAsync(cancellationToken, requireApproved: false);
+            await HandOver.LockOrdersOfRiderAsync(_service.Context, rider.Id, cancellationToken); // another shop may hand its goods over at this moment
             var delivery = await _service.Context.Deliveries.Include(d => d.Order)
                                .FirstOrDefaultAsync(d => d.Id == request.DeliveryId && d.RiderId == rider.Id, cancellationToken)
                            ?? throw new NotFoundException(ErrorMessages.DeliveryNotFound);
@@ -455,6 +469,7 @@ public class ReportDeliveryFailureCommand : IRequest<bool>
             delivery.Status = DeliveryStatus.Failed;
             delivery.FailureReason = request.Reason.Trim();
             _workflow.ChangeStatus(order, OrderStatus.DeliveryFailed, rider.UserId.ToString(), request.Reason.Trim());
+            await ReturnedGoods.StartAsync(_service.Context, _notifications, order, delivery, orderCancelled: false, cancellationToken);
 
             var shopOwners = await _service.Context.ShopOrders.Where(s => s.OrderId == order.Id).Select(s => s.Shop!.OwnerUserId).Distinct().ToListAsync(cancellationToken);
             await _notifications.QueueAsync(shopOwners.Append(order.CustomerId).Select(u => new NotificationRequest(u, NotificationType.OrderDeliveryFailed,
@@ -462,7 +477,6 @@ public class ReportDeliveryFailureCommand : IRequest<bool>
             await _notifications.QueueForAdminsAsync(NotificationType.OrderDeliveryFailed, new object?[] { order.OrderNo, request.Reason },
                 $"/orders/{order.Id}", nameof(Order), order.Id, cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
-            await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
         }
     }
@@ -498,18 +512,31 @@ public class CancelMyDeliveryCommand : IRequest<bool>
         private readonly IOrderWorkflow _workflow;
         private readonly INotificationService _notifications;
         private readonly IDispatchService _dispatch;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IDispatchService dispatch)
+        public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IDispatchService dispatch, ITransactionRunner transactions)
         {
             _service = service;
             _workflow = workflow;
             _notifications = notifications;
             _dispatch = dispatch;
+            _transactions = transactions;
         }
 
         public async Task<bool> Handle(CancelMyDeliveryCommand request, CancellationToken cancellationToken)
         {
+            var redispatch = await _transactions.RunAsync(ct => GiveUpAsync(request, ct), cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            foreach (var orderId in redispatch)
+                await _dispatch.TryDispatchAsync(orderId, cancellationToken);
+            return true;
+        }
+
+        /// <summary>The orders that need another rider.</summary>
+        private async Task<List<Guid>> GiveUpAsync(CancelMyDeliveryCommand request, CancellationToken cancellationToken)
+        {
             var rider = await _service.GetMyRiderAsync(cancellationToken, requireApproved: false);
+            await HandOver.LockOrdersOfRiderAsync(_service.Context, rider.Id, cancellationToken); // another shop may hand its goods over at this moment
             var delivery = await _service.Context.Deliveries.Include(d => d.Order)
                                .FirstOrDefaultAsync(d => d.Id == request.DeliveryId && d.RiderId == rider.Id, cancellationToken)
                            ?? throw new NotFoundException(ErrorMessages.DeliveryNotFound);
@@ -549,10 +576,7 @@ public class CancelMyDeliveryCommand : IRequest<bool>
             {
                 throw new ConflictException("The order changed meanwhile. Please refresh.");
             }
-            await _notifications.DispatchPendingAsync(cancellationToken);
-            foreach (var orderId in redispatch)
-                await _dispatch.TryDispatchAsync(orderId, cancellationToken);
-            return true;
+            return redispatch;
         }
 
         private async Task<bool> GoodsOnBoardAsync(Delivery delivery, CancellationToken cancellationToken) => delivery.Status == DeliveryStatus.PickedUp
@@ -579,6 +603,7 @@ public class CancelMyDeliveryCommand : IRequest<bool>
             delivery.CancelReason = reason;
             delivery.FailureReason = text.Length > 500 ? text[..500] : text;
             _workflow.ChangeStatus(order, OrderStatus.DeliveryFailed, actor, $"Rider cancelled — {text}");
+            await ReturnedGoods.StartAsync(_service.Context, _notifications, order, delivery, orderCancelled: false, cancellationToken);
             await TellAsync(NotificationType.OrderDeliveryFailed, new object?[] { order.OrderNo, text }, order.Id, people, cancellationToken);
             return false;
         }

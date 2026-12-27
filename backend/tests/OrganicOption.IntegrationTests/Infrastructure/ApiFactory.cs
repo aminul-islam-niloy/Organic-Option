@@ -20,6 +20,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
     public FakeCardPayments Cards { get; } = new();
     public FakeMobileBanking MobileBanking { get; } = new();
+    public FakeSms Sms { get; } = new();
 
     /// <param name="settings">Beats appsettings.json and the environment, so no setting of this computer reaches a test.</param>
     public ApiFactory(string connectionString, params (string Key, string Value)[] settings)
@@ -38,6 +39,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             ["Stripe:SecretKey"] = "",
             ["SslCommerz:StoreId"] = "", // the tests pay by hand (BR-95) and never call the sandbox
             ["RateLimiting:Global:PermitLimit"] = "100000",
+            ["RateLimiting:Auth:PermitLimit"] = "100000", // all tests come from one address
             ["Serilog:MinimumLevel:Default"] = "Warning"
         };
         foreach (var (key, value) in settings) _settings[key] = value;
@@ -53,6 +55,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<IIdentityProvider, FakeIdentityProvider>();
             services.RemoveAll<IEmailSender>();
             services.AddSingleton<IEmailSender, NoMail>();
+            services.RemoveAll<ISmsSender>();
+            services.AddSingleton<ISmsSender>(Sms);
             services.RemoveAll<IPaymentGateway>();
             services.AddSingleton<IPaymentGateway>(Cards);
             services.RemoveAll<IMobileBankingGateway>();

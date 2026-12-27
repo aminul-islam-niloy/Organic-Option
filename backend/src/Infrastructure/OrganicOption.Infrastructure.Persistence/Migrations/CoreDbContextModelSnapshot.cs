@@ -30,6 +30,66 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
             modelBuilder.HasSequence("SupportTicketNoSeq", "content");
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.AdminLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<decimal?>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("NewValue")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("OldValue")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid?>("ReferenceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReferenceType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("Kind", "At");
+
+                    b.ToTable("AdminLogs", "finance", t =>
+                        {
+                            t.HasCheckConstraint("CK_AdminLogs_Kind", "\"Kind\" IN ('setting_changed', 'charge_rule_changed', 'withdrawal_approved', 'withdrawal_rejected', 'withdrawal_paid', 'cash_deposit_confirmed', 'cash_deposit_rejected', 'cash_netted', 'correction_asked', 'correction_done', 'correction_rejected', 'payment_confirmed', 'payment_rejected', 'refund_sent', 'refund_by_hand', 'complaint_decided', 'goods_loss_decided', 'coupon_saved', 'order_cancelled')");
+                        });
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.AgreementText", b =>
                 {
                     b.Property<Guid>("Id")
@@ -220,6 +280,77 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_AgriInputPrices_Price", "\"MinPrice\" >= 0 AND \"MaxPrice\" >= \"MinPrice\"");
 
                             t.HasCheckConstraint("CK_AgriInputPrices_Type", "\"Type\" IN ('crop_medicine', 'fertilizer', 'seed', 'feed', 'animal_medicine', 'tool', 'machine_rent', 'service', 'other')");
+                        });
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.BlogComment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("BlogId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("CreatedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DeletedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FlaggedTerms")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset?>("LastModifiedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("BlogId", "CreatedDateTime");
+
+                    b.HasIndex("Status", "CreatedDateTime");
+
+                    b.ToTable("BlogComments", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_BlogComments_Status", "\"Status\" IN ('waiting', 'shown', 'hidden')");
                         });
                 });
 
@@ -777,6 +908,92 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.Certificate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("CreatedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DeletedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FileUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Issuer")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset?>("LastModifiedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LinkUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Number")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateOnly?>("ValidUntil")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("ShopId", "Status");
+
+                    b.HasIndex("Status", "CreatedDateTime");
+
+                    b.ToTable("Certificates", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("CK_Certificates_Status", "\"Status\" IN ('pending', 'approved', 'rejected')");
+                        });
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.CommissionTerm", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1283,6 +1500,10 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Property<double>("DistanceKm")
                         .HasColumnType("double precision");
 
+                    b.Property<decimal>("FailedTripPay")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<string>("FailureReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -1303,6 +1524,9 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("PickedUpAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("PickupRemindedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("RiderCode")
                         .HasMaxLength(6)
                         .HasColumnType("character varying(6)");
@@ -1317,6 +1541,9 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("RiderSharePercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)");
+
+                    b.Property<DateTimeOffset?>("SlowToldAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -2706,6 +2933,171 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.GoodsCompensation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("CreatedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DecidedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GoodsReturnId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset?>("LastModifiedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("Proposed")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GoodsReturnId")
+                        .IsUnique();
+
+                    b.ToTable("GoodsCompensations", "finance", t =>
+                        {
+                            t.HasCheckConstraint("CK_GoodsCompensations_Amount", "\"Amount\" >= 0 AND \"Amount\" <= \"Proposed\"");
+                        });
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.GoodsReturn", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset?>("AssignedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool?>("CanBeSold")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ComplaintId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("CreatedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset?>("LastModifiedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("PickedUpAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RemindedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("RestockWhenBack")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("RiderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("RiderPay")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("RiderReason")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ShopOrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Way")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ComplaintId");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("RiderId", "Status");
+
+                    b.HasIndex("ShopId", "Status");
+
+                    b.HasIndex("Status", "CreatedDateTime");
+
+                    b.HasIndex(new[] { "ShopOrderId" }, "UX_GoodsReturns_ShopOrderId_Open")
+                        .IsUnique()
+                        .HasFilter("\"Status\" IN ('waiting_for_rider', 'to_fetch', 'on_the_way')");
+
+                    b.ToTable("GoodsReturns", "delivery", t =>
+                        {
+                            t.HasCheckConstraint("CK_GoodsReturns_Kind", "\"Kind\" IN ('customer_return', 'not_delivered')");
+
+                            t.HasCheckConstraint("CK_GoodsReturns_RiderReason", "\"RiderReason\" IN ('accident', 'wrong_product', 'items_lost')");
+
+                            t.HasCheckConstraint("CK_GoodsReturns_Status", "\"Status\" IN ('waiting_for_rider', 'to_fetch', 'on_the_way', 'back_in_shop', 'cancelled', 'lost')");
+
+                            t.HasCheckConstraint("CK_GoodsReturns_Way", "\"Way\" IN ('rider', 'customer', 'shop')");
+                        });
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.Hub", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2882,6 +3274,79 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.MoneyCheck", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DifferenceCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Entries")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Orders")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("StartedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Wallets")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CheckedAt");
+
+                    b.ToTable("MoneyChecks", "finance");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.MoneyDifference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<decimal>("Expected")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("Found")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("MoneyCheckId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReferenceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MoneyCheckId");
+
+                    b.ToTable("MoneyDifferences", "finance", t =>
+                        {
+                            t.HasCheckConstraint("CK_MoneyDifferences_Kind", "\"Kind\" IN ('wallet_balance', 'wallet_cash', 'order_parts', 'order_payment', 'shop_earning', 'rider_earning', 'delivery_cash', 'withdrawal', 'cash_deposit')");
+                        });
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2949,7 +3414,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Notifications", "content", t =>
                         {
-                            t.HasCheckConstraint("CK_Notifications_Type", "\"Type\" IN ('general', 'order_placed', 'order_new_for_shop', 'order_rider_assigned', 'order_released', 'order_on_delivery', 'order_delivered', 'order_cancelled', 'order_delivery_failed', 'order_no_rider_found', 'payment_succeeded', 'payment_refunded', 'rider_search_stopped', 'order_accepted_by_shop', 'order_not_accepted', 'cancel_requested', 'cancel_request_declined', 'cancel_request_expired', 'order_rider_changed', 'complaint_created', 'complaint_answered', 'complaint_resolved', 'complaint_rejected', 'return_approved', 'shop_fined', 'shop_suspended', 'hand_over_due', 'rider_nearby', 'shop_approved', 'shop_suspended_by_admin', 'shop_reactivated', 'offer_created', 'offer_withdrawn', 'product_expiring', 'product_blocked', 'product_unblocked', 'product_edited_by_admin', 'low_stock', 'sale_started', 'sale_ended', 'sale_campaign_open', 'withdrawal_requested', 'withdrawal_approved', 'withdrawal_paid', 'withdrawal_rejected', 'cash_deposit_submitted', 'cash_deposit_confirmed', 'cash_deposit_rejected', 'wallet_credited', 'verification_approved', 'verification_rejected', 'account_suspended', 'account_suspended_with_reason', 'account_reactivated', 'commission_changed', 'rider_share_changed', 'agreement_to_sign', 'agreement_signed', 'agreement_paused', 'support_answered', 'support_waiting', 'support_assigned', 'order_request_new', 'order_request_quoted', 'order_request_accepted', 'order_request_quote_lost', 'order_request_expired', 'order_request_cancelled', 'order_scheduled_for_shop', 'order_pack_now', 'complaint_decided_for_shop', 'invite_bonus', 'welcome_bonus', 'loyalty_bonus', 'payment_to_check', 'payment_check_due', 'payment_rejected', 'order_taken_from_hub', 'shop_on_the_way', 'order_request_ordered', 'order_taken_from_shop', 'delivery_proof_to_check', 'same_way_offer', 'confirm_goods_received', 'delivery_confirmed_by_customer', 'payment_risky', 'refund_refused', 'top_shop_won', 'top_shop_ended', 'top_rider_won', 'top_rider_ended', 'hub_shop_manager', 'hub_shop_manager_ended')");
+                            t.HasCheckConstraint("CK_Notifications_Type", "\"Type\" IN ('general', 'order_placed', 'order_new_for_shop', 'order_rider_assigned', 'order_released', 'order_on_delivery', 'order_delivered', 'order_cancelled', 'order_delivery_failed', 'order_no_rider_found', 'payment_succeeded', 'payment_refunded', 'rider_search_stopped', 'order_accepted_by_shop', 'order_not_accepted', 'cancel_requested', 'cancel_request_declined', 'cancel_request_expired', 'order_rider_changed', 'complaint_created', 'complaint_answered', 'complaint_resolved', 'complaint_rejected', 'return_approved', 'shop_fined', 'shop_suspended', 'hand_over_due', 'rider_nearby', 'shop_approved', 'shop_suspended_by_admin', 'shop_reactivated', 'offer_created', 'offer_withdrawn', 'product_expiring', 'product_blocked', 'product_unblocked', 'product_edited_by_admin', 'low_stock', 'sale_started', 'sale_ended', 'sale_campaign_open', 'withdrawal_requested', 'withdrawal_approved', 'withdrawal_paid', 'withdrawal_rejected', 'cash_deposit_submitted', 'cash_deposit_confirmed', 'cash_deposit_rejected', 'wallet_credited', 'verification_approved', 'verification_rejected', 'account_suspended', 'account_suspended_with_reason', 'account_reactivated', 'commission_changed', 'rider_share_changed', 'agreement_to_sign', 'agreement_signed', 'agreement_paused', 'support_answered', 'support_waiting', 'support_assigned', 'order_request_new', 'order_request_quoted', 'order_request_accepted', 'order_request_quote_lost', 'order_request_expired', 'order_request_cancelled', 'order_scheduled_for_shop', 'order_pack_now', 'complaint_decided_for_shop', 'invite_bonus', 'welcome_bonus', 'loyalty_bonus', 'payment_to_check', 'payment_check_due', 'payment_rejected', 'order_taken_from_hub', 'shop_on_the_way', 'order_request_ordered', 'order_taken_from_shop', 'delivery_proof_to_check', 'same_way_offer', 'confirm_goods_received', 'delivery_confirmed_by_customer', 'payment_risky', 'refund_refused', 'top_shop_won', 'top_shop_ended', 'top_rider_won', 'top_rider_ended', 'hub_shop_manager', 'hub_shop_manager_ended', 'return_trip_new', 'return_trip_assigned', 'goods_coming_back', 'goods_back', 'failed_trip_paid', 'pickup_reminder', 'rider_too_slow', 'order_taken_back', 'work_waiting', 'complaint_to_answer', 'certificate_to_check', 'certificate_approved', 'certificate_rejected', 'profile_change_to_check', 'profile_change_approved', 'profile_change_rejected', 'deliver_again', 'goods_to_confirm', 'comment_new', 'comment_answered', 'goods_loss_paid', 'money_does_not_add_up', 'correction_to_check', 'backup_failed', 'sms_limit')");
                         });
                 });
 
@@ -3380,6 +3845,9 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ShopOrderId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("ShopRemindedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -3628,6 +4096,9 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("OrderId")
                         .HasColumnType("uuid");
+
+                    b.Property<double?>("RadiusKm")
+                        .HasColumnType("double precision");
 
                     b.Property<string>("RecipientName")
                         .IsRequired()
@@ -4168,6 +4639,81 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.PhoneCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("AppType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("KeyExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("KeyHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("KeyUsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PhoneNumber")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int>("Tries")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KeyHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("IpAddress", "CreatedDateTime");
+
+                    b.HasIndex("PhoneNumber", "CreatedDateTime");
+
+                    b.ToTable("PhoneCodes", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_PhoneCodes_AppType", "\"AppType\" IN ('customer', 'farmer', 'rider', 'admin')");
+
+                            t.HasCheckConstraint("CK_PhoneCodes_Purpose", "\"Purpose\" IN ('sign_in', 'reset_password', 'change_number')");
+                        });
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.PlatformSetting", b =>
                 {
                     b.Property<string>("Key")
@@ -4209,7 +4755,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             Description = "Commission a new shop starts with, on the sale after discount (%); change it per shop afterwards",
                             LastModifiedBy = "SYSTEM",
                             LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            Value = "0",
+                            Value = "5",
                             ValueType = "decimal"
                         },
                         new
@@ -4218,7 +4764,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             Description = "Share of the delivery charge a new rider starts with (%); change it per rider afterwards",
                             LastModifiedBy = "SYSTEM",
                             LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            Value = "100",
+                            Value = "80",
                             ValueType = "decimal"
                         },
                         new
@@ -4466,6 +5012,60 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
+                            Key = "Withdrawal.SecondAdminFrom",
+                            Description = "From this amount (BDT) another admin than the one who approved marks a payout as paid (0 = never)",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "5000",
+                            ValueType = "decimal"
+                        },
+                        new
+                        {
+                            Key = "Wallet.CorrectionSecondAdminFrom",
+                            Description = "From this amount (BDT) a correction of a wallet needs a second super admin (0 = never)",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "1000",
+                            ValueType = "decimal"
+                        },
+                        new
+                        {
+                            Key = "Rider.FailedTripPercent",
+                            Description = "Part of the rider's earning for a trip that ended without a delivery and was not the rider's fault (%)",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "50",
+                            ValueType = "decimal"
+                        },
+                        new
+                        {
+                            Key = "Dispatch.PickupReminderMinutes",
+                            Description = "Minutes after which a rider who has not picked the goods up is reminded (0 = never)",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "20",
+                            ValueType = "integer"
+                        },
+                        new
+                        {
+                            Key = "Dispatch.SlowAlertMinutes",
+                            Description = "Minutes after which the admins are told that a rider has not picked the goods up (0 = never)",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "40",
+                            ValueType = "integer"
+                        },
+                        new
+                        {
+                            Key = "Work.ReminderHours",
+                            Description = "Hours after which waiting work is reported to the admins again (0 = never)",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "24",
+                            ValueType = "integer"
+                        },
+                        new
+                        {
                             Key = "Shop.NearbyRadiusKm",
                             Description = "Default nearby-shop radius (km)",
                             LastModifiedBy = "SYSTEM",
@@ -4569,7 +5169,7 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             Description = "Minutes a shop has to accept a new order before it is cancelled",
                             LastModifiedBy = "SYSTEM",
                             LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            Value = "10",
+                            Value = "30",
                             ValueType = "integer"
                         },
                         new
@@ -4922,6 +5522,105 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                             LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Value = "7",
                             ValueType = "integer"
+                        },
+                        new
+                        {
+                            Key = "SignIn.PhoneEnabled",
+                            Description = "Register and sign in with a phone number (needs an SMS provider)",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "true",
+                            ValueType = "boolean"
+                        },
+                        new
+                        {
+                            Key = "Sms.CodesPerNumberPerDay",
+                            Description = "Codes by SMS for one phone number in 24 hours",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "10",
+                            ValueType = "integer"
+                        },
+                        new
+                        {
+                            Key = "Sms.CodesPerAddressPerDay",
+                            Description = "Codes by SMS asked for from one internet address in 24 hours",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "100",
+                            ValueType = "integer"
+                        },
+                        new
+                        {
+                            Key = "Sms.MonthlyLimit",
+                            Description = "SMS a month (0 = no limit); above it only codes are sent, up to twice as many",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "5000",
+                            ValueType = "integer"
+                        },
+                        new
+                        {
+                            Key = "Sms.Price",
+                            Description = "Price of one SMS (BDT), when the provider does not tell it",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "0.35",
+                            ValueType = "decimal"
+                        },
+                        new
+                        {
+                            Key = "Sms.OrderConfirmed",
+                            Description = "SMS to the customer when a shop confirmed the order",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "true",
+                            ValueType = "boolean"
+                        },
+                        new
+                        {
+                            Key = "Sms.NewOrder",
+                            Description = "SMS to the farmer for a new order",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "true",
+                            ValueType = "boolean"
+                        },
+                        new
+                        {
+                            Key = "Sms.OrderCancelled",
+                            Description = "SMS when an order was cancelled",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "false",
+                            ValueType = "boolean"
+                        },
+                        new
+                        {
+                            Key = "Sms.Delivered",
+                            Description = "SMS to the customer after the delivery, with the amount",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "false",
+                            ValueType = "boolean"
+                        },
+                        new
+                        {
+                            Key = "Sms.WithdrawalPaid",
+                            Description = "SMS when a payout was sent",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "true",
+                            ValueType = "boolean"
+                        },
+                        new
+                        {
+                            Key = "Sms.Account",
+                            Description = "SMS when an account was approved or suspended",
+                            LastModifiedBy = "SYSTEM",
+                            LastModifiedDateTime = new DateTimeOffset(new DateTime(2026, 11, 22, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Value = "false",
+                            ValueType = "boolean"
                         });
                 });
 
@@ -5597,6 +6296,83 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.ProfileChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("CreatedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DrivingLicenseNo")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset?>("LastModifiedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("NationalId")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Party")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("VehicleType")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status", "CreatedDateTime");
+
+                    b.HasIndex(new[] { "UserId", "Party" }, "UX_ProfileChanges_UserId_Party_Open")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'pending'");
+
+                    b.ToTable("ProfileChanges", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProfileChanges_Party", "\"Party\" IN ('farmer', 'rider')");
+
+                            t.HasCheckConstraint("CK_ProfileChanges_Status", "\"Status\" IN ('pending', 'approved', 'rejected', 'suspended')");
+
+                            t.HasCheckConstraint("CK_ProfileChanges_VehicleType", "\"VehicleType\" IN ('bicycle', 'motorcycle', 'van', 'truck', 'car', 'boat', 'other')");
+                        });
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.RiderProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5804,6 +6580,10 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset?>("AnnouncedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("BannerUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<string>("CreatedBy")
                         .HasMaxLength(100)
@@ -6363,6 +7143,88 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.ToTable("SignedAgreements", "finance", t =>
                         {
                             t.HasCheckConstraint("CK_SignedAgreements_Owner", "num_nonnulls(\"ShopId\", \"RiderId\") = 1");
+                        });
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.SmsMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<decimal>("Cost")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("numeric(10,4)");
+
+                    b.Property<DateTimeOffset>("CreatedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset?>("NextTryAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Parts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PhoneNumber")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("ProviderId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("ReferenceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("Tries")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedDateTime");
+
+                    b.HasIndex("NextTryAt")
+                        .HasFilter("\"Status\" = 'waiting'");
+
+                    b.HasIndex("SentAt")
+                        .HasFilter("\"SentAt\" IS NOT NULL");
+
+                    b.HasIndex("UserId", "Kind", "ReferenceId")
+                        .IsUnique()
+                        .HasFilter("\"ReferenceId\" IS NOT NULL");
+
+                    b.ToTable("SmsMessages", "content", t =>
+                        {
+                            t.HasCheckConstraint("CK_SmsMessages_Kind", "\"Kind\" IN ('code', 'order_confirmed', 'new_order', 'order_cancelled', 'delivered', 'withdrawal_paid', 'account')");
+
+                            t.HasCheckConstraint("CK_SmsMessages_Status", "\"Status\" IN ('waiting', 'sent', 'failed', 'over_limit')");
                         });
                 });
 
@@ -7002,8 +7864,18 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<DateTimeOffset?>("PhoneVerifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("Roles")
                         .HasColumnType("integer");
+
+                    b.Property<string>("SmsChoice")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasDefaultValue("when_needed");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -7019,12 +7891,18 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Email")
                         .IsUnique()
-                        .HasFilter("\"IsDeleted\" = false");
+                        .HasFilter("\"IsDeleted\" = false AND \"Email\" <> ''");
+
+                    b.HasIndex("PhoneNumber")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false AND \"PhoneVerifiedAt\" IS NOT NULL");
 
                     b.HasIndex("Status", "Roles");
 
                     b.ToTable("UserProfiles", "identity", t =>
                         {
+                            t.HasCheckConstraint("CK_UserProfiles_SmsChoice", "\"SmsChoice\" IN ('when_needed', 'always', 'never')");
+
                             t.HasCheckConstraint("CK_UserProfiles_Status", "\"Status\" IN ('active', 'suspended', 'deactivated')");
                         });
                 });
@@ -7099,6 +7977,90 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.WalletCorrection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<decimal>("BalanceChange")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("CashInHandChange")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("CreatedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset?>("LastModifiedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OwnerType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("RequestedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DecidedBy");
+
+                    b.HasIndex("OwnerUserId");
+
+                    b.HasIndex("RequestedBy");
+
+                    b.HasIndex("Status", "CreatedDateTime");
+
+                    b.ToTable("WalletCorrections", "finance", t =>
+                        {
+                            t.HasCheckConstraint("CK_WalletCorrections_OwnerType", "\"OwnerType\" IN ('farmer', 'rider', 'platform', 'customer')");
+
+                            t.HasCheckConstraint("CK_WalletCorrections_Status", "\"Status\" IN ('waiting', 'done', 'rejected')");
+                        });
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.WalletTransaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7113,6 +8075,11 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("BalanceAfter")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("BookingKey")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
 
                     b.Property<decimal>("CashInHandAfter")
                         .HasPrecision(18, 2)
@@ -7150,13 +8117,18 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OccurredAt");
+
                     b.HasIndex("ReferenceType", "ReferenceId");
 
                     b.HasIndex("WalletId", "OccurredAt");
 
+                    b.HasIndex(new[] { "WalletId", "BookingKey" }, "UX_WalletTransactions_BookingKey")
+                        .IsUnique();
+
                     b.ToTable("WalletTransactions", "finance", t =>
                         {
-                            t.HasCheckConstraint("CK_WalletTransactions_Type", "\"Type\" IN ('order_revenue', 'delivery_earning', 'commission', 'withdrawal', 'withdrawal_reversal', 'cash_collected', 'cash_deposited', 'refund', 'adjustment', 'fine', 'return_charge', 'coupon_cost', 'wallet_payment', 'bonus', 'cash_kept')");
+                            t.HasCheckConstraint("CK_WalletTransactions_Type", "\"Type\" IN ('order_revenue', 'delivery_earning', 'commission', 'withdrawal', 'withdrawal_reversal', 'cash_collected', 'cash_deposited', 'refund', 'adjustment', 'fine', 'return_charge', 'coupon_cost', 'wallet_payment', 'bonus', 'cash_kept', 'trip_pay', 'goods_compensation')");
                         });
                 });
 
@@ -7185,11 +8157,17 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("CreatedBy")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
                     b.Property<DateTimeOffset>("CreatedDateTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("HeldAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("LastModifiedBy")
@@ -7219,6 +8197,12 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("ReviewedBy")
                         .HasColumnType("uuid");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -7252,6 +8236,36 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_WithdrawalRequests_Status", "\"Status\" IN ('pending', 'approved', 'paid', 'rejected', 'cancelled')");
                         });
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.AdminLog", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.BlogComment", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.BlogPost", "Blog")
+                        .WithMany("Comments")
+                        .HasForeignKey("BlogId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OrganicOption.Domain.Entities.BlogComment", null)
+                        .WithMany("Answers")
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("OrganicOption.Domain.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Blog");
                 });
 
             modelBuilder.Entity("OrganicOption.Domain.Entities.BlogPost", b =>
@@ -7288,6 +8302,24 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Wallet");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.Certificate", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("OrganicOption.Domain.Entities.Shop", "Shop")
+                        .WithMany()
+                        .HasForeignKey("ShopId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+
+                    b.Navigation("Shop");
                 });
 
             modelBuilder.Entity("OrganicOption.Domain.Entities.CommissionTerm", b =>
@@ -7467,6 +8499,58 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.GoodsCompensation", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.GoodsReturn", "GoodsReturn")
+                        .WithOne("Compensation")
+                        .HasForeignKey("OrganicOption.Domain.Entities.GoodsCompensation", "GoodsReturnId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GoodsReturn");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.GoodsReturn", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.OrderComplaint", "Complaint")
+                        .WithMany()
+                        .HasForeignKey("ComplaintId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("OrganicOption.Domain.Entities.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OrganicOption.Domain.Entities.RiderProfile", "Rider")
+                        .WithMany()
+                        .HasForeignKey("RiderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("OrganicOption.Domain.Entities.Shop", "Shop")
+                        .WithMany()
+                        .HasForeignKey("ShopId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OrganicOption.Domain.Entities.ShopOrder", "ShopOrder")
+                        .WithMany()
+                        .HasForeignKey("ShopOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Complaint");
+
+                    b.Navigation("Order");
+
+                    b.Navigation("Rider");
+
+                    b.Navigation("Shop");
+
+                    b.Navigation("ShopOrder");
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.MarketPrice", b =>
                 {
                     b.HasOne("OrganicOption.Domain.Entities.ProductCategory", "Category")
@@ -7475,6 +8559,15 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Category");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.MoneyDifference", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.MoneyCheck", null)
+                        .WithMany("Differences")
+                        .HasForeignKey("MoneyCheckId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("OrganicOption.Domain.Entities.Notification", b =>
@@ -7735,6 +8828,14 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Navigation("Payment");
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.PhoneCode", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.Product", b =>
                 {
                     b.HasOne("OrganicOption.Domain.Entities.ProductCategory", "Category")
@@ -7819,6 +8920,17 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Navigation("Product");
 
                     b.Navigation("Shop");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.ProfileChange", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.UserProfile", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("OrganicOption.Domain.Entities.RiderProfile", b =>
@@ -7968,6 +9080,14 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Navigation("Text");
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.SmsMessage", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.StockMovement", b =>
                 {
                     b.HasOne("OrganicOption.Domain.Entities.Product", "Product")
@@ -8074,6 +9194,25 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.WalletCorrection", b =>
+                {
+                    b.HasOne("OrganicOption.Domain.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("DecidedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("OrganicOption.Domain.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("OrganicOption.Domain.Entities.UserProfile", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.WalletTransaction", b =>
                 {
                     b.HasOne("OrganicOption.Domain.Entities.Wallet", "Wallet")
@@ -8102,9 +9241,29 @@ namespace OrganicOption.Infrastructure.Persistence.Migrations
                     b.Navigation("Wallet");
                 });
 
+            modelBuilder.Entity("OrganicOption.Domain.Entities.BlogComment", b =>
+                {
+                    b.Navigation("Answers");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.BlogPost", b =>
+                {
+                    b.Navigation("Comments");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.GoodsReturn", b =>
+                {
+                    b.Navigation("Compensation");
+                });
+
             modelBuilder.Entity("OrganicOption.Domain.Entities.Hub", b =>
                 {
                     b.Navigation("Shops");
+                });
+
+            modelBuilder.Entity("OrganicOption.Domain.Entities.MoneyCheck", b =>
+                {
+                    b.Navigation("Differences");
                 });
 
             modelBuilder.Entity("OrganicOption.Domain.Entities.Order", b =>

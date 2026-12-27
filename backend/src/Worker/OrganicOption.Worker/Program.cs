@@ -23,4 +23,12 @@ builder.Services.AddSingleton<ICurrentUserService, SystemCurrentUser>();
 builder.Services.AddSingleton<IAppUrls, WorkerAppUrls>();
 builder.Services.AddWorkerJobs();
 
-await builder.Build().RunAsync();
+var app = builder.Build();
+// "OrganicOption.Worker restore-files <folder>": puts the files of a backup back into the storage and ends (docs/10-server.md).
+if (args is ["restore-files", var folder])
+{
+    var put = await app.Services.GetRequiredService<OrganicOption.Common.Contracts.IServerBackup>().RestoreFilesAsync(folder, CancellationToken.None);
+    Console.WriteLine($"{put} file(s) put back.");
+    return;
+}
+await app.RunAsync();

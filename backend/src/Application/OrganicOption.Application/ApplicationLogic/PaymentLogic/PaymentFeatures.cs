@@ -1,3 +1,4 @@
+using OrganicOption.Application.ApplicationLogic.AdminLogic;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -28,6 +29,7 @@ public class PaymentStatusModel
 {
     public Guid OrderId { get; set; }
     public OrderStatus OrderStatus { get; set; }
+    public PaymentMethod PaymentMethod { get; set; }
     public PaymentStatus PaymentStatus { get; set; }
     public PaymentRecordStatus? LastPaymentStatus { get; set; }
     public string OrderNo { get; set; } = string.Empty;
@@ -223,7 +225,7 @@ public class GetPaymentStatusQuery : IRequest<PaymentStatusModel>
             var canBePaid = order.Status == OrderStatus.PendingPayment || ManualPaymentRules.CanSubmit(order);
             var status = new PaymentStatusModel
             {
-                OrderId = order.Id, OrderNo = order.OrderNo, OrderStatus = order.Status, PaymentStatus = order.PaymentStatus,
+                OrderId = order.Id, OrderNo = order.OrderNo, OrderStatus = order.Status, PaymentMethod = order.PaymentMethod, PaymentStatus = order.PaymentStatus,
                 AmountDue = canBePaid && order.PartCount > 1 ? (await CheckoutPayments.PaidTogetherAsync(_service.Context, order, cancellationToken)).Sum(o => o.AmountDue) : order.AmountDue,
                 LastPaymentStatus = last?.Status,
                 Orders = await _service.Context.Orders.AsNoTracking().Where(o => o.CheckoutId == order.CheckoutId).OrderBy(o => o.PartNumber)
@@ -515,7 +517,7 @@ public class GetPaymentsQuery : PagedRequest, IRequest<PagedResult<PaymentListIt
                     OrderPaymentStatus = p.Status == PaymentRecordStatus.Succeeded && p.Parts.Any(x => x.RefundedAt == null && (x.PaidTwice || x.Order!.PaymentStatus == PaymentStatus.RefundPending)) ? PaymentStatus.RefundPending : p.Order.PaymentStatus,
                     RefundDue = p.Status == PaymentRecordStatus.Succeeded
                         ? p.Parts.Where(x => x.RefundedAt == null && (x.PaidTwice || x.Order!.PaymentStatus == PaymentStatus.RefundPending)).Sum(x => x.Amount) : 0,
-                    CanRefundOnline = p.Provider == PaymentProvider.SslCommerz && p.Status == PaymentRecordStatus.Succeeded && p.ProviderPaymentId != null, IsRisky = p.IsRisky,
+                    CanRefundOnline = (p.Provider == PaymentProvider.SslCommerz || p.Provider == PaymentProvider.Stripe) && p.Status == PaymentRecordStatus.Succeeded && p.ProviderPaymentId != null, IsRisky = p.IsRisky,
                     RefundedAmount = p.Parts.Where(x => x.RefundedAt != null).Sum(x => x.Amount),
                     Orders = p.Parts.OrderBy(x => x.Order!.PartNumber).Select(x => new PaymentOrderModel
                     {
@@ -566,6 +568,8 @@ public class MarkPaymentRefundedCommand : IRequest<bool>
                           ?? throw new NotFoundException(ErrorMessages.PaymentNotFound);
             var parts = PaymentRefunds.Due(payment, request.OrderId);
             if (parts.Count == 0) throw new BadRequestException(ErrorMessages.PaymentNotAwaitingRefund);
+            if (parts.Any(p => p.RefundStep == GatewayRefundStep.Processing)) throw new ConflictException(ErrorMessages.RefundOnItsWay); // or the customer gets it twice
+            _service.LogAdmin(AdminLogKind.RefundByHand, string.Join(", ", parts.Select(p => p.Order!.OrderNo)), nameof(Payment), payment.Id, parts.Sum(p => p.Amount), note: request.Reference.Trim());
             await PaymentRefunds.DoneAsync(_notifications, payment, parts, request.Reference.Trim(), string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(), cancellationToken);
             try
             {

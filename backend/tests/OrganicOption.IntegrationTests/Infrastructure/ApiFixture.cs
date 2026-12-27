@@ -41,6 +41,10 @@ public sealed class ApiFixture : IAsyncLifetime
         await _database.StartAsync();
         _api = new ApiFactory(ConnectionString, ("Database:MigrateOnStartup", "true"));
         _ = _api.Server; // starts it: migrations and seed data
+        await SaveAsync(new UserProfile
+        {
+            Id = AdminId, UserName = "admin@example.test", Email = "admin@example.test", FirstName = "First", LastName = "Admin", Roles = UserRoles.Admin | UserRoles.SuperAdmin
+        });
     }
 
     public async Task DisposeAsync()
@@ -64,7 +68,9 @@ public sealed class ApiFixture : IAsyncLifetime
 
     // ---------------------------------------------------------------- people, shops and goods
 
-    public static string AdminToken { get; } = TestTokens.Create(Guid.NewGuid(), new[] { AppRoles.Admin, AppRoles.SuperAdmin });
+    /// <summary>The first super admin, with a profile like everybody who has signed in.</summary>
+    public static Guid AdminId { get; } = Guid.NewGuid();
+    public static string AdminToken { get; } = TestTokens.Create(AdminId, new[] { AppRoles.Admin, AppRoles.SuperAdmin });
 
     public Task<Person> CustomerAsync() => PersonAsync(UserRoles.Customer, AppRoles.Customer);
 

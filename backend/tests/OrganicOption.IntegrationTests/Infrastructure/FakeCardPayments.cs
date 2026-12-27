@@ -32,5 +32,16 @@ public sealed class FakeCardPayments : IPaymentGateway
             request.PaymentId, "{}", null));
     }
 
+    /// <summary>What was sent back to cards: payment, order and amount.</summary>
+    public ConcurrentBag<(string Payment, string OrderNo, decimal Amount)> Refunds { get; } = new();
+
+    public Task<GatewayRefund> RefundAsync(string providerPaymentId, decimal amount, string orderNo, CancellationToken cancellationToken)
+    {
+        Refunds.Add((providerPaymentId, orderNo, amount));
+        return Task.FromResult(new GatewayRefund(GatewayRefundState.Refunded, $"back-{orderNo}", null));
+    }
+
+    public Task<GatewayRefund> GetRefundAsync(string refundReference, CancellationToken cancellationToken) => Task.FromResult(new GatewayRefund(GatewayRefundState.Refunded, refundReference, null));
+
     public PaymentWebhookResult ParseWebhook(string payload, string signatureHeader) => throw new NotSupportedException("The tests confirm through the app's own call.");
 }

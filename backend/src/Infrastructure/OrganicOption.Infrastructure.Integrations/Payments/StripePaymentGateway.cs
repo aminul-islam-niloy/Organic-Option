@@ -38,7 +38,7 @@ public sealed class StripePaymentGateway : IPaymentGateway
             {
                 Mode = "payment",
                 PaymentMethodTypes = new List<string> { "card" },
-                CustomerEmail = request.CustomerEmail,
+                CustomerEmail = string.IsNullOrWhiteSpace(request.CustomerEmail) ? null : request.CustomerEmail,
                 ClientReferenceId = request.PaymentId.ToString(),
                 SuccessUrl = request.SuccessUrl,
                 CancelUrl = request.CancelUrl,
@@ -84,6 +84,42 @@ public sealed class StripePaymentGateway : IPaymentGateway
             : session.Status == "expired" ? PaymentWebhookOutcome.Expired
             : PaymentWebhookOutcome.Ignored; // still open: nothing to change yet
         return new PaymentWebhookResult(outcome, session.Id, session.PaymentIntentId, paymentId, $"{{\"source\":\"session-lookup\",\"id\":\"{session.Id}\",\"payment_status\":\"{session.PaymentStatus}\",\"status\":\"{session.Status}\"}}", null);
+    }
+
+    public Task<GatewayRefund> RefundAsync(string providerPaymentId, decimal amount, string orderNo, CancellationToken cancellationToken) => AskAsync(async service =>
+    {
+        // Stripe forgets an idempotency key after a day, so the list of refunds is the safe answer to "was it sent before?".
+        var earlier = await service.ListAsync(new RefundListOptions { PaymentIntent = providerPaymentId, Limit = 100 }, cancellationToken: cancellationToken);
+        if (earlier.Data.FirstOrDefault(r => r.Metadata is not null && r.Metadata.TryGetValue("orderNo", out var no) && no == orderNo && r.Status is not ("failed" or "canceled")) is { } sent) return sent;
+        return await service.CreateAsync(new RefundCreateOptions
+        {
+            PaymentIntent = providerPaymentId, Amount = (long)Math.Round(amount * 100m, MidpointRounding.AwayFromZero), Reason = "requested_by_customer",
+            Metadata = new Dictionary<string, string> { ["orderNo"] = orderNo }
+        }, cancellationToken: cancellationToken);
+    });
+
+    public Task<GatewayRefund> GetRefundAsync(string refundReference, CancellationToken cancellationToken) =>
+        AskAsync(service => service.GetAsync(refundReference, cancellationToken: cancellationToken));
+
+    private async Task<GatewayRefund> AskAsync(Func<RefundService, Task<Refund>> ask)
+    {
+        if (!IsConfigured) return new GatewayRefund(GatewayRefundState.Refused, null, "Card payments are not configured.");
+        try
+        {
+            var refund = await ask(new RefundService(new StripeClient(_options.SecretKey)));
+            var state = refund.Status switch { "succeeded" => GatewayRefundState.Refunded, "failed" or "canceled" => GatewayRefundState.Refused, _ => GatewayRefundState.Processing };
+            return new GatewayRefund(state, refund.Id, state == GatewayRefundState.Refused ? refund.FailureReason : null);
+        }
+        catch (StripeException ex) when ((int)ex.HttpStatusCode is >= 400 and < 500 and not 409 and not 429)
+        {
+            _logger.LogWarning("Stripe did not accept a refund: {Message}", ex.Message);
+            return new GatewayRefund(GatewayRefundState.Refused, null, ex.StripeError?.Message ?? ex.Message);
+        }
+        catch (Exception ex) when (ex is StripeException or HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogError(ex, "Stripe gave no answer to a refund");
+            return new GatewayRefund(GatewayRefundState.Unknown, null, null);
+        }
     }
 
     public PaymentWebhookResult ParseWebhook(string payload, string signatureHeader)

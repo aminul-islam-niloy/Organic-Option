@@ -11,7 +11,7 @@ Tabs: **Shift** (`/shift`) · **Delivery** (`/delivery`) · **History** (`/histo
 
 | Step | Screen / states | API | Rules |
 |---|---|---|---|
-| R0 | Register (`appType = Rider`) or apply from an existing account. The shared login page offers "Create account" only in the customer app today (gap, see below) | `Authentication/Register`, `Onboarding/Apply` | auth §4.3–4.4 |
+| R0 | Register (`appType = Rider`) or apply from an existing account. "Create account" is on the login page (`/auth/register`); an admin can invite a rider by e-mail (link valid 48 hours) | `Authentication/Register`, `Onboarding/Apply` | auth §4.3–4.4 |
 | R1 | **No rider profile** (`RiderProfile/Get` → 404): the Shift tab shows an onboarding card (SVG rider, 3 steps: profile → verification → go online) and opens the **profile sheet**: NID (10–17 digits), date of birth (≥ 18), phone, address (district, area, house/road), default vehicle, bag, cold box, driving licence (required for motorcycle / car / truck). Name and e-mail come from the account | `RiderProfile/Upsert` | BR-31 |
 | R2 | **Pending**: card "documents being checked" with the submitted details and *Edit*. **Rejected**: the admin's reason + *Fix and resubmit* (saving puts the profile back to pending). **Suspended**: blocked card, contact support. Approved → the shift screen. Live: a `verification_*` notification reloads the profile | `RiderProfile/Get` | BR-31 |
 
@@ -42,6 +42,8 @@ and the interceptor would show an error toast.
 | R19 | Past offers (`/history/offers`) | Offers of a period with the answer (accepted, declined, time over, withdrawn) and the share accepted; withdrawn ones do not count | `RiderOffer/History`, `Summary` | BR-31 |
 | R20 | Several orders on one way (`/delivery`) | With one order the page offers a second and third one that fit the way (goods at the same shop or hub, addresses at most 2 km apart, bag and cash limit kept): "take along". A switcher on top shows every order, the nearest address next; the badge on the tab counts them. Accident ends all of them | `RiderDelivery/ActiveAll`, `Route?deliveryId=`, `Nearby`, `TakeAlong` | BR-97 |
 | R21 | Pickup at a collection hub (`/delivery`) | The stop shows the hub (address, phone, hours, note) and the order number on the pack. The rider presses "I took the goods" after a question; no farmer has to be there | `RiderDelivery/CollectFromHub` | BR-96 |
+| R22 | Trips back to a shop (`/returns`) | Returns near me with the fixed pay, take one, picked up, given back; goods of my own failed delivery that I have to bring back. The shop confirms, then the pay is in the wallet | `RiderReturnTrip/Nearby`, `Mine`, `Move` | BR-110, BR-111 |
+| R23 | Rider details (`/profile`) | New NID, birth date, licence or motor vehicle wait for the admin; the old ones count until then. No licence for bicycle, van and boat | `RiderProfile/Upsert` | BR-117 |
 
 ## Key flows
 

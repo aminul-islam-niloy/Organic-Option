@@ -280,8 +280,8 @@ public class RewardDeliveredOrdersCommand : IRequest<int>
             var wallet = await _ledger.GetOrCreateAsync(customerId, WalletOwnerType.Customer, cancellationToken);
             var platform = await _ledger.GetPlatformWalletAsync(cancellationToken);
             var text = message switch { NotificationType.LoyaltyBonus => "Bonus for frequent orders", NotificationType.InviteBonus => "Bonus for an invitation", _ => "Welcome bonus" };
-            _ledger.Post(wallet, WalletTransactionType.Bonus, amount, 0, nameof(Order), order.Id, text, "system");
-            _ledger.Post(platform, WalletTransactionType.Bonus, -amount, 0, nameof(Order), order.Id, $"{text}, order {order.OrderNo}", "system");
+            _ledger.Post(wallet, WalletTransactionType.Bonus, amount, 0, nameof(Order), order.Id, text, "system", message.ToString());
+            _ledger.Post(platform, WalletTransactionType.Bonus, -amount, 0, nameof(Order), order.Id, $"{text}, order {order.OrderNo}", "system", message.ToString());
             messages.Add(new NotificationRequest(customerId, message, new object?[] { amount }, "/wallet", nameof(Order), order.Id));
         }
 

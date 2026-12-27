@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.ReportLogic;
 using OrganicOption.Application.Common;
+using OrganicOption.Application.Services;
 using OrganicOption.Common.Contracts;
 using OrganicOption.Common.Settings;
 using OrganicOption.Domain.Enums;
@@ -58,6 +60,20 @@ public class FarmerDashboardModel
     public int ExpiryReminderHours { get; set; }
     /// <summary>Products in stock whose selling time ends within <see cref="ExpiryReminderHours"/>, earliest first (max 10).</summary>
     public IReadOnlyList<ExpiringProductModel> ExpiringSoon { get; set; } = Array.Empty<ExpiringProductModel>();
+    /// <summary>BR-110: goods on their way back to this shop.</summary>
+    public int GoodsComingBack { get; set; }
+    // Charts: delivered orders of the last 30 days.
+    public IReadOnlyList<ChartDayModel> DailySales { get; set; } = Array.Empty<ChartDayModel>();
+    public IReadOnlyList<ChartPartModel> SalesByCategory { get; set; } = Array.Empty<ChartPartModel>();
+    public IReadOnlyList<ChartPartModel> TopProducts { get; set; } = Array.Empty<ChartPartModel>();
+    /// <summary>All orders of the last 30 days by what became of them.</summary>
+    public IReadOnlyList<ShopOrderStatusCountModel> OrdersByStatus { get; set; } = Array.Empty<ShopOrderStatusCountModel>();
+}
+
+public class ShopOrderStatusCountModel
+{
+    public ShopOrderStatus Status { get; set; }
+    public int Count { get; set; }
 }
 
 public class ExpiringProductModel
@@ -202,8 +218,21 @@ public class GetFarmerDashboardQuery : IRequest<FarmerDashboardModel>
                 Month = g.Where(s => s.Status == ShopOrderStatus.Delivered && s.Order!.DeliveredAt >= monthStart).Sum(s => (decimal?)s.FarmerEarning) ?? 0
             }).FirstOrDefaultAsync(cancellationToken);
 
+            var since = ChartData.Since;
+            var delivered = shopOrders.Where(s => s.Status == ShopOrderStatus.Delivered && s.Order!.DeliveredAt >= since);
+            var soldItems = _service.Context.OrderItems.AsNoTracking().Where(i => i.ShopOrder!.ShopId == shop.Id && i.ShopOrder.Status == ShopOrderStatus.Delivered && i.ShopOrder.Order!.DeliveredAt >= since);
+            var days = await delivered.GroupBy(s => DateOnly.FromDateTime(s.Order!.DeliveredAt!.Value.UtcDateTime.AddHours(6)))
+                .Select(g => new ChartDayModel { Date = g.Key, Orders = g.Count(), Amount = g.Sum(s => s.Subtotal - s.DiscountTotal) }).ToListAsync(cancellationToken);
+
             return new FarmerDashboardModel
             {
+                GoodsComingBack = await _service.Context.GoodsReturns.CountAsync(g => g.ShopId == shop.Id && ReturnedGoods.OpenStatuses.Contains(g.Status), cancellationToken),
+                DailySales = ChartData.Fill(days),
+                SalesByCategory = await ChartData.CategoriesAsync(_service.Context, soldItems, 6, cancellationToken),
+                TopProducts = await soldItems.GroupBy(i => i.ProductName).Select(g => new ChartPartModel { Name = g.Key, Amount = g.Sum(i => i.LineTotal), Orders = g.Select(i => i.OrderId).Distinct().Count() })
+                    .OrderByDescending(p => p.Amount).ThenBy(p => p.Name).Take(6).ToListAsync(cancellationToken),
+                OrdersByStatus = await shopOrders.Where(s => s.CreatedDateTime >= since).GroupBy(s => s.Status)
+                    .Select(g => new ShopOrderStatusCountModel { Status = g.Key, Count = g.Count() }).ToListAsync(cancellationToken),
                 NewOrders = counts?.New ?? 0,
                 PreparingOrders = counts?.Preparing ?? 0,
                 ReadyOrders = counts?.Ready ?? 0,

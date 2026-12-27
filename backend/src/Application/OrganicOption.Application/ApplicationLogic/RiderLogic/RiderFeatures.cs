@@ -34,6 +34,8 @@ public class RiderProfileModel
     public int CompletedDeliveries { get; set; }
     /// <summary>BR-108: the reward for the best riders and what is missing; null = nothing to win at the moment.</summary>
     public TopRiderModel? Top { get; set; }
+    /// <summary>BR-117: new data that wait for the check.</summary>
+    public PendingProfileChangeModel? PendingChange { get; set; }
 }
 
 public class RiderShiftModel
@@ -100,6 +102,7 @@ public class GetMyRiderProfileQuery : IRequest<RiderProfileModel>
                 .FirstOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException(ErrorMessages.RiderProfileRequired);
             model.Top = await TopCards.RiderAsync(_service.Context, await _settings.GetAsync(cancellationToken), model.Id, cancellationToken);
+            model.PendingChange = await ProfileChanges.PendingAsync(_service.Context, _service.CurrentUserId, AgreementParty.Rider, cancellationToken);
             return model;
         }
     }
@@ -121,11 +124,13 @@ public class UpsertMyRiderProfileCommand : IRequest<Guid>
     {
         private readonly ICoreService _service;
         private readonly IAgreements _agreements;
+        private readonly INotificationService _notifications;
 
-        public Handler(ICoreService service, IAgreements agreements)
+        public Handler(ICoreService service, IAgreements agreements, INotificationService notifications)
         {
             _service = service;
             _agreements = agreements;
+            _notifications = notifications;
         }
 
         public async Task<Guid> Handle(UpsertMyRiderProfileCommand request, CancellationToken cancellationToken)
@@ -137,20 +142,25 @@ public class UpsertMyRiderProfileCommand : IRequest<Guid>
                 rider = new RiderProfile { Id = Guid.NewGuid(), UserId = profile.Id };
                 _service.Context.RiderProfiles.Add(rider);
             }
-            if (request.VehicleType is VehicleType.Motorcycle or VehicleType.Car or VehicleType.Truck && string.IsNullOrWhiteSpace(request.DrivingLicenseNo))
+            if (ProfileChanges.NeedsLicence(request.VehicleType) && string.IsNullOrWhiteSpace(request.DrivingLicenseNo))
                 throw new ValidationException(nameof(DrivingLicenseNo), ErrorMessages.LicenceRequired);
 
-            // The admin checked these two: afterwards only the support team can correct them.
-            if (rider.VerificationStatus is VerificationStatus.Approved or VerificationStatus.Suspended
-                && (rider.NationalId != request.NationalId.Trim() || rider.DateOfBirth != request.DateOfBirth))
-                throw new BadRequestException(ErrorMessages.VerifiedIdentityLocked);
-
-            rider.NationalId = request.NationalId.Trim();
-            rider.DrivingLicenseNo = request.DrivingLicenseNo?.Trim();
-            rider.DateOfBirth = request.DateOfBirth;
+            var (nationalId, licence) = (request.NationalId.Trim(), string.IsNullOrWhiteSpace(request.DrivingLicenseNo) ? null : request.DrivingLicenseNo.Trim());
+            var vehicle = request.VehicleType;
+            if (rider.VerificationStatus is VerificationStatus.Approved or VerificationStatus.Suspended)
+            {
+                // BR-117: an admin checked these. A new value waits for the next check, and until then the rider works with the old ones.
+                // A vehicle without a licence can be chosen at once, and with a checked licence every vehicle, as at the start of a shift.
+                var licenceChanged = licence is not null && licence != rider.DrivingLicenseNo;
+                var vehicleToCheck = ProfileChanges.NeedsLicence(vehicle) && vehicle != rider.VehicleType && (licenceChanged || string.IsNullOrWhiteSpace(rider.DrivingLicenseNo));
+                await ProfileChanges.AskAsync(_service.Context, _notifications, profile, AgreementParty.Rider, nationalId == rider.NationalId ? null : nationalId,
+                    request.DateOfBirth == rider.DateOfBirth ? null : request.DateOfBirth, licenceChanged ? licence : null, vehicleToCheck ? vehicle : null, cancellationToken);
+                if (vehicleToCheck) vehicle = rider.VehicleType;
+            }
+            else (rider.NationalId, rider.DrivingLicenseNo, rider.DateOfBirth) = (nationalId, licence, request.DateOfBirth);
             rider.PhoneNumber = request.PhoneNumber.Trim();
             rider.Address = request.Address.ToEntity();
-            rider.VehicleType = request.VehicleType;
+            rider.VehicleType = vehicle;
             rider.BagType = request.BagType;
             rider.HasColdBox = request.HasColdBox;
             if (rider.VerificationStatus == VerificationStatus.Rejected)
@@ -160,6 +170,7 @@ public class UpsertMyRiderProfileCommand : IRequest<Guid>
             }
             await _agreements.AddFirstTermAsync(AgreementParty.Rider, rider.Id, cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
             return rider.Id;
         }
     }
@@ -264,7 +275,7 @@ public class StartShiftCommand : IRequest<Guid>
                 throw new BadRequestException(ErrorMessages.WorkingTimeUsedUp(hours, WorkingTime.NextDay(now)));
             // Sent offline by the system while the shift was running (a suspended account): that shift ends where it stopped.
             if (open is not null) open.EndedAt = WorkingTime.LastSign(rider, open.StartedAt);
-            if (request.VehicleType is VehicleType.Motorcycle or VehicleType.Car or VehicleType.Truck && string.IsNullOrWhiteSpace(rider.DrivingLicenseNo))
+            if (ProfileChanges.NeedsLicence(request.VehicleType) && string.IsNullOrWhiteSpace(rider.DrivingLicenseNo))
                 throw new ValidationException(nameof(VehicleType), ErrorMessages.LicenceRequired);
 
             var location = GeoPoints.Create(request.Latitude, request.Longitude);

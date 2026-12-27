@@ -28,8 +28,8 @@ public class Shop : AuditableEntity
     public string? Notice { get; set; }
     /// <summary>BR-80: hours before a product expires to remind the farmer (null = platform default Catalog.ExpiryReminderHours).</summary>
     public int? ExpiryReminderHours { get; set; }
-    public string? CoverImageUrl { get; set; }
-    public string? LogoUrl { get; set; }
+    [FileAddress] public string? CoverImageUrl { get; set; }
+    [FileAddress] public string? LogoUrl { get; set; }
     public string ContactPhone { get; set; } = string.Empty;
     public bool IsOpen { get; set; } = true;
     /// <summary>BR-86: closed by the system because the agreement is not signed; signing opens the shop again.</summary>

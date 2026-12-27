@@ -307,13 +307,22 @@ internal static class CheckoutCalculator
     }
 
     /// <summary>BR-87: puts the coupon on the quote (saving or the reason why not) and lowers its total.</summary>
-    public static async Task<CouponCheck?> ApplyCouponAsync(ICoreService service, CheckoutQuoteModel quote, IReadOnlyList<CartLine> lines, string? code, Guid customerId,
+    public static async Task<CouponCheck?> ApplyCouponAsync(ICoreService service, IWrongCodes wrongCodes, CheckoutQuoteModel quote, IReadOnlyList<CartLine> lines, string? code, Guid customerId,
         DateTimeOffset now, bool lockIt, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(code)) return null;
         var bangla = service.CurrentLocale == "bn";
+        if (await wrongCodes.TooManyAsync(customerId, cancellationToken))
+        {
+            quote.Coupon = new CouponQuoteModel
+            {
+                Code = CouponRules.Normalize(code), Problem = bangla ? "অনেকগুলো ভুল কোড দেওয়া হয়েছে। ১০ মিনিট পরে আবার চেষ্টা করুন" : "Too many wrong codes. Try again in 10 minutes"
+            };
+            return null;
+        }
         var goods = lines.Select(l => new CouponLine(l.Product.Id, l.Product.ShopId, l.Price.Total)).ToList();
         var check = await CouponQueries.FindAsync(service.Context, code, customerId, goods, quote.DeliveryCharge, now, bangla, lockIt, cancellationToken);
+        if (check is null) await wrongCodes.AddAsync(customerId, CouponRules.Normalize(code), cancellationToken);
         quote.Coupon = new CouponQuoteModel
         {
             Code = CouponRules.Normalize(code), Title = check is null ? null : CouponRules.Title(check.Coupon, bangla), Amount = check?.Amount ?? 0,
@@ -341,9 +350,11 @@ public class GetCheckoutQuoteQuery : IRequest<CheckoutQuoteModel>
         private readonly IDeliveryChargeService _charges;
         private readonly IStockService _stock;
         private readonly IPlatformSettings _settings;
+        private readonly IWrongCodes _wrongCodes;
 
-        public Handler(ICoreService service, IDeliveryChargeService charges, IStockService stock, IPlatformSettings settings)
+        public Handler(ICoreService service, IWrongCodes wrongCodes, IDeliveryChargeService charges, IStockService stock, IPlatformSettings settings)
         {
+            _wrongCodes = wrongCodes;
             _settings = settings;
             _service = service;
             _charges = charges;
@@ -363,7 +374,7 @@ public class GetCheckoutQuoteQuery : IRequest<CheckoutQuoteModel>
             var (slot, slotProblem) = await SlotRules.ResolveAsync(_service.Context, request.Slot, lines, settings, now, lockIt: false, _service.CurrentLocale == "bn", cancellationToken,
                 orders: quote.Deliveries.Count);
             SlotRules.Apply(quote, slot, slotProblem, settings.SlotDiscountPercent);
-            var coupon = await CheckoutCalculator.ApplyCouponAsync(_service, quote, lines, request.CouponCode, profile.Id, now, lockIt: false, cancellationToken);
+            var coupon = await CheckoutCalculator.ApplyCouponAsync(_service, _wrongCodes, quote, lines, request.CouponCode, profile.Id, now, lockIt: false, cancellationToken);
             quote.WalletBalance = Math.Max(0, await WalletPayments.BalanceAsync(_service.Context, profile.Id, cancellationToken));
             quote.WalletPart = request.UseWallet ? WalletPayments.Part(quote.WalletBalance, quote.Total) : 0;
             quote.AmountDue = quote.Total - quote.WalletPart;
@@ -410,11 +421,13 @@ public class PlaceOrderCommand : IRequest<PlaceOrderResult>
         private readonly IStockService _stock;
         private readonly IPlatformSettings _settings;
         private readonly IWalletLedger _ledger;
+        private readonly IWrongCodes _wrongCodes;
 
-        public Handler(ICoreService service, IDeliveryChargeService charges, IOrderWorkflow workflow, INotificationService notifications,
+        public Handler(ICoreService service, IWrongCodes wrongCodes, IDeliveryChargeService charges, IOrderWorkflow workflow, INotificationService notifications,
             IDispatchService dispatch, IPaymentGateway gateway, IMobileBankingGateway mobileBanking, ITransactionRunner transactions, IStockService stock,
             IPlatformSettings settings, IWalletLedger ledger)
         {
+            _wrongCodes = wrongCodes;
             _ledger = ledger;
             _settings = settings;
             _transactions = transactions;
@@ -475,7 +488,7 @@ public class PlaceOrderCommand : IRequest<PlaceOrderResult>
             var (slot, slotProblem) = await SlotRules.ResolveAsync(context, request.Slot, lines, settings, now, lockIt: true, bangla, cancellationToken, orders: quote.Deliveries.Count);
             if (slotProblem is not null) throw new ConflictException(slotProblem);
             SlotRules.Apply(quote, slot, null, settings.SlotDiscountPercent);
-            var coupon = await CheckoutCalculator.ApplyCouponAsync(_service, quote, lines, request.CouponCode, profile.Id, now, lockIt: true, cancellationToken);
+            var coupon = await CheckoutCalculator.ApplyCouponAsync(_service, _wrongCodes, quote, lines, request.CouponCode, profile.Id, now, lockIt: true, cancellationToken);
             if (quote.Coupon?.Problem is { } couponProblem)
                 throw new ConflictException((bangla ? "কুপনটি ব্যবহার করা যাচ্ছে না: " : "The coupon cannot be used: ") + couponProblem);
             if (request.ExpectedTotal is { } expected && expected != quote.Total)

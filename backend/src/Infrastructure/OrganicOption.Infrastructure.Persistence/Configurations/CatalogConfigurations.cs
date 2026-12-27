@@ -120,3 +120,24 @@ public class StockMovementConfiguration : IEntityTypeConfiguration<StockMovement
         entity.HasIndex(e => new { e.ShopId, e.OccurredAt });
     }
 }
+
+public class CertificateConfiguration : IEntityTypeConfiguration<Certificate>
+{
+    public void Configure(EntityTypeBuilder<Certificate> entity)
+    {
+        entity.ToTable("Certificates", Schemas.Catalog);
+        entity.HasGuidKey();
+        entity.ConfigureAudit();
+        entity.Property(e => e.Title).IsRequired().HasMaxLength(150);
+        entity.Property(e => e.Issuer).HasMaxLength(150);
+        entity.Property(e => e.Number).HasMaxLength(100);
+        entity.Property(e => e.FileUrl).HasMaxLength(1000);
+        entity.Property(e => e.LinkUrl).HasMaxLength(1000);
+        entity.Property(e => e.ReviewNote).HasMaxLength(500);
+        entity.HasOne(e => e.Shop).WithMany().HasForeignKey(e => e.ShopId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne(e => e.Product).WithMany().HasForeignKey(e => e.ProductId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasIndex(e => new { e.ShopId, e.Status });
+        entity.HasIndex(e => e.ProductId);
+        entity.HasIndex(e => new { e.Status, e.CreatedDateTime });
+    }
+}

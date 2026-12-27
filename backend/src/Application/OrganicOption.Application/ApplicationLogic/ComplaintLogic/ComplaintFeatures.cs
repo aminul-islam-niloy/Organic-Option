@@ -1,5 +1,8 @@
+using OrganicOption.Application.ApplicationLogic.AdminLogic;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using OrganicOption.Application.ApplicationLogic.OrderLogic;
+using OrganicOption.Application.ApplicationLogic.DeliveryLogic;
 using OrganicOption.Application.ApplicationLogic.ProfileLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
@@ -46,7 +49,7 @@ public class ComplaintListItemModel
     public decimal ClaimAmount { get; set; }
     public decimal RefundAmount { get; set; }
     public int ItemCount { get; set; }
-    public string? FirstPhotoUrl { get; set; }
+    [PrivateFile] public string? FirstPhotoUrl { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 
@@ -64,7 +67,9 @@ public class ComplaintDetailModel : ComplaintListItemModel
     public DateTimeOffset? DecidedAt { get; set; }
     public DateTimeOffset? ResolvedAt { get; set; }
     public IReadOnlyList<ComplaintItemModel> Items { get; set; } = Array.Empty<ComplaintItemModel>();
-    public IReadOnlyList<string> Photos { get; set; } = Array.Empty<string>();
+    [PrivateFile] public IReadOnlyList<string> Photos { get; set; } = Array.Empty<string>();
+    /// <summary>BR-110: who brings the goods back; only filled for the customer.</summary>
+    public DeliveryLogic.GoodsReturnModel? GoodsReturn { get; set; }
 }
 
 /// <summary>Short form on the order detail page.</summary>
@@ -75,6 +80,8 @@ public class OrderComplaintSummaryModel
     public ComplaintKind Kind { get; set; }
     public ComplaintStatus Status { get; set; }
     public decimal RefundAmount { get; set; }
+    /// <summary>BR-110: who brings the goods back; only filled for the customer while the shop waits for them.</summary>
+    public DeliveryLogic.GoodsReturnModel? GoodsReturn { get; set; }
 }
 
 public class ComplaintListQuery : PagedRequest
@@ -290,12 +297,14 @@ public class AddComplaintPhotoCommand : IRequest<string>
     public class Handler : IRequestHandler<AddComplaintPhotoCommand, string>
     {
         private readonly ICoreService _service;
-        private readonly IFileStorage _storage;
+        private readonly IPictureStorage _pictures;
+        private readonly IPrivateFileLinks _links;
 
-        public Handler(ICoreService service, IFileStorage storage)
+        public Handler(ICoreService service, IPictureStorage pictures, IPrivateFileLinks links)
         {
             _service = service;
-            _storage = storage;
+            _pictures = pictures;
+            _links = links;
         }
 
         public async Task<string> Handle(AddComplaintPhotoCommand request, CancellationToken cancellationToken)
@@ -311,10 +320,10 @@ public class AddComplaintPhotoCommand : IRequest<string>
             if (complaint.Count >= MaxPhotos)
                 throw new BadRequestException($"Up to {MaxPhotos} photos.");
 
-            var stored = await _storage.SaveAsync(request.Content, request.FileName, request.ContentType, $"complaints/{complaint.Id}", cancellationToken);
+            var stored = await _pictures.SaveSingleAsync(request.Content, $"{PrivateFolders.Complaints}/{complaint.Id}", cancellationToken);
             _service.Context.OrderComplaintPhotos.Add(new OrderComplaintPhoto { Id = Guid.NewGuid(), ComplaintId = complaint.Id, Url = stored.Url, SortOrder = complaint.Count });
             await _service.Context.SaveChangesAsync(cancellationToken);
-            return stored.Url;
+            return _links.For(stored.Url)!;
         }
     }
 }
@@ -347,6 +356,7 @@ public class GetMyComplaintQuery : IRequest<ComplaintDetailModel>
             // The customer does not see the action taken on the shop.
             detail.ShopAction = null;
             detail.FineAmount = 0;
+            detail.GoodsReturn = await DeliveryLogic.GoodsReturnReader.ForCustomerAsync(_service.Context, detail.Id, cancellationToken);
             return detail;
         }
     }
@@ -440,6 +450,17 @@ public class AnswerComplaintCommandValidator : AbstractValidator<AnswerComplaint
     }
 }
 
+internal static class ComplaintLocks
+{
+    /// <summary>One change at a time for the order of this complaint. Needs a transaction; read the complaint after it.</summary>
+    public static async Task OrderAsync(ICoreDbContext context, Guid complaintId, CancellationToken cancellationToken)
+    {
+        var orderId = await context.OrderComplaints.Where(c => c.Id == complaintId).Select(c => (Guid?)c.OrderId).FirstOrDefaultAsync(cancellationToken)
+                      ?? throw new NotFoundException("Complaint not found.");
+        await HandOver.LockOrderAsync(context, orderId, cancellationToken);
+    }
+}
+
 /// <summary>The returned goods arrived at the shop (farmer, or an admin for the shop): the refund is paid now.</summary>
 public class ConfirmReturnReceivedCommand : IRequest<bool>
 {
@@ -459,10 +480,12 @@ public class ConfirmReturnReceivedCommand : IRequest<bool>
         private readonly INotificationService _notifications;
         private readonly ITransactionRunner _transactions;
         private readonly IStockService _stock;
+        private readonly IWalletLedger _ledger;
 
         public Handler(ICoreService service, IComplaintSettlement settlement, INotificationService notifications,
-            ITransactionRunner transactions, IStockService stock)
+            ITransactionRunner transactions, IStockService stock, IWalletLedger ledger)
         {
+            _ledger = ledger;
             _transactions = transactions;
             _stock = stock;
             _service = service;
@@ -480,6 +503,7 @@ public class ConfirmReturnReceivedCommand : IRequest<bool>
         private async Task<bool> ConfirmAsync(ConfirmReturnReceivedCommand request, CancellationToken cancellationToken)
         {
             // Lock first, read after: a second click finds the complaint already resolved.
+            await ComplaintLocks.OrderAsync(_service.Context, request.ComplaintId, cancellationToken);
             await _stock.LockProductsAsync(await _service.Context.OrderComplaintItems
                 .Where(i => i.ComplaintId == request.ComplaintId && i.OrderItem!.ProductId != null).Select(i => i.OrderItem!.ProductId!.Value).ToListAsync(cancellationToken), cancellationToken);
             var scope = _service.Context.OrderComplaints.Include(c => c.Order).Include(c => c.Items).ThenInclude(i => i.OrderItem)
@@ -494,6 +518,8 @@ public class ConfirmReturnReceivedCommand : IRequest<bool>
                 throw new BadRequestException("This complaint is not waiting for returned goods.");
 
             await RestockAsync(complaint, request.Restock, cancellationToken);
+            foreach (var goods in await _service.Context.GoodsReturns.Include(g => g.Order).Where(g => g.ComplaintId == complaint.Id && ReturnedGoods.OpenStatuses.Contains(g.Status)).ToListAsync(cancellationToken))
+                await GoodsReturns.CloseAsync(_service.Context, _ledger, _notifications, goods, request.Restock.Any(l => l.Quantity > 0), null, _service.CurrentUser.UserId, cancellationToken);
             await _settlement.SettleRefundAsync(complaint, _service.CurrentUser.UserId, cancellationToken);
             try
             {
@@ -586,6 +612,10 @@ public class DecideComplaintCommand : IRequest<bool>
     public decimal FineAmount { get; set; }
     /// <summary>Return only: delivery charge of bringing the goods back.</summary>
     public decimal ReturnCharge { get; set; }
+    /// <summary>Return only (BR-110): who brings the goods to the shop.</summary>
+    public GoodsReturnWay ReturnWay { get; set; } = GoodsReturnWay.Rider;
+    /// <summary>Return only: what the rider gets for it; null = the usual share of the return charge, or of the order's delivery charge.</summary>
+    public decimal? ReturnRiderPay { get; set; }
     public string? Note { get; set; }
 
     public class Handler : IRequestHandler<DecideComplaintCommand, bool>
@@ -593,9 +623,13 @@ public class DecideComplaintCommand : IRequest<bool>
         private readonly ICoreService _service;
         private readonly IComplaintSettlement _settlement;
         private readonly INotificationService _notifications;
+        private readonly IPlatformSettings _settings;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IComplaintSettlement settlement, INotificationService notifications)
+        public Handler(ICoreService service, IComplaintSettlement settlement, INotificationService notifications, IPlatformSettings settings, ITransactionRunner transactions)
         {
+            _transactions = transactions;
+            _settings = settings;
             _service = service;
             _settlement = settlement;
             _notifications = notifications;
@@ -603,6 +637,15 @@ public class DecideComplaintCommand : IRequest<bool>
 
         public async Task<bool> Handle(DecideComplaintCommand request, CancellationToken cancellationToken)
         {
+            await _transactions.RunAsync(ct => DecideAsync(request, ct), cancellationToken);
+            await _notifications.DispatchPendingAsync(cancellationToken);
+            return true;
+        }
+
+        private async Task<bool> DecideAsync(DecideComplaintCommand request, CancellationToken cancellationToken)
+        {
+            // Money moves here: of two admins who decide at the same moment, the second one finds it decided.
+            await ComplaintLocks.OrderAsync(_service.Context, request.ComplaintId, cancellationToken);
             var complaint = await _service.Context.OrderComplaints.Include(c => c.Order)
                                 .FirstOrDefaultAsync(c => c.Id == request.ComplaintId, cancellationToken)
                             ?? throw new NotFoundException("Complaint not found.");
@@ -642,6 +685,7 @@ public class DecideComplaintCommand : IRequest<bool>
                 if (complaint.Kind == ComplaintKind.Return)
                 {
                     complaint.Status = ComplaintStatus.AwaitingReturn;
+                    await GoodsReturns.StartForComplaintAsync(_service.Context, _notifications, await _settings.GetAsync(cancellationToken), complaint, request.ReturnWay, request.ReturnRiderPay, cancellationToken);
                     var shop = await _service.Context.Shops.AsNoTracking().Where(s => s.Id == complaint.ShopId)
                         .Select(s => new { s.Name, s.OwnerUserId }).FirstAsync(cancellationToken);
                     var args = new object?[] { orderNo, shop.Name };
@@ -657,6 +701,8 @@ public class DecideComplaintCommand : IRequest<bool>
                     if (complaint.FineAmount == 0) await TellShopAsync(complaint, cancellationToken);
                 }
             }
+            _service.LogAdmin(AdminLogKind.ComplaintDecided, orderNo, nameof(OrderComplaint), complaint.Id, complaint.RefundAmount,
+                newValue: request.Approve ? FormattableString.Invariant($"refund ৳{complaint.RefundAmount:0.##}, fine ৳{complaint.FineAmount:0.##}, return charge ৳{complaint.ReturnCharge:0.##}") : "rejected", note: note);
 
             try
             {
@@ -666,7 +712,6 @@ public class DecideComplaintCommand : IRequest<bool>
             {
                 throw new ConflictException("A wallet changed meanwhile. Please try again.");
             }
-            await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
         }
 
@@ -690,6 +735,8 @@ public class DecideComplaintCommandValidator : AbstractValidator<DecideComplaint
         RuleFor(x => x.ShopAction).IsInEnum();
         RuleFor(x => x.RefundAmount).GreaterThanOrEqualTo(0);
         RuleFor(x => x.ReturnCharge).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.ReturnWay).IsInEnum();
+        RuleFor(x => x.ReturnRiderPay).InclusiveBetween(0, 100_000).When(x => x.ReturnRiderPay is not null);
         RuleFor(x => x.FineAmount).GreaterThan(0).When(x => x.Approve && x.ShopAction == ShopAction.Fine).WithMessage("Enter the fine amount.");
         RuleFor(x => x.Note).NotEmpty().When(x => !x.Approve).WithMessage("Tell the customer why.");
         RuleFor(x => x.Note).MaximumLength(800); // it is part of a notification, and those hold 1000 characters

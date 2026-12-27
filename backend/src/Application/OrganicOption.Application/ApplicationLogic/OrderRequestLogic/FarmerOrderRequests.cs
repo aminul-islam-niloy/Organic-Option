@@ -77,12 +77,13 @@ public class GetOpenOrderRequestsQuery : PagedRequest, IRequest<PagedResult<Farm
             var context = _service.Context;
             var now = DateTimeOffset.UtcNow;
             var settings = await _settings.GetAsync(cancellationToken);
-            var meters = settings.OrderRequestRadiusKm * 1000;
+            var (most, usualKm) = (OrderRequestRules.MostMeters(settings), settings.OrderRequestRadiusKm);
             var everyCategory = shop.IsHubShop;
             var categories = context.Products.Where(p => p.ShopId == shop.Id && p.Status == ProductStatus.Active).Select(p => p.CategoryId);
             var query = context.OrderRequests.AsNoTracking()
                 .Where(r => OrderRequestRules.Live.Contains(r.Status) && r.ExpiresAt > now && r.CustomerId != shop.OwnerUserId)
-                .Where(r => r.ShopId == shop.Id || (r.ShopId == null && (r.HubId == null && r.DeliveryLocation.IsWithinDistance(shop.Location, meters) || r.HubId != null && r.HubId == shop.HubId)
+                .Where(r => r.ShopId == shop.Id || (r.ShopId == null && (r.HubId == null && r.DeliveryLocation.IsWithinDistance(shop.Location, most)
+                    && r.DeliveryLocation.Distance(shop.Location) <= (r.RadiusKm ?? usualKm) * 1000 || r.HubId != null && r.HubId == shop.HubId)
                     && (everyCategory || !r.Items.Any(i => i.CategoryId != null) || r.Items.Any(i => i.CategoryId != null && categories.Contains(i.CategoryId.Value)))))
                 .Where(r => !r.Quotes.Any(q => q.ShopId == shop.Id && (q.Status == OrderRequestQuoteStatus.Declined
                     || (q.Status == OrderRequestQuoteStatus.Sent && q.ValidUntil > now))));
@@ -136,9 +137,10 @@ public class GetFarmerOrderRequestQuery : IRequest<FarmerOrderRequestModel>
         {
             var shop = await _service.GetMyShopAsync(cancellationToken);
             var settings = await _settings.GetAsync(cancellationToken);
-            var meters = settings.OrderRequestRadiusKm * 1000;
+            var (most, usualKm) = (OrderRequestRules.MostMeters(settings), settings.OrderRequestRadiusKm);
             var query = _service.Context.OrderRequests.AsNoTracking().Where(r => r.Id == request.Id && r.CustomerId != shop.OwnerUserId
-                && (r.ShopId == shop.Id || r.Quotes.Any(q => q.ShopId == shop.Id) || (r.ShopId == null && r.HubId == null && r.DeliveryLocation.IsWithinDistance(shop.Location, meters)) || (r.HubId != null && r.HubId == shop.HubId)));
+                && (r.ShopId == shop.Id || r.Quotes.Any(q => q.ShopId == shop.Id) || (r.ShopId == null && r.HubId == null && r.DeliveryLocation.IsWithinDistance(shop.Location, most)
+                    && r.DeliveryLocation.Distance(shop.Location) <= (r.RadiusKm ?? usualKm) * 1000) || (r.HubId != null && r.HubId == shop.HubId)));
             var page = await FarmerOrderRequestReader.PageAsync(_service.Context, query, shop, new PagedRequest { PageSize = 1 }, settings, cancellationToken);
             return page.Items.FirstOrDefault() ?? throw new NotFoundException(ErrorMessages.OrderRequestNotFound);
         }
@@ -376,7 +378,7 @@ internal static class OrderRequestAnswers
     {
         var entity = await OrderRequestRules.LockAsync(context, id, cancellationToken);
         var near = GeoDistance.Kilometers(entity.DeliveryLocation.Latitude(), entity.DeliveryLocation.Longitude(), shop.Location.Latitude(), shop.Location.Longitude())
-                   <= settings.OrderRequestRadiusKm * 1.01; // the list measures on the ellipsoid
+                   <= (entity.RadiusKm ?? settings.OrderRequestRadiusKm) * 1.01; // the list measures on the ellipsoid
         var asked = entity.ShopId is { } only ? only == shop.Id : entity.HubId is { } hub ? hub == shop.HubId : near;
         if (entity.CustomerId == shop.OwnerUserId || !asked) throw new NotFoundException(ErrorMessages.OrderRequestNotFound);
         if (!OrderRequestRules.Live.Contains(entity.Status) || entity.ExpiresAt <= DateTimeOffset.UtcNow) throw new ConflictException(ErrorMessages.OrderRequestClosed);

@@ -12,14 +12,17 @@ public sealed record TokenResult(
     int RefreshExpiresIn,
     string? IdToken);
 
+/// <param name="Email">Null for an account with a phone number only; then <paramref name="UserName"/> is needed.</param>
+/// <param name="Password">Null: the person signs in with a code by SMS.</param>
 public sealed record NewIdentityUser(
-    string Email,
+    string? Email,
     string FirstName,
     string LastName,
     string? PhoneNumber,
-    string Password,
+    string? Password,
     string Locale,
-    bool EmailVerified = false);
+    bool EmailVerified = false,
+    string? UserName = null);
 
 /// <summary>The Keycloak client a person signs in with. It decides how long the sign-in lasts and which roles the token carries.</summary>
 public enum SignInClient
@@ -40,6 +43,11 @@ public interface IIdentityProvider
 {
     /// <summary>Password grant. Throws <see cref="Shared.Exceptions.UnAuthorizedException"/> on invalid credentials.</summary>
     Task<TokenResult> PasswordLoginAsync(string userName, string password, SignInClient signInClient, CancellationToken cancellationToken);
+    /// <summary>
+    /// BR-130: signs somebody in without a password. Only to be called after a code by SMS was right: Keycloak checks nothing but the
+    /// user name here, with clients whose secrets only the API has and which hand out no staff roles.
+    /// </summary>
+    Task<TokenResult> CodeLoginAsync(string userName, SignInClient signInClient, CancellationToken cancellationToken);
     Task<TokenResult> RefreshAsync(string refreshToken, CancellationToken cancellationToken);
     Task LogoutAsync(string refreshToken, CancellationToken cancellationToken);
 
@@ -62,6 +70,8 @@ public interface IIdentityProvider
     Task SetPasswordAsync(Guid userId, string password, bool temporary, CancellationToken cancellationToken);
     /// <summary>Marks the Keycloak user e-mail as verified (after the API-sent verification link is confirmed).</summary>
     Task SetEmailVerifiedAsync(Guid userId, CancellationToken cancellationToken);
+    /// <summary>Gives a user a confirmed e-mail address (an account that began with a phone number).</summary>
+    Task SetEmailAsync(Guid userId, string email, CancellationToken cancellationToken);
     /// <summary>Merges single-value user attributes (e.g. <c>locale</c>, <c>phone_number</c>); null removes.</summary>
     Task SetAttributesAsync(Guid userId, IReadOnlyDictionary<string, string?> attributes, CancellationToken cancellationToken);
     /// <summary>Signs the user out of every session.</summary>
@@ -111,6 +121,10 @@ public interface IPaymentGateway
     /// returns to the app, so payments complete even when the webhook cannot reach the API (local development).
     /// </summary>
     Task<PaymentWebhookResult> GetSessionResultAsync(string sessionId, CancellationToken cancellationToken);
+    /// <summary>Sends money back to the card. What was sent for this order before is found and not sent again.</summary>
+    Task<GatewayRefund> RefundAsync(string providerPaymentId, decimal amount, string orderNo, CancellationToken cancellationToken);
+    /// <summary>How far a refund is.</summary>
+    Task<GatewayRefund> GetRefundAsync(string refundReference, CancellationToken cancellationToken);
 }
 
 // ---------------------------------------------------------------- Mobile banking (SSLCommerz: bKash, Nagad, Rocket, cards)
@@ -213,7 +227,9 @@ public static class PrivateFolders
 {
     public const string Signatures = "signatures";
     public const string DeliveryProofs = "delivery-proofs";
-    public static IReadOnlyList<string> All { get; } = [Signatures, DeliveryProofs];
+    /// <summary>Pictures in a talk with customer service and of a complaint (BR-126): given out by <see cref="IPrivateFileLinks"/>.</summary>
+    public const string Support = "support", Complaints = "complaints";
+    public static IReadOnlyList<string> All { get; } = [Signatures, DeliveryProofs, Support, Complaints];
     public static bool Contains(string folder) => All.Contains(folder.Trim('/').Split('/')[0], StringComparer.OrdinalIgnoreCase);
 }
 
@@ -228,6 +244,72 @@ public interface IFileStorage
     Task DeleteAsync(string url, CancellationToken cancellationToken);
     /// <summary>Content of a file this storage saved (for files that are not handed out by their URL, such as signatures).</summary>
     Task<byte[]> ReadAsync(string url, CancellationToken cancellationToken);
+    /// <summary>True for a file in a private folder: its address cannot be opened by a browser.</summary>
+    bool IsPrivate(string url);
+    /// <summary>Start of the address of every public file. The database keeps addresses without it (BR-127), so the files can move.</summary>
+    string PublicBaseUrl { get; }
+    /// <summary>All files of this environment, public and private (for the backup).</summary>
+    IAsyncEnumerable<FileInStorage> ListAsync(CancellationToken cancellationToken);
+    /// <summary>The address of a file from <see cref="ListAsync"/>, also after the storage has moved.</summary>
+    string AddressOf(string path, bool isPrivate);
+}
+
+public sealed record FileInStorage(string Path, bool IsPrivate, long Size);
+
+/// <summary>
+/// BR-126: a link to a private picture that works without signing in and only for one to two hours. It goes only into answers
+/// for people who may see the picture, so a copied link soon opens nothing.
+/// </summary>
+public interface IPrivateFileLinks
+{
+    /// <summary>The link for a private file; any other address comes back unchanged.</summary>
+    string? For(string? storedUrl);
+    /// <summary>The stored address behind the last part of a link; null when it is too old or was changed.</summary>
+    string? Open(string token);
+}
+
+/// <summary>Marks a property of an answer that holds the address of a private picture: the API writes the link instead.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class PrivateFileAttribute : Attribute;
+
+public enum FileScanState
+{
+    Clean = 1,
+    Infected = 2,
+    /// <summary>No scanner is set (local work).</summary>
+    NotConfigured = 3,
+    /// <summary>A scanner is set, or must be there, but does not answer.</summary>
+    NotAvailable = 4
+}
+
+public sealed record FileScan(FileScanState State, string? Finding = null);
+
+/// <summary>Looks for viruses in a file that is kept as it came. Pictures need no scan: they are written new.</summary>
+public interface IFileScanner
+{
+    Task<FileScan> ScanAsync(Stream content, CancellationToken cancellationToken);
+}
+
+/// <summary>Counts the wrong codes a person tried (BR-128), so that nobody can guess coupon codes.</summary>
+public interface IWrongCodes
+{
+    Task<bool> TooManyAsync(Guid who, CancellationToken cancellationToken);
+    /// <summary>The same wrong code again does not count: the cart sends it with every change.</summary>
+    Task AddAsync(Guid who, string code, CancellationToken cancellationToken);
+}
+
+public sealed record BackupResult(string DatabaseFile, long DatabaseBytes, int FilesCopied, int FilesInStorage, int OldRemoved);
+
+/// <summary>BR-129: once a day a copy of the database and of all files in <c>Backup:Folder</c>.</summary>
+public interface IServerBackup
+{
+    /// <summary>False when no folder is set.</summary>
+    bool IsConfigured { get; }
+    /// <summary>True when today's copy is missing and the hour has come.</summary>
+    bool IsDue(DateTimeOffset now);
+    Task<BackupResult> RunAsync(CancellationToken cancellationToken);
+    /// <summary>Puts the files of a backup back into the storage; files that are there already stay. Returns how many were put back.</summary>
+    Task<int> RestoreFilesAsync(string folder, CancellationToken cancellationToken);
 }
 
 // ---------------------------------------------------------------- E-mail (SMTP: Mailtrap sandbox in dev)
@@ -238,6 +320,28 @@ public interface IEmailSender
 {
     bool IsConfigured { get; }
     Task SendAsync(EmailMessage message, CancellationToken cancellationToken);
+}
+
+// ---------------------------------------------------------------- SMS
+
+/// <param name="Final">The number or the text was refused, so another try would not help.</param>
+/// <param name="Cost">What the provider charged, when it says so.</param>
+public sealed record SmsResult(bool Sent, string? ProviderId = null, decimal? Cost = null, string? Error = null, bool Final = false);
+
+/// <summary>The SMS provider (OD-11). An implementation never writes the text to a log: it can hold a code.</summary>
+public interface ISmsSender
+{
+    bool IsConfigured { get; }
+    /// <summary>Shown to the admin.</summary>
+    string Provider { get; }
+    /// <summary>Does not throw for a refused message or a provider that is down.</summary>
+    Task<SmsResult> SendAsync(string phoneNumber, string text, CancellationToken cancellationToken);
+}
+
+/// <summary>Hash of a code or key with a secret of the server.</summary>
+public interface ICodeHasher
+{
+    string Hash(string purpose, string value);
 }
 
 // ---------------------------------------------------------------- Realtime / push / notifications

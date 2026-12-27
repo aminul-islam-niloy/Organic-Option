@@ -243,7 +243,7 @@ public class CreateAdminCommand : IRequest<Guid>
                 admin = new UserProfile
                 {
                     Id = id, UserName = email, Email = email, FirstName = request.FirstName.Trim(), LastName = request.LastName.Trim(),
-                    PhoneNumber = request.PhoneNumber, Roles = request.SupportOnly ? UserRoles.Support : UserRoles.Admin, Locale = Locales.Normalize(request.Locale), Status = UserStatus.Active, EmailVerifiedAt = DateTimeOffset.UtcNow
+                    PhoneNumber = Domain.Common.PhoneNumbers.ForContact(request.PhoneNumber), Roles = request.SupportOnly ? UserRoles.Support : UserRoles.Admin, Locale = Locales.Normalize(request.Locale), Status = UserStatus.Active, EmailVerifiedAt = DateTimeOffset.UtcNow
                 };
                 _service.Context.UserProfiles.Add(admin);
                 await _service.Context.SaveChangesAsync(cancellationToken);
@@ -269,6 +269,77 @@ public class CreateAdminCommandValidator : AbstractValidator<CreateAdminCommand>
     }
 }
 
+/// <summary>An admin opens an account for a farmer or rider, for example after a phone call. The person gets a link by e-mail, chooses a password and fills in the profile.</summary>
+public class InvitePartnerCommand : IRequest<Guid>
+{
+    /// <summary>Farmer or rider.</summary>
+    public AppType AppType { get; set; }
+    public string FirstName { get; set; } = string.Empty;
+    public string LastName { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public string? PhoneNumber { get; set; }
+    /// <summary>Language of the invitation: en or bn.</summary>
+    public string? Locale { get; set; }
+
+    public class Handler : IRequestHandler<InvitePartnerCommand, Guid>
+    {
+        private readonly ICoreService _service;
+        private readonly IIdentityProvider _identity;
+        private readonly IAccountEmailService _accountEmails;
+
+        public Handler(ICoreService service, IIdentityProvider identity, IAccountEmailService accountEmails)
+        {
+            _service = service;
+            _identity = identity;
+            _accountEmails = accountEmails;
+        }
+
+        public async Task<Guid> Handle(InvitePartnerCommand request, CancellationToken cancellationToken)
+        {
+            var email = request.Email.Trim().ToLowerInvariant();
+            if (await _service.Context.UserProfiles.AnyAsync(u => u.Email == email, cancellationToken)) throw new BadRequestException(ErrorMessages.InviteEmailUsed);
+
+            var locale = Locales.Normalize(request.Locale);
+            var phone = Domain.Common.PhoneNumbers.ForContact(request.PhoneNumber);
+            var temporaryPassword = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(18)) + "9a";
+            // The link in the mail proves the address, so there is no second mail to confirm it.
+            var id = await _identity.CreateUserAsync(new NewIdentityUser(email, request.FirstName.Trim(), request.LastName.Trim(), phone, temporaryPassword, locale, EmailVerified: true), cancellationToken);
+            UserProfile user;
+            try
+            {
+                await _identity.AddRealmRolesAsync(id, new[] { RoleMap.ToRealmRole(request.AppType) }, cancellationToken);
+                user = new UserProfile
+                {
+                    Id = id, UserName = email, Email = email, FirstName = request.FirstName.Trim(), LastName = request.LastName.Trim(), PhoneNumber = phone, Locale = locale,
+                    Roles = RoleMap.ToFlag(request.AppType), Status = UserStatus.Active, EmailVerifiedAt = DateTimeOffset.UtcNow
+                };
+                _service.Context.UserProfiles.Add(user);
+                IdentityLogic.Command.Onboarding.AddPendingProfile(_service.Context, user, request.AppType, phone);
+                await _service.Context.SaveChangesAsync(cancellationToken);
+            }
+            catch
+            {
+                await _identity.DeleteUserAsync(id, CancellationToken.None);
+                throw;
+            }
+            await _accountEmails.SendPartnerInviteAsync(user, request.AppType, cancellationToken);
+            return id;
+        }
+    }
+}
+
+public class InvitePartnerCommandValidator : AbstractValidator<InvitePartnerCommand>
+{
+    public InvitePartnerCommandValidator()
+    {
+        RuleFor(x => x.AppType).Must(a => a is AppType.Farmer or AppType.Rider);
+        RuleFor(x => x.FirstName).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.LastName).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(256);
+        RuleFor(x => x.PhoneNumber).Matches(@"^\+?[0-9]{10,15}$").When(x => !string.IsNullOrWhiteSpace(x.PhoneNumber));
+    }
+}
+
 public class SendPasswordResetCommand : IRequest<bool>
 {
     public Guid UserId { get; set; }
@@ -288,6 +359,7 @@ public class SendPasswordResetCommand : IRequest<bool>
         {
             var user = await _service.Context.UserProfiles.FirstOrDefaultAsync(u => u.Id == request.UserId, cancellationToken)
                        ?? throw new NotFoundException(ErrorMessages.UserNotFound);
+            if (user.Email.Length == 0) throw new BadRequestException(ErrorMessages.NoEmailForReset);
             var app = (user.Roles & (UserRoles.Admin | UserRoles.SuperAdmin | UserRoles.Support)) != 0 ? AppType.Admin
                 : user.Roles.HasFlag(UserRoles.Farmer) ? AppType.Farmer : user.Roles.HasFlag(UserRoles.Rider) ? AppType.Rider : AppType.Customer;
             await _accountEmails.SendPasswordResetAsync(user, app, cancellationToken);

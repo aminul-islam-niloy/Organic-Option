@@ -69,6 +69,17 @@ public class PublicContentController : BaseController
     public async Task<ActionResult<BlogDetailModel>> Blog(string idOrSlug, CancellationToken ct) =>
         Ok(await Mediator.Send(new GetBlogQuery { IdOrSlug = idOrSlug }, ct));
 
+    /// <summary>BR-119: comments of an article with the answers of the team.</summary>
+    [HttpPost, AllowAnonymous]
+    public async Task<ActionResult<PagedResult<BlogCommentModel>>> Comments(GetBlogCommentsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    /// <summary>BR-119: anybody may comment; what a guest writes waits for an admin.</summary>
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicySupport)]
+    public async Task<ActionResult<AddBlogCommentResult>> AddComment(AddBlogCommentCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost("{id:guid}"), Authorize]
+    public async Task<ActionResult<bool>> DeleteComment(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteMyBlogCommentCommand { Id = id }, ct));
+
     [HttpGet, AllowAnonymous, OutputCache(PolicyName = ResponsePerformance.Content)]
     public async Task<ActionResult<IReadOnlyList<MarketPriceModel>>> MarketPrices([FromQuery] DateTimeOffset? date, [FromQuery] Guid? categoryId, CancellationToken ct) =>
         // Any ISO date or date-time is accepted; the calendar day is taken in Bangladesh time (UTC+6, no DST).

@@ -51,6 +51,32 @@ public class AuthenticationController : BaseController
     [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
     public async Task<ActionResult<bool>> ResetPassword(ResetPasswordCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
+    /// <summary>What the sign-in pages offer (BR-130).</summary>
+    [HttpGet, AllowAnonymous]
+    public async Task<ActionResult<SignInOptionsModel>> Options(CancellationToken ct) => Ok(await Mediator.Send(new GetSignInOptionsQuery(), ct));
+
+    /// <summary>A code by SMS to sign in, to register or for a new password. The same answer for every number.</summary>
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<PhoneCodeSentModel>> SendCode(SendPhoneCodeCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<PhoneSignInModel>> SignInWithCode(SignInWithCodeCommand command, CancellationToken ct)
+    {
+        command.UserAgent = Request.Headers.UserAgent.ToString();
+        return Ok(await Mediator.Send(command, ct));
+    }
+
+    /// <summary>The step after a right code for a new account or a new app of an account.</summary>
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<IdentityResponseModel>> RegisterWithPhone(RegisterWithPhoneCommand command, CancellationToken ct)
+    {
+        command.UserAgent = Request.Headers.UserAgent.ToString();
+        return Ok(await Mediator.Send(command, ct));
+    }
+
+    [HttpPost, AllowAnonymous, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<bool>> ResetPasswordWithCode(ResetPasswordWithCodeCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
     [HttpPost, EnableRateLimiting(ApiSetup.PolicyAuth)]
     public async Task<ActionResult<bool>> ChangePassword(ChangePasswordCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 }
@@ -70,6 +96,17 @@ public class ProfileController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> Update(UpdateMyProfileCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
+    /// <summary>BR-130: a code to the new phone number, then the number with the code.</summary>
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<PhoneCodeSentModel>> SendNumberCode(SendMyNumberCodeCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyAuth)]
+    public async Task<ActionResult<bool>> ConfirmNumber(ConfirmMyNumberCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>BR-130: an e-mail for an account that has only a phone number; a link to confirm it is sent there.</summary>
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyAuthCode)]
+    public async Task<ActionResult<bool>> SetEmail(SetMyEmailCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
     [HttpPost]
     public async Task<ActionResult<bool>> UpdateLocation(UpdateMyLocationCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
@@ -82,7 +119,7 @@ public class ProfileController : BaseController
     public async Task<ActionResult<bool>> SaveNotificationSettings(SaveMyNotificationSettingsCommand command, CancellationToken ct) =>
         Ok(await Mediator.Send(command, ct));
 
-    [HttpPost, RequestSizeLimit(11 * 1024 * 1024)]
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyUpload), RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ActionResult<string>> UploadAvatar(IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();

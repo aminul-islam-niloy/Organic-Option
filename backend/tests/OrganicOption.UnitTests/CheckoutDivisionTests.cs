@@ -122,7 +122,8 @@ public class CheckoutDivisionTests
         public List<(Guid? Order, decimal Change)> Posted { get; } = new();
         public Task<Wallet> GetOrCreateAsync(Guid? ownerUserId, WalletOwnerType ownerType, CancellationToken cancellationToken) => Task.FromResult(Wallet);
         public Task<Wallet> GetPlatformWalletAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-        public WalletTransaction Post(Wallet wallet, WalletTransactionType type, decimal balanceChange, decimal cashInHandChange, string? referenceType, Guid? referenceId, string? description, string? createdBy)
+        public Task LockAsync(Guid walletId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public WalletTransaction Post(Wallet wallet, WalletTransactionType type, decimal balanceChange, decimal cashInHandChange, string referenceType, Guid referenceId, string? description, string? createdBy, string? part = null)
         {
             wallet.Balance += balanceChange;
             Posted.Add((referenceId, balanceChange));

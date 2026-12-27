@@ -31,6 +31,10 @@ public static class WalletTexts
         (Exact("Bonus for an invitation, order (?<a>OO-[0-9-]+)"), "বন্ধুকে আনার বোনাস, অর্ডার ${a}"),
         (Exact("Welcome bonus"), "স্বাগত বোনাস"),
         (Exact("Welcome bonus, order (?<a>OO-[0-9-]+)"), "স্বাগত বোনাস, অর্ডার ${a}"),
+        (Exact("Trip without delivery (?<a>OO-[0-9-]+)"), "ডেলিভারি ছাড়া ট্রিপ ${a}"),
+        (Exact("Lost or spoiled goods (?<a>OO-[0-9-]+)"), "হারানো বা নষ্ট পণ্য ${a}"),
+        (Exact("Returned goods (?<a>OO-[0-9-]+)"), "ফেরত পণ্য আনা ${a}"),
+        (Exact("Withdrawal given back"), "উত্তোলনের টাকা ফেরত"),
         (Exact("Cash in hand settled from balance"), "হাতে থাকা নগদ ব্যালেন্স থেকে সমন্বয়"),
         (Exact("Withdrawal via (?<m>[A-Za-z]+)"), "টাকা তোলা: ${m}"),
         (Exact("Cash deposit via (?<m>[A-Za-z]+)"), "নগদ জমা: ${m}")

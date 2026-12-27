@@ -12,9 +12,9 @@ using OrganicOption.Shared.Mediator;
 namespace OrganicOption.Application.ApplicationLogic.OrderLogic;
 
 /// <summary>
-/// BR-02a: after a shop accepted, and until a rider accepts, the customer can only ask to cancel. The shops of the
-/// order and the admins are told; one open request per order. While it is open no rider is searched.
-/// Once a rider accepted, the customer cannot cancel any more (only the rider can, BR-45).
+/// BR-02a: after a shop accepted, and until the first goods leave a shop, the customer can only ask to cancel. The shops of the
+/// order, the rider and the admins are told; one open request per order. While it is open no rider is searched. When a rider is on
+/// the way already and the answer is yes, the platform pays the rider for the trip (BR-111).
 /// </summary>
 public class RequestCancelMyOrderCommand : IRequest<bool>
 {
@@ -57,6 +57,11 @@ public class RequestCancelMyOrderCommand : IRequest<bool>
             await _notifications.QueueAsync(shopOwners.Select(u => new NotificationRequest(u, NotificationType.CancelRequested, args,
                 "/orders", nameof(Order), order.Id)), cancellationToken);
             await _notifications.QueueForAdminsAsync(NotificationType.CancelRequested, args, $"/orders/{order.Id}", nameof(Order), order.Id, cancellationToken);
+            if (order.Status == OrderStatus.RiderAssigned)
+            {
+                var rider = await _service.Context.Deliveries.Where(d => d.OrderId == order.Id && d.Status == DeliveryStatus.Assigned).Select(d => (Guid?)d.Rider!.UserId).FirstOrDefaultAsync(cancellationToken);
+                if (rider is { } r) await _notifications.QueueAsync(new NotificationRequest(r, NotificationType.CancelRequested, args, "/delivery", nameof(Order), order.Id), cancellationToken);
+            }
             try
             {
                 await _service.Context.SaveChangesAsync(cancellationToken);
@@ -104,10 +109,14 @@ public class AnswerCancelRequestCommand : IRequest<bool>
         private readonly INotificationService _notifications;
         private readonly IDispatchService _dispatch;
         private readonly ITransactionRunner _transactions;
+        private readonly IWalletLedger _ledger;
+        private readonly IPlatformSettings _settings;
 
         public Handler(ICoreService service, IOrderWorkflow workflow, INotificationService notifications, IDispatchService dispatch,
-            ITransactionRunner transactions)
+            ITransactionRunner transactions, IWalletLedger ledger, IPlatformSettings settings)
         {
+            _ledger = ledger;
+            _settings = settings;
             _transactions = transactions;
             _service = service;
             _workflow = workflow;
@@ -140,6 +149,7 @@ public class AnswerCancelRequestCommand : IRequest<bool>
                 orderId = request.OrderId ?? throw new BadRequestException("The order is missing.");
             }
 
+            await HandOver.LockOrderAsync(_service.Context, orderId, cancellationToken); // the goods may leave the shop at this moment
             var cancelRequest = await _service.Context.OrderCancelRequests.Include(r => r.Order)
                                     .FirstOrDefaultAsync(r => r.OrderId == orderId && r.Status == CancelRequestStatus.Pending, cancellationToken)
                                 ?? throw new NotFoundException("There is no open cancel request for this order.");
@@ -151,10 +161,12 @@ public class AnswerCancelRequestCommand : IRequest<bool>
             cancelRequest.AnswerNote = string.IsNullOrEmpty(note) ? null : note;
             if (request.Approve)
             {
-                if (order.Status != OrderStatus.Placed)
-                    throw new BadRequestException("A rider already took this order: it can no longer be cancelled.");
+                if (order.Status is not (OrderStatus.Placed or OrderStatus.RiderAssigned)
+                    || await _service.Context.ShopOrders.AnyAsync(s => s.OrderId == order.Id && s.Status == ShopOrderStatus.Released, cancellationToken))
+                    throw new BadRequestException(ErrorMessages.CancelTooLateGoodsLeft);
                 cancelRequest.Status = CancelRequestStatus.Approved;
                 await _workflow.CancelAsync(order, $"Cancel request approved: {cancelRequest.Reason}", _service.CurrentUser.UserId, cancellationToken);
+                await FailedTrips.SettleAsync(_service.Context, _ledger, _notifications, await _settings.GetAsync(cancellationToken), order, null, _service.CurrentUser.UserId, cancellationToken);
                 await OrderNotifications.QueueCancelledAsync(_service.Context, _notifications, order, cancellationToken);
             }
             else
@@ -187,8 +199,16 @@ public class AnswerCancelRequestCommandValidator : AbstractValidator<AnswerCance
     }
 }
 
+internal static class CancelWishes
+{
+    /// <summary>The rider search stands still while a request is open, so nobody waits longer for the answer than this.</summary>
+    public const int AnswerMinutes = 10;
+
+    public const string GoodsLeft = "The goods have left the shop";
+}
+
 /// <summary>
-/// Worker job: a cancel request nobody answered within <c>Shop.AcceptTimeoutMinutes</c> is declined, the customer is
+/// Worker job: a cancel request nobody answered in <see cref="CancelWishes.AnswerMinutes"/> minutes is declined, the customer is
 /// told and the rider search goes on (BR-02a). Returns the number expired.
 /// </summary>
 public class ExpireCancelRequestsCommand : IRequest<int>
@@ -198,9 +218,11 @@ public class ExpireCancelRequestsCommand : IRequest<int>
         private readonly ICoreService _service;
         private readonly IPlatformSettings _settings;
         private readonly INotificationService _notifications;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IPlatformSettings settings, INotificationService notifications)
+        public Handler(ICoreService service, IPlatformSettings settings, INotificationService notifications, ITransactionRunner transactions)
         {
+            _transactions = transactions;
             _service = service;
             _settings = settings;
             _notifications = notifications;
@@ -208,29 +230,31 @@ public class ExpireCancelRequestsCommand : IRequest<int>
 
         public async Task<int> Handle(ExpireCancelRequestsCommand request, CancellationToken cancellationToken)
         {
-            var timeout = (await _settings.GetAsync(cancellationToken)).ShopAcceptTimeoutMinutes;
+            var timeout = Math.Min(CancelWishes.AnswerMinutes, (await _settings.GetAsync(cancellationToken)).ShopAcceptTimeoutMinutes);
             var now = DateTimeOffset.UtcNow;
             var before = now.AddMinutes(-timeout);
-            var late = await _service.Context.OrderCancelRequests.Include(r => r.Order)
+            var late = await _service.Context.OrderCancelRequests.AsNoTracking()
                 .Where(r => r.Status == CancelRequestStatus.Pending && r.RequestedAt < before)
                 .OrderBy(r => r.RequestedAt).ThenBy(r => r.Id)
-                .Take(100)
+                .Take(100).Select(r => new { r.Id, r.OrderId })
                 .ToListAsync(cancellationToken);
-            foreach (var r in late)
-            {
-                r.Status = CancelRequestStatus.Declined;
-                r.AnsweredBy = "system";
-                r.AnsweredAt = now;
-                r.AnswerNote = "No answer in time";
-                await _notifications.QueueAsync(new NotificationRequest(r.Order!.CustomerId, NotificationType.CancelRequestExpired,
-                    new object?[] { r.Order.OrderNo }, $"/orders/{r.OrderId}", nameof(Order), r.OrderId), cancellationToken);
-            }
-            if (late.Count > 0)
-            {
-                await _service.Context.SaveChangesAsync(cancellationToken);
-                await _notifications.DispatchPendingAsync(cancellationToken);
-            }
-            return late.Count;
+            var expired = 0;
+            foreach (var wish in late)
+                if (await _transactions.RunAsync(ct => ExpireAsync(wish.Id, wish.OrderId, now, ct), cancellationToken)) expired++;
+            return expired;
+        }
+
+        /// <summary>One by one behind the lock of the order: a shop may answer at this moment, and its answer counts.</summary>
+        private async Task<bool> ExpireAsync(Guid id, Guid orderId, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            await HandOver.LockOrderAsync(_service.Context, orderId, cancellationToken);
+            var wish = await _service.Context.OrderCancelRequests.Include(r => r.Order).FirstOrDefaultAsync(r => r.Id == id && r.Status == CancelRequestStatus.Pending, cancellationToken);
+            if (wish is null) return false;
+            (wish.Status, wish.AnsweredBy, wish.AnsweredAt, wish.AnswerNote) = (CancelRequestStatus.Declined, "system", now, "No answer in time");
+            await _notifications.QueueAsync(new NotificationRequest(wish.Order!.CustomerId, NotificationType.CancelRequestExpired,
+                new object?[] { wish.Order.OrderNo }, $"/orders/{orderId}", nameof(Order), orderId), cancellationToken);
+            await _service.Context.SaveChangesAsync(cancellationToken);
+            return true;
         }
     }
 }

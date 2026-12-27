@@ -4,6 +4,7 @@ using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using OrganicOption.Application.ApplicationLogic.RiderLogic;
+using OrganicOption.Application.ApplicationLogic.ReportLogic;
 using OrganicOption.Application.ApplicationLogic.WalletLogic;
 using OrganicOption.Application.Common;
 using OrganicOption.Application.Services;
@@ -306,9 +307,15 @@ public class GetWithdrawalsForAdminQuery : PagedRequest, IRequest<PagedResult<Wi
     public class Handler : IRequestHandler<GetWithdrawalsForAdminQuery, PagedResult<WithdrawalModel>>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IPlatformSettings _settings;
 
-        public Task<PagedResult<WithdrawalModel>> Handle(GetWithdrawalsForAdminQuery request, CancellationToken cancellationToken)
+        public Handler(ICoreService service, IPlatformSettings settings)
+        {
+            _service = service;
+            _settings = settings;
+        }
+
+        public async Task<PagedResult<WithdrawalModel>> Handle(GetWithdrawalsForAdminQuery request, CancellationToken cancellationToken)
         {
             var query = _service.Context.WithdrawalRequests.AsNoTracking();
             if (request.Status is { } s) query = query.Where(w => w.Status == s);
@@ -323,14 +330,33 @@ public class GetWithdrawalsForAdminQuery : PagedRequest, IRequest<PagedResult<Wi
                     || _service.Context.UserProfiles.Any(u => u.Id == w.RequestedBy && (EF.Functions.ILike(u.FirstName + " " + u.LastName, term)
                         || EF.Functions.ILike(u.Email, term) || EF.Functions.ILike(u.PhoneNumber ?? "", term))));
             }
-            return (request.IsDescending ? query.OrderByDescending(w => w.CreatedDateTime) : query.OrderBy(w => w.CreatedDateTime)).ThenBy(w => w.Id).ToModels(_service.Context).ToPagedResultAsync(request, cancellationToken);
+            var page = await (request.IsDescending ? query.OrderByDescending(w => w.CreatedDateTime) : query.OrderBy(w => w.CreatedDateTime)).ThenBy(w => w.Id).ToModels(_service.Context).ToPagedResultAsync(request, cancellationToken);
+            foreach (var item in page.Items.Where(i => i.Status == WithdrawalStatus.Approved))
+                item.NeedsOtherAdmin = await SecondAdmin.IsNeededAsync(_service, _settings, item.Amount, item.ApprovedBy, cancellationToken);
+            return page;
         }
     }
 }
 
 public enum WithdrawalDecision { Approve = 1, Reject = 2, MarkPaid = 3 }
 
-/// <summary>Approve → Paid (balance debited at Paid) or Reject (BR-52).</summary>
+/// <summary>BR-115: four eyes for a large payout.</summary>
+internal static class SecondAdmin
+{
+    /// <summary>I said yes to this large amount and there is another admin who can pay it. With a single admin the rule cannot work.</summary>
+    public static async Task<bool> IsNeededAsync(ICoreService service, IPlatformSettings settings, decimal amount, Guid? approvedBy, CancellationToken cancellationToken)
+    {
+        var me = service.CurrentUserId;
+        var from = (await settings.GetAsync(cancellationToken)).WithdrawalSecondAdminFrom;
+        return from > 0 && amount >= from && approvedBy == me
+               && await service.Context.UserProfiles.AnyAsync(u => u.Id != me && u.Status == UserStatus.Active && (u.Roles & (UserRoles.Admin | UserRoles.SuperAdmin)) != 0, cancellationToken);
+    }
+}
+
+/// <summary>
+/// Approve → Paid or Reject (BR-52). The money left the wallet with the request (BR-114): reject brings it back, paid changes nothing in
+/// the wallet. Only a request from before this rule is taken off at Paid.
+/// </summary>
 public class ReviewWithdrawalCommand : IRequest<bool>
 {
     public Guid WithdrawalId { get; set; }
@@ -343,16 +369,23 @@ public class ReviewWithdrawalCommand : IRequest<bool>
         private readonly ICoreService _service;
         private readonly IWalletLedger _ledger;
         private readonly INotificationService _notifications;
+        private readonly IPlatformSettings _settings;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IWalletLedger ledger, INotificationService notifications)
+        public Handler(ICoreService service, IWalletLedger ledger, INotificationService notifications, IPlatformSettings settings, ITransactionRunner transactions)
         {
             _service = service;
             _ledger = ledger;
             _notifications = notifications;
+            _settings = settings;
+            _transactions = transactions;
         }
 
-        public async Task<bool> Handle(ReviewWithdrawalCommand request, CancellationToken cancellationToken)
+        public Task<bool> Handle(ReviewWithdrawalCommand request, CancellationToken cancellationToken) => _transactions.RunAsync(ct => ReviewAsync(request, ct), cancellationToken);
+
+        private async Task<bool> ReviewAsync(ReviewWithdrawalCommand request, CancellationToken cancellationToken)
         {
+            await WalletAccess.LockForWithdrawalAsync(_service.Context, _ledger, request.WithdrawalId, cancellationToken);
             var withdrawal = await _service.Context.WithdrawalRequests.Include(w => w.Wallet)
                                  .FirstOrDefaultAsync(w => w.Id == request.WithdrawalId, cancellationToken)
                              ?? throw new NotFoundException(ErrorMessages.WithdrawalNotFound);
@@ -364,18 +397,22 @@ public class ReviewWithdrawalCommand : IRequest<bool>
             {
                 case WithdrawalDecision.Approve when withdrawal.Status == WithdrawalStatus.Pending:
                     withdrawal.Status = WithdrawalStatus.Approved;
+                    withdrawal.ApprovedBy = adminId;
                     type = NotificationType.WithdrawalApproved;
                     break;
                 case WithdrawalDecision.Reject when withdrawal.Status is WithdrawalStatus.Pending or WithdrawalStatus.Approved:
                     if (string.IsNullOrWhiteSpace(request.Reason)) throw new ValidationException(nameof(Reason), "A reason is required.");
                     withdrawal.Status = WithdrawalStatus.Rejected;
                     withdrawal.RejectionReason = request.Reason.Trim();
+                    WalletAccess.GiveBack(_ledger, withdrawal, adminId.ToString());
                     type = NotificationType.WithdrawalRejected;
                     break;
                 case WithdrawalDecision.MarkPaid when withdrawal.Status == WithdrawalStatus.Approved:
                     if (string.IsNullOrWhiteSpace(request.TransactionReference)) throw new ValidationException(nameof(TransactionReference), "Payout reference is required.");
-                    _ledger.Post(withdrawal.Wallet!, WalletTransactionType.Withdrawal, -withdrawal.Amount, 0, nameof(WithdrawalRequest), withdrawal.Id,
-                        $"Withdrawal via {withdrawal.Method}", adminId.ToString());
+                    if (await SecondAdmin.IsNeededAsync(_service, _settings, withdrawal.Amount, withdrawal.ApprovedBy, cancellationToken)) throw new BadRequestException(ErrorMessages.SecondAdminNeeded);
+                    if (withdrawal.HeldAt is null)
+                        _ledger.Post(withdrawal.Wallet!, WalletTransactionType.Withdrawal, -withdrawal.Amount, 0, nameof(WithdrawalRequest), withdrawal.Id,
+                            $"Withdrawal via {withdrawal.Method}", adminId.ToString());
                     withdrawal.Status = WithdrawalStatus.Paid;
                     withdrawal.PaidAt = now;
                     withdrawal.TransactionReference = request.TransactionReference.Trim();
@@ -387,10 +424,12 @@ public class ReviewWithdrawalCommand : IRequest<bool>
 
             withdrawal.ReviewedBy = adminId;
             withdrawal.ReviewedAt = now;
+            var name = await AdminLogs.PersonAsync(_service.Context, withdrawal.RequestedBy, cancellationToken);
+            _service.LogAdmin(request.Decision switch { WithdrawalDecision.Approve => AdminLogKind.WithdrawalApproved, WithdrawalDecision.Reject => AdminLogKind.WithdrawalRejected, _ => AdminLogKind.WithdrawalPaid },
+                name, nameof(WithdrawalRequest), withdrawal.Id, withdrawal.Amount, note: request.Decision == WithdrawalDecision.Reject ? withdrawal.RejectionReason : withdrawal.TransactionReference);
             await _notifications.QueueAsync(new NotificationRequest(withdrawal.RequestedBy, type, new object?[] { withdrawal.Amount, request.Reason },
                 "/wallet", nameof(WithdrawalRequest), withdrawal.Id), cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
-            await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
         }
     }
@@ -440,15 +479,23 @@ public class ReviewCashDepositCommand : IRequest<bool>
         private readonly IWalletLedger _ledger;
         private readonly INotificationService _notifications;
 
-        public Handler(ICoreService service, IWalletLedger ledger, INotificationService notifications)
+        private readonly ITransactionRunner _transactions;
+
+        public Handler(ICoreService service, IWalletLedger ledger, INotificationService notifications, ITransactionRunner transactions)
         {
             _service = service;
             _ledger = ledger;
             _notifications = notifications;
+            _transactions = transactions;
         }
 
-        public async Task<bool> Handle(ReviewCashDepositCommand request, CancellationToken cancellationToken)
+        public Task<bool> Handle(ReviewCashDepositCommand request, CancellationToken cancellationToken) => _transactions.RunAsync(ct => ReviewAsync(request, ct), cancellationToken);
+
+        private async Task<bool> ReviewAsync(ReviewCashDepositCommand request, CancellationToken cancellationToken)
         {
+            // Two admins at the same moment: the second one waits and then sees that it is decided.
+            if (await _service.Context.CashDeposits.Where(d => d.Id == request.DepositId).Select(d => (Guid?)d.WalletId).FirstOrDefaultAsync(cancellationToken) is { } walletId)
+                await _ledger.LockAsync(walletId, cancellationToken);
             var deposit = await _service.Context.CashDeposits.Include(d => d.Wallet).FirstOrDefaultAsync(d => d.Id == request.DepositId, cancellationToken)
                           ?? throw new NotFoundException(ErrorMessages.CashDepositNotFound);
             if (deposit.Status != CashDepositStatus.Pending) throw new BadRequestException("This deposit was already reviewed.");
@@ -461,12 +508,13 @@ public class ReviewCashDepositCommand : IRequest<bool>
             deposit.ConfirmedBy = adminId;
             deposit.ConfirmedAt = DateTimeOffset.UtcNow;
             deposit.Note = request.Note?.Trim() ?? deposit.Note;
+            _service.LogAdmin(request.Confirm ? AdminLogKind.CashDepositConfirmed : AdminLogKind.CashDepositRejected,
+                await AdminLogs.PersonAsync(_service.Context, deposit.Wallet!.OwnerUserId!.Value, cancellationToken), nameof(CashDeposit), deposit.Id, deposit.Amount, note: request.Note?.Trim());
 
             await _notifications.QueueAsync(new NotificationRequest(deposit.Wallet!.OwnerUserId!.Value,
                 request.Confirm ? NotificationType.CashDepositConfirmed : NotificationType.CashDepositRejected,
                 new object?[] { deposit.Amount }, "/wallet", nameof(CashDeposit), deposit.Id), cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
-            await _notifications.DispatchPendingAsync(cancellationToken);
             return true;
         }
     }
@@ -475,29 +523,41 @@ public class ReviewCashDepositCommand : IRequest<bool>
 /// <summary>Settle rider COD by netting against the rider's balance (BR-53).</summary>
 public class SettleRiderCashByNettingCommand : IRequest<bool>
 {
+    /// <summary>Made by the app when the form opens: the same id again changes nothing (BR-121).</summary>
+    public Guid? RequestId { get; set; }
     public Guid RiderUserId { get; set; }
     public decimal Amount { get; set; }
 
     public class Handler : IRequestHandler<SettleRiderCashByNettingCommand, bool>
     {
+        private const string Netting = "Netting";
         private readonly ICoreService _service;
         private readonly IWalletLedger _ledger;
+        private readonly ITransactionRunner _transactions;
 
-        public Handler(ICoreService service, IWalletLedger ledger)
+        public Handler(ICoreService service, IWalletLedger ledger, ITransactionRunner transactions)
         {
             _service = service;
             _ledger = ledger;
+            _transactions = transactions;
         }
 
-        public async Task<bool> Handle(SettleRiderCashByNettingCommand request, CancellationToken cancellationToken)
+        public Task<bool> Handle(SettleRiderCashByNettingCommand request, CancellationToken cancellationToken)
         {
             if (request.Amount <= 0) throw new ValidationException(nameof(Amount), "Amount must be positive.");
-            var wallet = await _service.Context.Wallets.FirstOrDefaultAsync(w => w.OwnerUserId == request.RiderUserId && w.OwnerType == WalletOwnerType.Rider, cancellationToken)
-                         ?? throw new NotFoundException(ErrorMessages.WalletNotFound);
-            if (request.Amount > wallet.Balance || request.Amount > wallet.CashInHand)
+            var id = request.RequestId ?? Guid.NewGuid();
+            return _transactions.RunAsync(ct => SettleAsync(id, request, ct), cancellationToken);
+        }
+
+        private async Task<bool> SettleAsync(Guid id, SettleRiderCashByNettingCommand request, CancellationToken cancellationToken)
+        {
+            var wallet = await _ledger.GetOrCreateAsync(request.RiderUserId, WalletOwnerType.Rider, cancellationToken); // locked: a double click waits here
+            if (await _service.Context.WalletTransactions.AnyAsync(t => t.WalletId == wallet.Id && t.ReferenceType == Netting && t.ReferenceId == id, cancellationToken)) return true;
+            var amount = Money.Round(request.Amount);
+            if (amount > wallet.Balance || amount > wallet.CashInHand)
                 throw new BadRequestException("The amount is larger than the rider's balance or cash in hand.");
-            _ledger.Post(wallet, WalletTransactionType.CashDeposited, -request.Amount, -request.Amount, "Netting", null,
-                "Cash in hand settled from balance", _service.CurrentUserId.ToString());
+            _ledger.Post(wallet, WalletTransactionType.CashDeposited, -amount, -amount, Netting, id, "Cash in hand settled from balance", _service.CurrentUserId.ToString());
+            _service.LogAdmin(AdminLogKind.CashNetted, await AdminLogs.PersonAsync(_service.Context, request.RiderUserId, cancellationToken), Netting, id, amount);
             await _service.Context.SaveChangesAsync(cancellationToken);
             return true;
         }
@@ -520,39 +580,6 @@ public class GetWalletForAdminQuery : PagedRequest, IRequest<PagedResult<WalletT
                 .Where(w => w.OwnerUserId == request.OwnerUserId && w.OwnerType == request.OwnerType).Select(w => (Guid?)w.Id).FirstOrDefaultAsync(cancellationToken);
             // The wallet is made with the first posting; until then its ledger is simply empty.
             return await WalletQueries.PageAsync(_service, walletId ?? Guid.Empty, null, request, cancellationToken);
-        }
-    }
-}
-
-/// <summary>Super admin manual adjustment with reason (A16).</summary>
-public class AdjustWalletCommand : IRequest<bool>
-{
-    public Guid? OwnerUserId { get; set; }
-    public WalletOwnerType OwnerType { get; set; }
-    public decimal BalanceChange { get; set; }
-    public decimal CashInHandChange { get; set; }
-    public string Reason { get; set; } = string.Empty;
-
-    public class Handler : IRequestHandler<AdjustWalletCommand, bool>
-    {
-        private readonly ICoreService _service;
-        private readonly IWalletLedger _ledger;
-
-        public Handler(ICoreService service, IWalletLedger ledger)
-        {
-            _service = service;
-            _ledger = ledger;
-        }
-
-        public async Task<bool> Handle(AdjustWalletCommand request, CancellationToken cancellationToken)
-        {
-            if (string.IsNullOrWhiteSpace(request.Reason)) throw new ValidationException(nameof(Reason), "A reason is required.");
-            if (request.BalanceChange == 0 && request.CashInHandChange == 0) throw new BadRequestException("Nothing to adjust.");
-            var wallet = await _ledger.GetOrCreateAsync(request.OwnerUserId, request.OwnerType, cancellationToken);
-            _ledger.Post(wallet, WalletTransactionType.Adjustment, request.BalanceChange, request.CashInHandChange, "Adjustment", null,
-                request.Reason.Trim(), _service.CurrentUserId.ToString());
-            await _service.Context.SaveChangesAsync(cancellationToken);
-            return true;
         }
     }
 }
@@ -631,6 +658,8 @@ public class UpdateSettingsCommand : IRequest<bool>
             foreach (var setting in settings)
             {
                 var value = Clean(setting.Key, request.Values[setting.Key].Trim());
+                if (value == setting.Value) continue;
+                _service.LogAdmin(AdminLogKind.SettingChanged, setting.Key, nameof(PlatformSetting), null, oldValue: AdminLogs.Shown(setting.Key, setting.Value), newValue: AdminLogs.Shown(setting.Key, value));
                 setting.Value = value;
                 setting.LastModifiedBy = _service.CurrentUser.UserId;
                 setting.LastModifiedDateTime = DateTimeOffset.UtcNow;
@@ -694,6 +723,9 @@ public class UpsertDeliveryChargeRuleCommand : DeliveryChargeRuleModel, IRequest
         private readonly ICoreService _service;
         public Handler(ICoreService service) => _service = service;
 
+        private static string Words(DeliveryChargeRule rule) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"up to {rule.UpToValue?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "any"}: ৳{rule.Charge:0.##}{(rule.IsPerUnit ? " each" : "")}{(rule.IsActive ? "" : " (off)")}");
+
         public async Task<Guid> Handle(UpsertDeliveryChargeRuleCommand request, CancellationToken cancellationToken)
         {
             if (request.RuleType == DeliveryChargeRuleType.Quantity && request.DeliveryClass is null)
@@ -705,6 +737,7 @@ public class UpsertDeliveryChargeRuleCommand : DeliveryChargeRuleModel, IRequest
                 throw new ValidationException(nameof(UpToValue), ErrorMessages.ChargeRuleDuplicate);
             var rule = request.Id == Guid.Empty ? null : await _service.Context.DeliveryChargeRules.FirstOrDefaultAsync(r => r.Id == request.Id, cancellationToken)
                 ?? throw new NotFoundException("This delivery charge rule does not exist any more.");
+            var before = rule is null ? null : Words(rule);
             if (rule is null)
             {
                 rule = new DeliveryChargeRule { Id = Guid.NewGuid() };
@@ -717,6 +750,9 @@ public class UpsertDeliveryChargeRuleCommand : DeliveryChargeRuleModel, IRequest
             rule.IsPerUnit = request.IsPerUnit && request.RuleType != DeliveryChargeRuleType.ExtraStop;
             rule.SortOrder = request.SortOrder;
             rule.IsActive = request.IsActive;
+            if (before != Words(rule))
+                _service.LogAdmin(AdminLogKind.ChargeRuleChanged, $"{OrganicOption.Shared.Enums.EnumCatalogue.Label(rule.RuleType, "en")} {(rule.DeliveryClass is { } c ? OrganicOption.Shared.Enums.EnumCatalogue.Label(c, "en") : "")}".Trim(),
+                    nameof(DeliveryChargeRule), rule.Id, oldValue: before, newValue: Words(rule));
             await _service.Context.SaveChangesAsync(cancellationToken);
             return rule.Id;
         }
@@ -755,8 +791,30 @@ public class AdminDashboardModel
     /// <summary>BR-95: bKash payments that wait for a check.</summary>
     public int PaymentsToCheck { get; set; }
     public decimal RiderCashInHandTotal { get; set; }
+    /// <summary>BR-125: what the platform owes to shops, riders and customers at this moment, open payouts and refunds included.</summary>
+    public decimal MoneyOwed { get; set; }
+    public int RefundsWaitingCount { get; set; }
+    public decimal RefundsWaiting { get; set; }
+    /// <summary>BR-122: null = nothing was checked yet.</summary>
+    public DateTimeOffset? MoneyCheckedAt { get; set; }
+    public int MoneyDifferences { get; set; }
     public IReadOnlyList<StatusCountModel> OrdersByStatus { get; set; } = Array.Empty<StatusCountModel>();
+    /// <summary>The last 30 days, days without orders too.</summary>
     public IReadOnlyList<DailyRevenueModel> DailyRevenue { get; set; } = Array.Empty<DailyRevenueModel>();
+    /// <summary>BR-113: what waits for an admin, the oldest first.</summary>
+    public IReadOnlyList<WaitingWorkModel> WaitingWork { get; set; } = Array.Empty<WaitingWorkModel>();
+    // Charts: delivered orders of the last 30 days.
+    public IReadOnlyList<ChartPartModel> SalesByCategory { get; set; } = Array.Empty<ChartPartModel>();
+    public IReadOnlyList<ChartPartModel> TopShops { get; set; } = Array.Empty<ChartPartModel>();
+    public IReadOnlyList<ChartPartModel> SalesByDistrict { get; set; } = Array.Empty<ChartPartModel>();
+    public IReadOnlyList<PaymentMethodPartModel> PaymentMethods { get; set; } = Array.Empty<PaymentMethodPartModel>();
+}
+
+public class PaymentMethodPartModel
+{
+    public PaymentMethod Method { get; set; }
+    public int Orders { get; set; }
+    public decimal Amount { get; set; }
 }
 
 public class StatusCountModel
@@ -777,7 +835,13 @@ public class GetAdminDashboardQuery : IRequest<AdminDashboardModel>
     public class Handler : IRequestHandler<GetAdminDashboardQuery, AdminDashboardModel>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IPlatformSettings _settings;
+
+        public Handler(ICoreService service, IPlatformSettings settings)
+        {
+            _service = service;
+            _settings = settings;
+        }
 
         public async Task<AdminDashboardModel> Handle(GetAdminDashboardQuery request, CancellationToken cancellationToken)
         {
@@ -794,13 +858,29 @@ public class GetAdminDashboardQuery : IRequest<AdminDashboardModel>
                 .Select(g => new { Day = g.Key, Orders = g.Count(), Gmv = g.Sum(x => x.Total) })
                 .ToListAsync(cancellationToken);
 
+            var sold = orders.Where(o => o.Status == OrderStatus.Delivered && o.DeliveredAt >= since30);
+            var shops = await c.ShopOrders.AsNoTracking().Where(s => s.Status == ShopOrderStatus.Delivered && s.Order!.DeliveredAt >= since30)
+                .GroupBy(s => s.Shop!.Name).Select(g => new ChartPartModel { Name = g.Key, Amount = g.Sum(s => s.Subtotal - s.DiscountTotal), Orders = g.Count() })
+                .OrderByDescending(p => p.Amount).Take(8).ToListAsync(cancellationToken);
+            var districts = await sold.GroupBy(o => o.DeliveryAddress.District).Select(g => new ChartPartModel { Name = g.Key ?? "", Amount = g.Sum(o => o.Total), Orders = g.Count() }).ToListAsync(cancellationToken);
+            var money = new MoneySummaryModel();
+            await MoneyNow.FillAsync(c, money, cancellationToken);
+            var check = await c.MoneyChecks.AsNoTracking().OrderByDescending(x => x.CheckedAt).Select(x => new { x.CheckedAt, x.DifferenceCount }).FirstOrDefaultAsync(cancellationToken);
+            var days = ChartData.Fill(daily.Select(d => new ChartDayModel { Date = d.Day, Orders = d.Orders, Amount = d.Gmv }));
+
             return new AdminDashboardModel
             {
+                WaitingWork = await WaitingWork.ReadAsync(c, await _settings.GetAsync(cancellationToken), cancellationToken),
+                SalesByCategory = await ChartData.CategoriesAsync(c, c.OrderItems.AsNoTracking().Where(i => i.ShopOrder!.Status == ShopOrderStatus.Delivered && i.ShopOrder.Order!.DeliveredAt >= since30), 7, cancellationToken),
+                TopShops = shops,
+                SalesByDistrict = ChartData.Top(districts, 8),
+                PaymentMethods = await sold.GroupBy(o => o.PaymentMethod).Select(g => new PaymentMethodPartModel { Method = g.Key, Orders = g.Count(), Amount = g.Sum(o => o.Total) })
+                    .OrderByDescending(p => p.Amount).ToListAsync(cancellationToken),
                 OrdersToday = await orders.CountAsync(o => o.PlacedAt >= dayStart, cancellationToken),
                 OrdersThisMonth = await orders.CountAsync(o => o.PlacedAt >= monthStart, cancellationToken),
                 GmvThisMonth = await orders.Where(o => o.Status == OrderStatus.Delivered && o.DeliveredAt >= monthStart).SumAsync(o => (decimal?)o.Total, cancellationToken) ?? 0,
                 DeliveryRevenueThisMonth = await orders.Where(o => o.Status == OrderStatus.Delivered && o.DeliveredAt >= monthStart).SumAsync(o => (decimal?)o.DeliveryCharge, cancellationToken) ?? 0,
-                PlatformBalance = await c.Wallets.AsNoTracking().Where(w => w.OwnerType == WalletOwnerType.Platform).Select(w => w.Balance).FirstOrDefaultAsync(cancellationToken),
+                PlatformBalance = money.PlatformBalance,
                 RidersOnline = await c.RiderProfiles.CountAsync(r => r.IsOnShift, cancellationToken),
                 OrdersWaitingForRider = await orders.CountAsync(o => o.Status == OrderStatus.Placed && !o.DeliveredByShop, cancellationToken),
                 PendingFarmerVerifications = await c.FarmerProfiles.CountAsync(f => f.VerificationStatus == VerificationStatus.Pending && f.NationalId != null, cancellationToken),
@@ -808,11 +888,12 @@ public class GetAdminDashboardQuery : IRequest<AdminDashboardModel>
                 PendingWithdrawals = await c.WithdrawalRequests.CountAsync(w => w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Approved, cancellationToken),
                 PendingWithdrawalAmount = await c.WithdrawalRequests.Where(w => w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Approved).SumAsync(w => (decimal?)w.Amount, cancellationToken) ?? 0,
                 PaymentsToCheck = await c.Payments.CountAsync(p => p.SubmittedAt != null && p.Status == PaymentRecordStatus.Pending, cancellationToken),
-                RiderCashInHandTotal = await c.Wallets.Where(w => w.OwnerType == WalletOwnerType.Rider).SumAsync(w => (decimal?)w.CashInHand, cancellationToken) ?? 0,
+                RiderCashInHandTotal = money.CashWithRiders,
+                MoneyOwed = money.OwedTotal, RefundsWaitingCount = money.RefundsWaitingCount, RefundsWaiting = money.RefundsWaiting,
+                MoneyCheckedAt = check?.CheckedAt, MoneyDifferences = check?.DifferenceCount ?? 0,
                 OrdersByStatus = await orders.Where(o => o.PlacedAt >= monthStart).GroupBy(o => o.Status)
                     .Select(g => new StatusCountModel { Status = g.Key, Count = g.Count() }).ToListAsync(cancellationToken),
-                DailyRevenue = daily.OrderBy(d => d.Day)
-                    .Select(d => new DailyRevenueModel { Date = d.Day, Orders = d.Orders, Gmv = d.Gmv }).ToList()
+                DailyRevenue = days.Select(d => new DailyRevenueModel { Date = d.Date, Orders = d.Orders, Gmv = d.Amount }).ToList()
             };
         }
     }

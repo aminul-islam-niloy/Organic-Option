@@ -1,3 +1,5 @@
+using OrganicOption.WebApi.Infrastructure;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using OrganicOption.Application.ApplicationLogic.DeliveryLogic;
 using OrganicOption.Application.ApplicationLogic.SyncLogic;
@@ -19,7 +21,7 @@ public class SyncController : BaseController
     /// A photo (form field <c>file</c>) of a change that was sent before: a product can get several, one per call; goods at the door and
     /// goods taken keep the first one. The same photo sent again is answered as saved and changes nothing.
     /// </summary>
-    [HttpPost("{operationId:guid}"), RequestSizeLimit(11 * 1024 * 1024)]
+    [HttpPost("{operationId:guid}"), EnableRateLimiting(ApiSetup.PolicyUpload), RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ActionResult<bool>> Photo(Guid operationId, IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();

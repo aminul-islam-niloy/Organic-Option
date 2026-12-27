@@ -1,0 +1,138 @@
+﻿BUSINESS NAME SUGGESTIONS
+For the farmer-to-customer marketplace (customer, farmer, rider and admin app)
+Checked on 27 December 2026
+
+
+1. WHY A NEW NAME
+
+"Organic Option" has two problems.
+- It is two English words with five syllables, so many people will not remember it or will spell it wrong.
+- "Organic" is a claim. Not every farmer on the platform has an organic certificate, so somebody can ask for proof.
+
+A good name for this business is one Bangla word with two to four syllables. A farmer in a village and a customer in Dhaka
+should both be able to say it after hearing it once, and to type it in English letters without asking.
+
+
+2. HOW THE NAMES WERE CHECKED
+
+I wrote down about 180 possible names and spellings and checked each one.
+- .com: asked at the registry itself (Verisign). "Free" means nobody has registered it.
+- .shop and .app: asked at their registries, only for the names in the list of ten.
+- .com.bd: only looked up in DNS. "Not in use" means no website or mail runs on it. It may still be reserved.
+- Other businesses: one web search for each name, and a search in the App Store and in Google Play. No other business came up
+  for the ten names. The web search can miss small shops that are only on Facebook.
+
+What was NOT checked: Facebook pages, the trademark register (DPDT) and the company register (RJSC). See part 6.
+A free domain can be gone tomorrow. No domain was bought or reserved.
+
+
+3. THE TEN NAMES, BEST FIRST
+
+ No  Name        Bangla     Say it           Meaning                          .com   .shop  .app   .com.bd
+ --  ----------  ---------  ---------------  -------------------------------  -----  -----  -----  -----------
+  1  Bhorhat     ভোরহাট     bhor-haat        market at dawn                   free   free   free   not in use
+  2  Tatkago     টাটকাগো     taat-ka-go       "tatka" (fresh) + go             free   free   free   not in use
+  3  Chashimama  চাষিমামা    cha-shi-ma-ma    farmer uncle                     free   free   free   not in use
+  4  Kamranga    কামরাঙা    kam-ran-ga       star fruit                       free   free   free   not in use
+  5  Shojne      সজনে       shoj-ne          drumstick (moringa)              free   free   free   not in use
+  6  Golabhora   গোলাভরা    go-la-bho-ra     a full grain store               free   free   free   not in use
+  7  Matimakha   মাটিমাখা    ma-ti-ma-kha     with the soil still on it        free   free   free   not in use
+  8  Shishirhat  শিশিরহাট    shi-shir-haat    dew market                       free   free   free   not in use
+  9  Hattola     হাটতলা     haat-to-la       the place where the market is    free   free   free   not in use
+ 10  Dalabhora   ডালাভরা    daa-la-bho-ra    a full basket                    free   free   free   not in use
+
+
+4. ABOUT EACH NAME
+
+1. Bhorhat (ভোরহাট)
+   Vegetables and fish are freshest at the early morning market, and everybody in Bangladesh knows this picture. Two syllables,
+   and it fits all kinds of goods. The logo can be a rising sun over a basket.
+   Watch out: some people will write "Vorhat". That .com is free too, so buy both.
+
+2. Tatkago (টাটকাগো)
+   "Tatka" is the word people use when they ask a seller if the fish is fresh. "Go" stands for the delivery. It works well as an app
+   name and in a short advertisement: "টাটকা চাই? টাটকাগো!"
+   Watch out: names that end in "go" are common, so the logo has to make the difference.
+
+3. Chashimama (চাষিমামা)
+   People already call a seller "mama". The name is friendly and says that the food comes from the farmer. A farmer with a gamcha is
+   an easy face for the logo.
+   Watch out: it sounds less serious, and "Dr. Chashi" is a known farming app (it gives advice, it does not sell food).
+   Some people will write "Chasimama", which is also free.
+
+4. Kamranga (কামরাঙা)
+   A fruit as a brand, like Apple or Mango. Everybody knows the word, it is easy to type, and a cut kamranga is a star, so the logo
+   is ready. The name does not limit what you sell.
+   Watch out: it does not say "food delivery" by itself. The name Kamrangirchar (a place in Dhaka) sounds similar.
+
+5. Shojne (সজনে)
+   Short, local and known as a healthy vegetable.
+   Watch out: it can be spelled Shojne, Sojne or Sajne. The .com of the first two is free. A trademark office may refuse the plain
+   name of a vegetable for a shop that sells vegetables.
+
+6. Golabhora (গোলাভরা)
+   From the old saying "গোলা ভরা ধান, গোয়াল ভরা গরু". It makes people think of a good harvest and an honest village house.
+   Watch out: four syllables, and golavora.com (the other spelling) already belongs to somebody.
+
+7. Matimakha (মাটিমাখা)
+   The vegetable comes from the field so fast that the soil is still on it. No other name says "direct from the farmer" so clearly.
+   Watch out: some customers may think of dirt, and the name fits vegetables better than milk or meat.
+
+8. Shishirhat (শিশিরহাট)
+   Dew on the vegetables early in the morning. A soft and pretty name, and good for winter vegetables.
+   Watch out: "sh" can also be written "s". Shishir is a man's name too.
+
+9. Hattola (হাটতলা)
+   Many real places in Bangladesh have a name like this, so it sounds as if it was always there. It fits all kinds of goods.
+   Watch out: it is a normal word for a place, so the trademark is weaker, and the double "t" can be forgotten.
+
+10. Dalabhora (ডালাভরা)
+   A full basket, the same picture as the shopping cart in the app.
+   Watch out: four syllables, and it is close to Golabhora. Use only one of the two.
+
+
+5. MY SUGGESTION
+
+Take Bhorhat. It is the shortest of the names that say what the business does, it fits vegetables, fish, meat and milk,
+and .com, .shop and .app are free in both spellings (Bhorhat and Vorhat).
+Second choice: Tatkago. Third choice: Kamranga, if you want a brand that can later sell other things too.
+
+Before you decide, say the three names to ten people: five customers and five farmers. The next day ask them which name they still
+remember, and let them type it. The name that most people type correctly is the right one.
+
+
+6. WHAT TO DO BEFORE YOU USE A NAME
+
+1. Look for the name on Facebook, in Bangla and in both English spellings.
+2. Buy the .com on the same day, and the second spelling too.
+3. Ask for the .com.bd at BTCL. Since January 2026 it costs Tk 700 for the first registration and Tk 1,020 for a renewal, and
+   sellers may add VAT. They ask for a trade licence, company paper or trademark with this name.
+4. Look for the name in the trademark register (dpdt.gov.bd), at least in class 35 (shops and online sale), and in the class of
+   delivery. Then file the trademark. The sources give different fees, from about Tk 5,000 for each class, and one to three years
+   until the registration. A lawyer can tell the exact amount.
+5. Ask for name clearance at the company register (RJSC) if you register a company.
+6. After that the apps can change: name, logo, e-mail texts, SMS texts, the login pages and the documents.
+
+
+7. GOOD NAMES THAT ARE NOT IN THE LIST
+
+Name                                   Reason
+-------------------------------------  ------------------------------------------------------------------------------
+Tukri, Tokri, Jhuri, Kolmi, Uthan,     .com is taken, and for some of them the .com.bd too
+Nobanno, Haatkhola, Sodaipati
+Ajkerhat, Rojhat, Gramghor, Khetgo     .com is taken
+Khetmama, Khetghor, Khetpakhi          .com is free, but "khet" (খ্যাত) is also a word young people use to make fun of somebody
+Khaatigo                               .com is free, but khatigo.com is taken, it promises "pure", and it is close to Khaas Food
+Tajabari                               .com is free, but there is already a Taja Food Service
+Laudoga                                .com is free, but লাউডগা is also the name of a green snake
+Kacharbazar                            .com is free, but it is the normal word for a market, so nobody can protect it
+
+
+8. SOURCES
+
+.com:                 https://rdap.verisign.com/com/v1/domain/bhorhat.com (change the name at the end)
+.bd price 2026:       https://online-d11.thedailystar.net/news/btcl-reduces-bd-domain-price-4078416
+.com.bd papers:       https://kb.hosting.com/overview-of-com-bd-and-net-bd-domains
+Trademark:            https://legalseba.com/bd-services/trademark-services-in-bangladesh/
+                      https://kaizencpa.com/services/info/id/101.html
+"Dr. Chashi" app:     https://www.thedailystar.net/supplements/climate-heroes/news/dr-chashi-revolutionising-agriculture-through-ai-3837206

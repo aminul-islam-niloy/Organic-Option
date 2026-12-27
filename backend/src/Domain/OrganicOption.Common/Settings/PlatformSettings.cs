@@ -38,6 +38,12 @@ public static class PlatformSettingKeys
     public const string TopRiderExtraHours = "Top.RiderExtraHours";
     public const string WithdrawalMinAmount = "Withdrawal.MinAmount";
     public const string WithdrawalFarmerEveryDays = "Withdrawal.FarmerEveryDays";
+    public const string WithdrawalSecondAdminFrom = "Withdrawal.SecondAdminFrom";
+    public const string WalletCorrectionSecondAdminFrom = "Wallet.CorrectionSecondAdminFrom";
+    public const string RiderFailedTripPercent = "Rider.FailedTripPercent";
+    public const string DispatchPickupReminderMinutes = "Dispatch.PickupReminderMinutes";
+    public const string DispatchSlowAlertMinutes = "Dispatch.SlowAlertMinutes";
+    public const string WorkReminderHours = "Work.ReminderHours";
     public const string ShopNearbyRadiusKm = "Shop.NearbyRadiusKm";
     public const string DeliveryProofMode = "Delivery.ProofMode";
     public const string DeliveryProofKeepDays = "Delivery.ProofKeepDays";
@@ -89,15 +95,26 @@ public static class PlatformSettingKeys
     public const string SupportPhone = "Support.Phone";
     public const string SupportEmail = "Support.Email";
     public const string SupportAutoCloseDays = "Support.AutoCloseDays";
+    public const string SignInPhoneEnabled = "SignIn.PhoneEnabled";
+    public const string SmsCodesPerNumber = "Sms.CodesPerNumberPerDay";
+    public const string SmsCodesPerAddress = "Sms.CodesPerAddressPerDay";
+    public const string SmsMonthlyLimit = "Sms.MonthlyLimit";
+    public const string SmsPrice = "Sms.Price";
+    public const string SmsOrderConfirmed = "Sms.OrderConfirmed";
+    public const string SmsNewOrder = "Sms.NewOrder";
+    public const string SmsOrderCancelled = "Sms.OrderCancelled";
+    public const string SmsDelivered = "Sms.Delivered";
+    public const string SmsWithdrawalPaid = "Sms.WithdrawalPaid";
+    public const string SmsAccount = "Sms.Account";
 }
 
 /// <summary>Typed snapshot of <c>config.PlatformSettings</c>. Defaults keep legacy behaviour.</summary>
 public sealed class PlatformSettingsSnapshot
 {
     /// <summary>BR-86: percent a new shop starts with; each shop has its own terms afterwards.</summary>
-    public decimal CommissionFarmerPercent { get; init; }
+    public decimal CommissionFarmerPercent { get; init; } = 5;
     /// <summary>BR-86: share of the delivery charge a new rider starts with.</summary>
-    public decimal CommissionRiderSharePercent { get; init; } = 100;
+    public decimal CommissionRiderSharePercent { get; init; } = 80;
     /// <summary>BR-86: without a signed agreement a shop cannot sell and a rider cannot go online.</summary>
     public bool AgreementRequired { get; init; } = true;
     /// <summary>BR-86: a change that is worse for the farmer or rider, and a new text, begin at least this many days later.</summary>
@@ -141,6 +158,18 @@ public sealed class PlatformSettingsSnapshot
     /// <summary>BR-108: a top rider works this many hours more than <see cref="RiderMaxHoursPerDay"/>.</summary>
     public int TopRiderExtraHours { get; init; } = 2;
     public decimal WithdrawalMinAmount { get; init; } = 100;
+    /// <summary>BR-115: from this amount on, another admin than the one who approved marks a payout as paid (0 = never).</summary>
+    public decimal WithdrawalSecondAdminFrom { get; init; } = 5000;
+    /// <summary>BR-123: from this amount on, a correction of a wallet waits for a second super admin (0 = never).</summary>
+    public decimal WalletCorrectionSecondAdminFrom { get; init; } = 1000;
+    /// <summary>BR-111: part (%) of the rider's earning for a trip that ended without a delivery, when it was not the rider's fault.</summary>
+    public decimal RiderFailedTripPercent { get; init; } = 50;
+    /// <summary>BR-112: a rider who has not picked the goods up after this many minutes is reminded (0 = never).</summary>
+    public int DispatchPickupReminderMinutes { get; init; } = 20;
+    /// <summary>BR-112: … and after this many minutes the admins are told (0 = never).</summary>
+    public int DispatchSlowAlertMinutes { get; init; } = 40;
+    /// <summary>BR-113: work that waits longer than this (hours) is reported to the admins (0 = never).</summary>
+    public int WorkReminderHours { get; init; } = 24;
     /// <summary>BR-109: a farmer asks for a payout once in this many days; 0 = as often as wanted.</summary>
     public int WithdrawalFarmerEveryDays { get; init; } = 7;
     public double ShopNearbyRadiusKm { get; init; } = 7;
@@ -162,7 +191,7 @@ public sealed class PlatformSettingsSnapshot
     /// <summary>BR-95: admins are reminded of a payment nobody checked after this many hours.</summary>
     public int PaymentCheckReminderHours { get; init; } = 2;
     /// <summary>Minutes a shop has to accept a new order before it is cancelled (BR-37).</summary>
-    public int ShopAcceptTimeoutMinutes { get; init; } = 10;
+    public int ShopAcceptTimeoutMinutes { get; init; } = 30;
     /// <summary>Most an order may weigh (kg) for a medium bag; above it a large bag, above that a container (BR-38).</summary>
     public decimal BagMediumMaxKg { get; init; } = 8;
     public decimal BagLargeMaxKg { get; init; } = 20;
@@ -227,6 +256,22 @@ public sealed class PlatformSettingsSnapshot
     public string SupportEmail { get; init; } = string.Empty;
     /// <summary>Answered requests count as solved, and solved ones are closed, after this many quiet days.</summary>
     public int SupportAutoCloseDays { get; init; } = 7;
+    /// <summary>BR-130: people can register and sign in with a phone number, as long as an SMS provider is set up.</summary>
+    public bool SignInPhoneEnabled { get; init; } = true;
+    /// <summary>BR-130: codes one phone number can get in 24 hours.</summary>
+    public int SmsCodesPerNumber { get; init; } = 10;
+    /// <summary>BR-130: codes that can be asked for from one internet address in 24 hours. Many phones of one operator share an address.</summary>
+    public int SmsCodesPerAddress { get; init; } = 100;
+    /// <summary>BR-131: SMS a month; above it only codes go out, up to twice the limit. 0 = no limit.</summary>
+    public int SmsMonthlyLimit { get; init; } = 5000;
+    /// <summary>BR-131: taka for one SMS, used when the provider does not tell the cost.</summary>
+    public decimal SmsPrice { get; init; } = 0.35m;
+    public bool SmsOrderConfirmed { get; init; } = true;
+    public bool SmsNewOrder { get; init; } = true;
+    public bool SmsOrderCancelled { get; init; }
+    public bool SmsDelivered { get; init; }
+    public bool SmsWithdrawalPaid { get; init; } = true;
+    public bool SmsAccount { get; init; }
 
     public const string DefaultBannedTerms =
         "yaba, ganja, marijuana, cannabis, weed, heroin, cocaine, phensedyl, opium, alcohol, liquor, wine, whisky, beer, " +
@@ -243,6 +288,12 @@ public static class PlatformSettingRanges
         [PlatformSettingKeys.CommissionRiderSharePercent] = (0, 100),
         [PlatformSettingKeys.AgreementNoticeDays] = (0, 90),
         [PlatformSettingKeys.WithdrawalMinAmount] = (0, 100000),
+        [PlatformSettingKeys.WithdrawalSecondAdminFrom] = (0, 10_000_000),
+        [PlatformSettingKeys.WalletCorrectionSecondAdminFrom] = (0, 10_000_000),
+        [PlatformSettingKeys.RiderFailedTripPercent] = (0, 100),
+        [PlatformSettingKeys.DispatchPickupReminderMinutes] = (0, 240),
+        [PlatformSettingKeys.DispatchSlowAlertMinutes] = (0, 480),
+        [PlatformSettingKeys.WorkReminderHours] = (0, 168),
         [PlatformSettingKeys.WithdrawalFarmerEveryDays] = (0, 31),
         [PlatformSettingKeys.RiderCashInHandLimit] = (0, 1000000),
         [PlatformSettingKeys.RiderIdleShiftHours] = (1, 168),
@@ -307,7 +358,11 @@ public static class PlatformSettingRanges
         [PlatformSettingKeys.OrderRequestRadiusKm] = (0.5m, 100),
         [PlatformSettingKeys.SupportOpenHour] = (0, 23),
         [PlatformSettingKeys.SupportCloseHour] = (1, 24),
-        [PlatformSettingKeys.SupportAutoCloseDays] = (1, 90)
+        [PlatformSettingKeys.SupportAutoCloseDays] = (1, 90),
+        [PlatformSettingKeys.SmsCodesPerNumber] = (1, 50),
+        [PlatformSettingKeys.SmsCodesPerAddress] = (5, 10_000),
+        [PlatformSettingKeys.SmsMonthlyLimit] = (0, 10_000_000),
+        [PlatformSettingKeys.SmsPrice] = (0, 100)
     };
 
     /// <summary>A number setting without its own range must only be zero or more.</summary>
@@ -382,6 +437,12 @@ public sealed class PlatformSettingsService : IPlatformSettings
             TopRiderExtraOrders = Int(values, PlatformSettingKeys.TopRiderExtraOrders, d.TopRiderExtraOrders),
             TopRiderExtraHours = Int(values, PlatformSettingKeys.TopRiderExtraHours, d.TopRiderExtraHours),
             WithdrawalMinAmount = Dec(values, PlatformSettingKeys.WithdrawalMinAmount, d.WithdrawalMinAmount),
+            WalletCorrectionSecondAdminFrom = Dec(values, PlatformSettingKeys.WalletCorrectionSecondAdminFrom, d.WalletCorrectionSecondAdminFrom),
+            WithdrawalSecondAdminFrom = Dec(values, PlatformSettingKeys.WithdrawalSecondAdminFrom, d.WithdrawalSecondAdminFrom),
+            RiderFailedTripPercent = Dec(values, PlatformSettingKeys.RiderFailedTripPercent, d.RiderFailedTripPercent),
+            DispatchPickupReminderMinutes = Int(values, PlatformSettingKeys.DispatchPickupReminderMinutes, d.DispatchPickupReminderMinutes),
+            DispatchSlowAlertMinutes = Int(values, PlatformSettingKeys.DispatchSlowAlertMinutes, d.DispatchSlowAlertMinutes),
+            WorkReminderHours = Int(values, PlatformSettingKeys.WorkReminderHours, d.WorkReminderHours),
             WithdrawalFarmerEveryDays = Int(values, PlatformSettingKeys.WithdrawalFarmerEveryDays, d.WithdrawalFarmerEveryDays),
             ShopNearbyRadiusKm = (double)Dec(values, PlatformSettingKeys.ShopNearbyRadiusKm, (decimal)d.ShopNearbyRadiusKm),
             DeliveryProofMode = Choice(values, PlatformSettingKeys.DeliveryProofMode, d.DeliveryProofMode),
@@ -433,7 +494,18 @@ public sealed class PlatformSettingsService : IPlatformSettings
             SupportCloseHour = Int(values, PlatformSettingKeys.SupportCloseHour, d.SupportCloseHour),
             SupportPhone = values.GetValueOrDefault(PlatformSettingKeys.SupportPhone, d.SupportPhone).Trim(),
             SupportEmail = values.GetValueOrDefault(PlatformSettingKeys.SupportEmail, d.SupportEmail).Trim(),
-            SupportAutoCloseDays = Int(values, PlatformSettingKeys.SupportAutoCloseDays, d.SupportAutoCloseDays)
+            SupportAutoCloseDays = Int(values, PlatformSettingKeys.SupportAutoCloseDays, d.SupportAutoCloseDays),
+            SignInPhoneEnabled = Bool(values, PlatformSettingKeys.SignInPhoneEnabled, d.SignInPhoneEnabled),
+            SmsCodesPerNumber = Int(values, PlatformSettingKeys.SmsCodesPerNumber, d.SmsCodesPerNumber),
+            SmsCodesPerAddress = Int(values, PlatformSettingKeys.SmsCodesPerAddress, d.SmsCodesPerAddress),
+            SmsMonthlyLimit = Int(values, PlatformSettingKeys.SmsMonthlyLimit, d.SmsMonthlyLimit),
+            SmsPrice = Dec(values, PlatformSettingKeys.SmsPrice, d.SmsPrice),
+            SmsOrderConfirmed = Bool(values, PlatformSettingKeys.SmsOrderConfirmed, d.SmsOrderConfirmed),
+            SmsNewOrder = Bool(values, PlatformSettingKeys.SmsNewOrder, d.SmsNewOrder),
+            SmsOrderCancelled = Bool(values, PlatformSettingKeys.SmsOrderCancelled, d.SmsOrderCancelled),
+            SmsDelivered = Bool(values, PlatformSettingKeys.SmsDelivered, d.SmsDelivered),
+            SmsWithdrawalPaid = Bool(values, PlatformSettingKeys.SmsWithdrawalPaid, d.SmsWithdrawalPaid),
+            SmsAccount = Bool(values, PlatformSettingKeys.SmsAccount, d.SmsAccount)
         };
 
         _cache.Set(CacheKey, snapshot, TimeSpan.FromMinutes(1)); // without Redis, Invalidate() reaches only this process, not the worker

@@ -22,6 +22,9 @@ internal static class WorkerJobs
         services.AddHostedService<Jobs.NotificationRetentionJob>();
         services.AddHostedService<Jobs.SyncRetentionJob>();
         services.AddHostedService<Jobs.ProofPhotoRetentionJob>();
+        services.AddHostedService<Jobs.SlowPickupJob>();
+        services.AddHostedService<Jobs.WaitingWorkJob>();
+        services.AddHostedService<Jobs.MoneyCheckJob>();
         services.AddHostedService<Jobs.SaleUpkeepJob>();
         services.AddHostedService<Jobs.CartCleanupJob>();
         services.AddHostedService<Jobs.OrderRequestExpiryJob>();
@@ -31,6 +34,8 @@ internal static class WorkerJobs
         services.AddHostedService<Jobs.SupportAutoCloseJob>();
         services.AddHostedService<Jobs.UnsignedAgreementJob>();
         services.AddHostedService<Jobs.PictureVariantJob>();
+        services.AddHostedService<Jobs.SmsJob>();
+        services.AddHostedService<Jobs.BackupJob>();
         return services;
     }
 }

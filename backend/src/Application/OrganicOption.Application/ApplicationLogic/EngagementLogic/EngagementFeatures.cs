@@ -369,6 +369,11 @@ public class PurgeOldNotificationsCommand : IRequest<int>
             var now = DateTimeOffset.UtcNow;
             var readBefore = now.AddDays(-90);
             var allBefore = now.AddDays(-180);
+            // BR-130: used codes are only needed for the limit of a day. BR-131: the SMS stay as long as somebody may ask about their cost.
+            var codesBefore = now.AddDays(-2);
+            var smsBefore = now.AddDays(-400);
+            await _service.Context.PhoneCodes.Where(c => c.CreatedDateTime < codesBefore).ExecuteDeleteAsync(cancellationToken);
+            await _service.Context.SmsMessages.Where(m => m.CreatedDateTime < smsBefore).ExecuteDeleteAsync(cancellationToken);
             return await _service.Context.Notifications
                 .Where(n => n.CreatedDateTime < allBefore || (n.IsRead && n.CreatedDateTime < readBefore))
                 .ExecuteDeleteAsync(cancellationToken);

@@ -84,6 +84,12 @@ public static class ApiSetup
     /// <summary>Writing to customer service: per person, guests per address.</summary>
     public const string PolicySupport = "support";
 
+    /// <summary>Sending files: a new shop with many products fits, filling the storage does not (BR-128).</summary>
+    public const string PolicyUpload = "upload";
+
+    /// <summary>Asking for money or handing it in (BR-128).</summary>
+    public const string PolicyMoney = "money";
+
     /// <summary>
     /// Rate limits (reference RateLimitingConfiguration): global per user/IP, stricter auth policies. Counted in memory,
     /// or by all instances together when Redis is configured (<see cref="RedisFixedWindowLimiter"/>).
@@ -91,14 +97,17 @@ public static class ApiSetup
     public static IServiceCollection AddApiRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
         var globalLimit = configuration.GetValue("RateLimiting:Global:PermitLimit", 300);
+        var signInLimit = configuration.GetValue("RateLimiting:Auth:PermitLimit", 30);
         var shared = RedisConnection.IsConfigured(configuration);
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => Limit(context, "global", Person(context), globalLimit, TimeSpan.FromMinutes(1)));
-            options.AddPolicy(PolicyAuth, context => Limit(context, PolicyAuth, Address(context), 30, TimeSpan.FromMinutes(1)));
+            options.AddPolicy(PolicyAuth, context => Limit(context, PolicyAuth, Address(context), signInLimit, TimeSpan.FromMinutes(1)));
             options.AddPolicy(PolicyAuthCode, context => Limit(context, PolicyAuthCode, Address(context), 10, TimeSpan.FromMinutes(10)));
             options.AddPolicy(PolicySupport, context => Limit(context, PolicySupport, Person(context), 20, TimeSpan.FromMinutes(1)));
+            options.AddPolicy(PolicyUpload, context => Limit(context, PolicyUpload, Person(context), 100, TimeSpan.FromMinutes(10)));
+            options.AddPolicy(PolicyMoney, context => Limit(context, PolicyMoney, Person(context), 10, TimeSpan.FromMinutes(10)));
         });
         return services;
 

@@ -1,3 +1,6 @@
+using OrganicOption.WebApi.Infrastructure;
+using Microsoft.AspNetCore.RateLimiting;
+using OrganicOption.Application.ApplicationLogic.CatalogLogic;
 using Microsoft.AspNetCore.Mvc;
 using OrganicOption.Application.ApplicationLogic.DeliveryLogic;
 using OrganicOption.Application.ApplicationLogic.HubLogic;
@@ -41,7 +44,7 @@ public class FarmerShopController : BaseController
     [HttpPost]
     public async Task<ActionResult<bool>> SetOpen(SetMyShopOpenCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
 
-    [HttpPost, RequestSizeLimit(11 * 1024 * 1024)]
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyUpload), RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ActionResult<string>> UploadImage([FromQuery] ShopImageKind kind, IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
@@ -58,6 +61,11 @@ public class FarmerProductController : BaseController
 {
     [HttpPost]
     public async Task<ActionResult<PagedResult<FarmerProductModel>>> GetAll(GetMyProductsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    /// <summary>Only the categories the shop has products in, with their number.</summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<ShopCategoryModel>>> Categories([FromQuery] ProductStatus? status, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetMyProductCategoriesQuery { Status = status }, ct));
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<FarmerProductModel>> Get(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new GetMyProductQuery { Id = id }, ct));
@@ -78,7 +86,7 @@ public class FarmerProductController : BaseController
     [HttpPost("{id:guid}")]
     public async Task<ActionResult<bool>> Delete(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteMyProductCommand { ProductId = id }, ct));
 
-    [HttpPost("{id:guid}"), RequestSizeLimit(11 * 1024 * 1024)]
+    [HttpPost("{id:guid}"), EnableRateLimiting(ApiSetup.PolicyUpload), RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ActionResult<ProductImageModel>> UploadImage(Guid id, IFormFile file, CancellationToken ct)
     {
         await using var stream = file.OpenReadStream();
@@ -94,7 +102,7 @@ public class FarmerProductController : BaseController
     }
 
     /// <summary>Products from a CSV file: without <c>save</c> only a check of every line (BR-85).</summary>
-    [HttpPost, RequestSizeLimit(3 * 1024 * 1024)]
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyUpload), RequestSizeLimit(3 * 1024 * 1024)]
     public async Task<ActionResult<ProductImportResult>> Import(IFormFile file, [FromQuery] bool save, [FromQuery] bool updateExisting, [FromQuery] bool putOnSale,
         [FromQuery] bool ignoreErrors, [FromQuery] int expiresInDays = 7, CancellationToken ct = default)
     {
@@ -107,6 +115,45 @@ public class FarmerProductController : BaseController
 
     [HttpPost("{imageId:guid}")]
     public async Task<ActionResult<bool>> DeleteImage(Guid imageId, CancellationToken ct) => Ok(await Mediator.Send(new DeleteMyProductImageCommand { ImageId = imageId }, ct));
+}
+
+/// <summary>BR-116: certificates of the shop and its products.</summary>
+[AuthorizeFarmer]
+public class FarmerCertificateController : BaseController
+{
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<CertificateModel>>> GetAll([FromQuery] Guid? productId, CancellationToken ct) =>
+        Ok(await Mediator.Send(new GetMyCertificatesQuery { ProductId = productId }, ct));
+
+    [HttpPost]
+    public async Task<ActionResult<Guid>> Save(SaveMyCertificateCommand command, CancellationToken ct) => Ok(await Mediator.Send(command, ct));
+
+    /// <summary>Picture or PDF, at most 10 MB.</summary>
+    [HttpPost("{id:guid}"), EnableRateLimiting(ApiSetup.PolicyUpload), RequestSizeLimit(11 * 1024 * 1024)]
+    public async Task<ActionResult<string>> UploadFile(Guid id, IFormFile file, CancellationToken ct)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await Mediator.Send(new SetMyCertificateFileCommand { Id = id, Content = stream, FileName = file.FileName, ContentType = file.ContentType }, ct));
+    }
+
+    [HttpPost("{id:guid}")]
+    public async Task<ActionResult<bool>> Delete(Guid id, CancellationToken ct) => Ok(await Mediator.Send(new DeleteMyCertificateCommand { Id = id }, ct));
+}
+
+/// <summary>BR-110: goods on their way back to the shop.</summary>
+[AuthorizeFarmer]
+public class FarmerGoodsReturnController : BaseController
+{
+    [HttpPost]
+    public async Task<ActionResult<PagedResult<GoodsReturnModel>>> GetAll(GetMyGoodsReturnsQuery query, CancellationToken ct) => Ok(await Mediator.Send(query, ct));
+
+    /// <summary>I have the goods again: they can be sold, or not.</summary>
+    [HttpPost]
+    public async Task<ActionResult<bool>> Confirm(ConfirmGoodsBackCommand command, CancellationToken ct)
+    {
+        command.AsAdmin = false;
+        return Ok(await Mediator.Send(command, ct));
+    }
 }
 
 [AuthorizeFarmer]
@@ -208,7 +255,7 @@ public class FarmerWalletController : BaseController
         return Ok(await Mediator.Send(query, ct));
     }
 
-    [HttpPost]
+    [HttpPost, EnableRateLimiting(ApiSetup.PolicyMoney)]
     public async Task<ActionResult<Guid>> RequestWithdrawal(RequestWithdrawalCommand command, CancellationToken ct)
     {
         command.OwnerType = WalletOwnerType.Farmer;

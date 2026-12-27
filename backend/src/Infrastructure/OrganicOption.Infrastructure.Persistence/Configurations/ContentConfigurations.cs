@@ -26,6 +26,24 @@ public class BlogPostConfiguration : IEntityTypeConfiguration<BlogPost>
     }
 }
 
+public class BlogCommentConfiguration : IEntityTypeConfiguration<BlogComment>
+{
+    public void Configure(EntityTypeBuilder<BlogComment> entity)
+    {
+        entity.ToTable("BlogComments", Schemas.Content);
+        entity.HasGuidKey();
+        entity.ConfigureAudit();
+        entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
+        entity.Property(e => e.Body).IsRequired().HasMaxLength(2000);
+        entity.Property(e => e.FlaggedTerms).HasMaxLength(300);
+        entity.HasOne(e => e.Blog).WithMany(e => e.Comments).HasForeignKey(e => e.BlogId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasMany(e => e.Answers).WithOne().HasForeignKey(e => e.ParentId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne<UserProfile>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+        entity.HasIndex(e => new { e.BlogId, e.CreatedDateTime });
+        entity.HasIndex(e => new { e.Status, e.CreatedDateTime });
+    }
+}
+
 public class SupportTicketConfiguration : IEntityTypeConfiguration<SupportTicket>
 {
     public void Configure(EntityTypeBuilder<SupportTicket> entity)
@@ -151,6 +169,25 @@ public class FeedbackConfiguration : IEntityTypeConfiguration<Feedback>
         entity.HasOne<UserProfile>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.SetNull);
         entity.HasOne<Order>().WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.SetNull);
         entity.HasIndex(e => new { e.Status, e.CreatedDateTime });
+    }
+}
+
+public class SmsMessageConfiguration : IEntityTypeConfiguration<SmsMessage>
+{
+    public void Configure(EntityTypeBuilder<SmsMessage> entity)
+    {
+        entity.ToTable("SmsMessages", Schemas.Content);
+        entity.HasGuidKey();
+        entity.Property(e => e.PhoneNumber).IsRequired().HasMaxLength(20);
+        entity.Property(e => e.Text).IsRequired().HasMaxLength(1000);
+        entity.Property(e => e.Cost).HasPrecision(10, 4);
+        entity.Property(e => e.ProviderId).HasMaxLength(100);
+        entity.Property(e => e.Error).HasMaxLength(300);
+        entity.HasOne<UserProfile>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.SetNull);
+        entity.HasIndex(e => e.NextTryAt).HasFilter("\"Status\" = 'waiting'");
+        entity.HasIndex(e => e.CreatedDateTime);
+        entity.HasIndex(e => e.SentAt).HasFilter("\"SentAt\" IS NOT NULL");
+        entity.HasIndex(e => new { e.UserId, e.Kind, e.ReferenceId }).IsUnique().HasFilter("\"ReferenceId\" IS NOT NULL");
     }
 }
 

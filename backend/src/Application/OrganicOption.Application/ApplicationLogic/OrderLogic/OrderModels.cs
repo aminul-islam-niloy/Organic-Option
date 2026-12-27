@@ -30,6 +30,8 @@ public class OrderListItemModel
     public int ItemCount { get; set; }
     public int ShopCount { get; set; }
     public string? FirstItemImageUrl { get; set; }
+    /// <summary>The first shop of the order; <c>ShopCount</c> says how many there are.</summary>
+    public string? ShopName { get; set; }
     public string CustomerName { get; set; } = string.Empty;
     public DateTimeOffset PlacedAt { get; set; }
     /// <summary>BR-91: the chosen delivery time; null = as soon as possible.</summary>
@@ -85,6 +87,7 @@ public class ShopOrderModel
     /// <summary>BR-96: the shop brings the goods to this hub; null = the rider goes to the shop.</summary>
     public string? HubName { get; set; }
     public string? HubNameBn { get; set; }
+    public string? HubPhone { get; set; }
     public DateTimeOffset? AtHubAt { get; set; }
     public DateTimeOffset? ReleasedAt { get; set; }
     public IReadOnlyList<OrderItemModel> Items { get; set; } = Array.Empty<OrderItemModel>();

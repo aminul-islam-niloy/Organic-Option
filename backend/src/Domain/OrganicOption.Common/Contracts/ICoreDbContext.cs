@@ -14,6 +14,8 @@ public interface ICoreDbContext
     DbSet<UserDevice> UserDevices { get; }
     DbSet<UserLoginLog> UserLoginLogs { get; }
     DbSet<UserActionToken> UserActionTokens { get; }
+    DbSet<PhoneCode> PhoneCodes { get; }
+    DbSet<ProfileChange> ProfileChanges { get; }
     DbSet<SyncOperation> SyncOperations { get; }
 
     // shop
@@ -33,6 +35,7 @@ public interface ICoreDbContext
     DbSet<ProductTag> ProductTags { get; }
     DbSet<Product> Products { get; }
     DbSet<ProductImage> ProductImages { get; }
+    DbSet<Certificate> Certificates { get; }
     DbSet<StockMovement> StockMovements { get; }
     DbSet<ProductPriceHistory> ProductPriceHistories { get; }
 
@@ -63,17 +66,23 @@ public interface ICoreDbContext
     DbSet<Delivery> Deliveries { get; }
     DbSet<PastDelivery> PastDeliveries { get; }
     DbSet<DeliveryProof> DeliveryProofs { get; }
+    DbSet<GoodsReturn> GoodsReturns { get; }
 
     // finance
     DbSet<Wallet> Wallets { get; }
     DbSet<WalletTransaction> WalletTransactions { get; }
     DbSet<WithdrawalRequest> WithdrawalRequests { get; }
     DbSet<CashDeposit> CashDeposits { get; }
+    DbSet<WalletCorrection> WalletCorrections { get; }
+    DbSet<AdminLog> AdminLogs { get; }
+    DbSet<MoneyCheck> MoneyChecks { get; }
+    DbSet<GoodsCompensation> GoodsCompensations { get; }
     DbSet<CommissionTerm> CommissionTerms { get; }
     DbSet<SignedAgreement> SignedAgreements { get; }
 
     // content
     DbSet<BlogPost> BlogPosts { get; }
+    DbSet<BlogComment> BlogComments { get; }
     DbSet<ContentPage> ContentPages { get; }
     DbSet<AgreementText> AgreementTexts { get; }
     DbSet<FaqItem> FaqItems { get; }
@@ -83,6 +92,7 @@ public interface ICoreDbContext
     DbSet<MarketPrice> MarketPrices { get; }
     DbSet<Feedback> Feedbacks { get; }
     DbSet<Notification> Notifications { get; }
+    DbSet<SmsMessage> SmsMessages { get; }
 
     // config
     DbSet<PlatformSetting> PlatformSettings { get; }

@@ -91,7 +91,7 @@ try:
     call("POST", "FarmerOrder/SetDeliveryWay", {"shopOrderId": part, "way": "shop_delivers"}, token=F); call("POST", f"FarmerOrder/StartDelivery/{part}", token=F)
     call("POST", "FarmerOrder/DeliveryFailed", {"shopOrderId": part, "reason": "Nobody at home"}, token=F)
     check("failed, no money moved", order(oid)["status"] == "delivery_failed" and money(part, "farmer") == 0)
-    call("POST", f"AdminOrder/Redispatch/{oid}", token=A)
+    call("POST", "AdminOrder/Redispatch", {"orderId": oid}, token=A)
     check("the admin sends a rider", order(oid)["status"] == "placed" and not order(oid)["deliveredByShop"])
 
     print("== 6. the shops of a hub")

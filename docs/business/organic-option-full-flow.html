@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organic Option: the full flow for every role</title>
+<!--
+  One file, no internet needed: open it with a double click, or print it (Ctrl+P) as PDF.
+  The diagrams are drawn by the script at the end from the FLOWS list. To change a diagram, change its rows and arrows there.
+  Source of the facts: docs/04-business-logic (BR-xx), the code, and the settings of the local system on 2026-12-26.
+-->
+<style>
+  :root {
+    --ink: #1d2721; --soft: #55625a; --line: #d9e0db; --page: #fff; --tint: #f4f7f5;
+    --cu: #1f63b5; --cu-bg: #e9f1fb; --fa: #2b7a2f; --fa-bg: #e8f5e9; --sy: #56616b; --sy-bg: #eef1f3;
+    --ri: #b85400; --ri-bg: #fff1e2; --ad: #6d3fb0; --ad-bg: #f2ecfb; --bad: #b3261e; --bad-bg: #fdecea; --wait: #7a5b00; --wait-bg: #fff6d6;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+  body { margin: 0; color: var(--ink); background: var(--page); font: 16px/1.6 "Segoe UI", system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+  .wrap { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: 1440px; margin: 0 auto; }
+  nav { position: sticky; top: 0; align-self: start; height: 100vh; overflow: auto; padding: 28px 18px; border-right: 1px solid var(--line); font-size: 14.5px; }
+  nav b { display: block; margin: 18px 0 4px; font-size: 13px; color: var(--soft); }
+  nav a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; }
+  nav a:hover, nav a:focus-visible { background: var(--fa-bg); }
+  main { padding: 36px 40px 80px; min-width: 0; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 0 0 10px; }
+  h2 { font-size: 24px; line-height: 1.3; margin: 60px 0 10px; padding-top: 18px; border-top: 1px solid var(--line); }
+  h3 { font-size: 18px; margin: 30px 0 8px; }
+  p, li { max-width: 78ch; }
+  p { margin: 8px 0 12px; }
+  .lead { font-size: 18px; color: var(--soft); }
+  a { color: var(--fa); }
+  .scroll { overflow-x: auto; margin: 14px 0 22px; }
+  table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 15px; line-height: 1.5; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  th { background: var(--tint); font-weight: 600; }
+  td.no { white-space: nowrap; font-weight: 600; }
+  td.taka, th.taka { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .who { display: inline-block; padding: 1px 9px; border-radius: 6px; font-weight: 600; font-size: 14px; white-space: nowrap; }
+  .cu { color: var(--cu); background: var(--cu-bg); } .fa { color: var(--fa); background: var(--fa-bg); } .sy { color: var(--sy); background: var(--sy-bg); }
+  .ri { color: var(--ri); background: var(--ri-bg); } .ad { color: var(--ad); background: var(--ad-bg); }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 14px 0; align-items: center; }
+  .legend .box { padding: 2px 10px; border-radius: 6px; font-size: 14px; }
+  .box.wait { background: var(--wait-bg); color: var(--wait); } .box.bad { background: var(--bad-bg); color: var(--bad); }
+
+  /* diagrams */
+  .flow { position: relative; display: grid; row-gap: 54px; min-width: 1000px; padding: 0 0 20px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .flow.small { min-width: 720px; max-width: 900px; }
+  .flow .lane { grid-row: 1 / -1; background: var(--tint); border-radius: 0; }
+  .flow .lane.alt { background: #fff; }
+  .flow .head { z-index: 2; position: relative; text-align: center; font-weight: 700; padding: 10px 6px; margin-bottom: -22px; border-bottom: 3px solid currentColor; align-self: start; }
+  .flow svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+  .node { position: relative; z-index: 2; align-self: start; margin: 0 10px; padding: 9px 11px; border-radius: 8px; border: 2px solid currentColor; font-size: 14px; line-height: 1.4; }
+  .node b { display: block; font-size: 14.5px; line-height: 1.3; margin-bottom: 2px; }
+  .node span { color: var(--ink); display: block; }
+  .node i { font-style: normal; font-weight: 700; margin-right: 5px; }
+  .node em { display: block; margin-top: 6px; padding: 3px 8px; border-radius: 5px; font-style: normal; font-size: 13px; font-weight: 600; color: var(--wait); background: var(--wait-bg); }
+  .node.bad { color: var(--bad); background: var(--bad-bg); border-style: dashed; }
+  .flow .tag { position: absolute; z-index: 3; transform: translate(-50%, -50%); padding: 0 7px; background: #fff; border-radius: 5px; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--ink); }
+
+  .note { background: var(--tint); border-radius: 10px; padding: 12px 18px; margin: 16px 0; max-width: 88ch; }
+  .note p { margin: 4px 0; }
+  .ask { counter-reset: q; list-style: none; padding: 0; }
+  .ask li { counter-increment: q; padding: 10px 0 10px 52px; position: relative; border-bottom: 1px solid var(--line); max-width: 92ch; }
+  .ask li::before { content: "G" counter(q); position: absolute; left: 0; top: 10px; font-weight: 700; color: var(--bad); }
+
+  @media (max-width: 900px) { .wrap { display: block; } nav { position: static; height: auto; border: 0; border-bottom: 1px solid var(--line); } main { padding: 24px 18px 60px; } h1 { font-size: 26px; } }
+  @media print {
+    @page { size: A4 portrait; margin: 11mm; }
+    .wrap { display: block; } nav { display: none; } main { padding: 0; } body { font-size: 12.5px; }
+    .scroll { overflow: visible; } .flow, .flow.small { min-width: 0; width: 1000px; zoom: .7; } .flow.small { width: 820px; }
+    .flow[data-flow="map"] { zoom: .55; } .flow:not([data-flow="order"]) { break-inside: avoid; } table { min-width: 0; font-size: 11.5px; } th, td { padding: 5px 7px; } td.no { white-space: normal; }
+    h2 { border: 0; margin-top: 26px; } h2, h3 { break-after: avoid; } #order, #waits, #return, #customer, #gaps { break-before: page; } tr, .node, .note, li { break-inside: avoid; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav aria-label="Contents">
+  <a href="#top"><strong>Organic Option flow</strong></a>
+  <b>The whole system</b>
+  <a href="#map">1. All on one picture</a>
+  <a href="#start">2. Where it starts</a>
+  <a href="#order">3. One order</a>
+  <a href="#waits">4. Who waits for whom</a>
+  <a href="#states">5. Status of an order</a>
+  <b>Money</b>
+  <a href="#payin">6. How payment is collected</a>
+  <a href="#cash">7. Cash of the rider</a>
+  <a href="#payout">8. Withdrawal</a>
+  <b>When something goes wrong</b>
+  <a href="#cancel">9. Cancel an order</a>
+  <a href="#return">10. Complaint and return</a>
+  <a href="#failed">11. Delivery failed</a>
+  <b>Each role, step by step</b>
+  <a href="#customer">12. Customer</a>
+  <a href="#farmer">13. Farmer</a>
+  <a href="#rider">14. Rider</a>
+  <a href="#admin">15. Admin</a>
+  <b>More</b>
+  <a href="#other">16. Other ways to order and deliver</a>
+  <a href="#limits">17. Times and amounts</a>
+  <a href="#gaps">18. The 12 points and their answers</a>
+</nav>
+
+<main id="top">
+<h1>Organic Option: the full flow for every role</h1>
+<p class="lead">Who starts, who waits for whom, how an order is accepted, confirmed and delivered, how money comes in and goes out, and how a return works.</p>
+<p>This page describes the system as it is built on 27 December 2026, with the answers to the 12 open points of the day before (part 18). Every step has a number (for example <strong>O4</strong>). When you want something changed, name the number and write what should be different.</p>
+<div class="legend">
+  <span class="who cu">Customer</span><span class="who fa">Farmer (shop)</span><span class="who sy">System</span><span class="who ri">Rider</span><span class="who ad">Admin</span>
+  <span class="box wait">Yellow: how long somebody waits</span><span class="box bad">Red: the flow ends here</span>
+</div>
+<p>"System" means the program itself. It works without a person: it looks for a rider, counts the time and moves the money.</p>
+
+<h2 id="map">1. All on one picture</h2>
+<p>Read from top to bottom. The top part is done once. From "Orders" on, it repeats for every order.</p>
+<div class="scroll"><div class="flow" data-flow="map"></div></div>
+
+<h2 id="start">2. Where it starts: a new farmer or rider</h2>
+<p>Nobody can sell or deliver before an admin has approved the account and the agreement is signed. A customer needs only an account with a confirmed mobile number or e-mail address, and can look around without one.</p>
+<p>Customers, farmers and riders can open an account with a mobile number: the app sends a code by SMS, the person types it and writes the name. No password and no e-mail is needed. This starts when an SMS provider is connected; on this computer the SMS arrive in the mail catcher (http://localhost:8025). Admins always use e-mail and password.</p>
+<div class="scroll"><div class="flow" data-flow="join"></div></div>
+<p>An admin can also invite somebody: Users, "New farmer or rider". The person gets a link by e-mail, valid for 48 hours, chooses a password and goes on with S2.</p>
+<p>When an approved farmer or rider later changes the NID, birth date, licence or takes a motor vehicle for the first time, the new value waits for the admin and the old one counts until then. A bicycle, van or boat needs no licence. A rider whose licence was checked may change the vehicle at once.</p>
+<p>If the admin says no, the person reads the reason, corrects the data and sends it again. When the admin later changes the commission of a shop or the share of a rider, the agreement must be signed again. A change that is worse for the person starts at least 7 days later.</p>
+
+<h2 id="order">3. One order from start to end</h2>
+<p>This is the normal way: products from one shop, and a rider brings them.</p>
+<div class="scroll"><div class="flow" data-flow="order"></div></div>
+<h3>When is an order "confirmed"?</h3>
+<p>There are three confirmations, and each one comes from another person.</p>
+<div class="scroll"><table>
+  <tr><th>What is confirmed</th><th>By whom</th><th>Step</th><th>What the customer sees</th></tr>
+  <tr><td>The order is in the system</td><td><span class="who sy">System</span></td><td class="no">O3</td><td>"Order placed" with the order number</td></tr>
+  <tr><td>The shop will deliver these goods</td><td><span class="who fa">Farmer</span></td><td class="no">O4</td><td>"Shop confirmed"</td></tr>
+  <tr><td>The goods have arrived</td><td><span class="who cu">Customer</span> with the code, <span class="who ri">Rider</span> types it</td><td class="no">O10, O11</td><td>"Delivered"</td></tr>
+</table></div>
+<h3>How the delivery is proved</h3>
+<ul>
+  <li><strong>Normal:</strong> the customer has a 4-digit code on the order page and tells it to the rider. The rider types it.</li>
+  <li><strong>The other way round:</strong> the rider shows an own code, and the customer types it.</li>
+  <li><strong>No code possible</strong> (no internet, phone empty): the rider takes a photo at the door. The order counts as delivered, the customer is asked to confirm, and an admin finds the photo under Orders, "To look at".</li>
+  <li>After 5 wrong codes, only a photo works for 15 minutes.</li>
+</ul>
+
+<h2 id="waits">4. Who waits for whom</h2>
+<p>The most important table for daily work. Look at the last column: where it says "nothing", a person must act, because the system will not do it.</p>
+<div class="scroll"><table>
+  <tr><th>Who waits</th><th>For whom</th><th>For what</th><th>How long</th><th>When nobody acts</th></tr>
+  <tr><td><span class="who sy">System</span></td><td><span class="who cu">Customer</span></td><td>Pays by card or bKash (O3)</td><td>30 minutes</td><td>The order is cancelled, the stock goes back</td></tr>
+  <tr><td><span class="who cu">Customer</span></td><td><span class="who fa">Farmer</span></td><td>Accepts the order (O4)</td><td>30 minutes</td><td>The whole order is cancelled. Paid money waits for a refund</td></tr>
+  <tr><td><span class="who sy">System</span></td><td><span class="who ri">Rider</span></td><td>Answers the offer (O6)</td><td>60 seconds</td><td>The next nearest rider gets the offer</td></tr>
+  <tr><td><span class="who fa">Farmer</span> <span class="who cu">Customer</span></td><td><span class="who ri">Rider</span></td><td>A free rider is found (O5)</td><td>New try every minute</td><td>After 20 tries the customer and the admins are told. After 120 tries the search stops, and an admin must choose a rider, start the search again or cancel</td></tr>
+  <tr><td><span class="who ri">Rider</span></td><td><span class="who fa">Farmer</span></td><td>Hands over the goods (O8)</td><td>Fresh goods: 45 minutes</td><td>One reminder to the farmer and the admins. After that nothing</td></tr>
+  <tr><td><span class="who fa">Farmer</span> <span class="who cu">Customer</span></td><td><span class="who ri">Rider</span></td><td>Drives to the shop (O7)</td><td>20 minutes, then 40</td><td>After 20 minutes the rider is reminded. After 40 minutes the admins are told, and an admin can give the order to another rider</td></tr>
+  <tr><td><span class="who ri">Rider</span></td><td><span class="who cu">Customer</span></td><td>Is at home and tells the code (O10)</td><td>No limit</td><td>The rider takes a photo, or reports a problem (part 11)</td></tr>
+  <tr><td><span class="who cu">Customer</span></td><td><span class="who fa">Farmer</span> or <span class="who ad">Admin</span></td><td>Answers a request to cancel</td><td>10 minutes, or until the goods leave the shop</td><td>The request counts as "no", and the order goes on</td></tr>
+  <tr><td><span class="who cu">Customer</span></td><td><span class="who fa">Farmer</span>, then <span class="who ad">Admin</span></td><td>Answers and decides a complaint (R2, R3)</td><td>24 hours</td><td>The shop is reminded once, the admins every day. The admin can decide without the farmer's answer</td></tr>
+  <tr><td><span class="who cu">Customer</span></td><td><span class="who fa">Farmer</span> or <span class="who ad">Admin</span></td><td>Says that the goods are back (B4)</td><td>24 hours</td><td>The shop is reminded once, the admins every day. The refund waits too</td></tr>
+  <tr><td>All</td><td><span class="who ad">Admin</span></td><td>Decides about a failed delivery (X3)</td><td>24 hours</td><td>A message to all admins every day. It stands on the dashboard from the first minute</td></tr>
+  <tr><td><span class="who fa">Farmer</span> <span class="who ri">Rider</span></td><td><span class="who ad">Admin</span></td><td>Approves and pays a withdrawal (W3 to W5)</td><td>24 hours</td><td>The same daily message</td></tr>
+  <tr><td><span class="who ri">Rider</span></td><td><span class="who ad">Admin</span></td><td>Confirms handed-in cash (D3)</td><td>24 hours</td><td>The same daily message. Above ৳5,000 cash the rider gets no new offers</td></tr>
+  <tr><td>New <span class="who fa">Farmer</span> <span class="who ri">Rider</span></td><td><span class="who ad">Admin</span></td><td>Checks the account (S3), changed papers and certificates</td><td>24 hours</td><td>The same daily message</td></tr>
+  <tr><td><span class="who cu">Customer</span></td><td><span class="who fa">Farmer</span></td><td>Offers for an own list (part 16)</td><td>24 hours</td><td>The list ends. An offer that came is valid for 6 hours</td></tr>
+</table></div>
+
+<h2 id="states">5. Status of an order</h2>
+<div class="scroll"><table>
+  <tr><th>Status</th><th>What it means</th><th>Who has to act now</th><th>What can come next</th></tr>
+  <tr><td><strong>Awaiting payment</strong></td><td>Card or bKash is chosen but not paid yet</td><td><span class="who cu">Customer</span></td><td>Placed, or Cancelled after 30 minutes</td></tr>
+  <tr><td><strong>Placed</strong>, shop part "Waiting for the shop"</td><td>The shop has to say yes or no</td><td><span class="who fa">Farmer</span></td><td>Shop part "Preparing", or Cancelled</td></tr>
+  <tr><td><strong>Placed</strong>, shop part "Preparing"</td><td>The shop said yes, a rider is searched</td><td><span class="who sy">System</span>, <span class="who ri">Rider</span></td><td>Rider assigned, or Cancelled</td></tr>
+  <tr><td><strong>Rider assigned</strong></td><td>A rider drives to the shop</td><td><span class="who ri">Rider</span>, then <span class="who fa">Farmer</span></td><td>On delivery. Placed again when an admin takes the order from the rider. Delivery failed when the rider gives up</td></tr>
+  <tr><td><strong>On delivery</strong></td><td>The rider has the goods</td><td><span class="who ri">Rider</span></td><td>Delivered, or Delivery failed</td></tr>
+  <tr><td><strong>Delivered</strong></td><td>The customer has the goods, the money is in the wallets</td><td>Nobody</td><td>A complaint within 24 hours</td></tr>
+  <tr><td><strong>Delivery failed</strong></td><td>The goods did not arrive and are on their way back to the shop</td><td><span class="who ad">Admin</span>, <span class="who fa">Farmer</span></td><td>On delivery with the same rider, Placed again when the goods are back, or Cancelled</td></tr>
+  <tr><td><strong>Cancelled</strong></td><td>The order is over</td><td><span class="who ad">Admin</span>, only when paid money must go back</td><td>Nothing</td></tr>
+</table></div>
+<p>With several shops in one order, every shop has its own part. The rider search starts when all shops said yes, and the order is "On delivery" when all shops handed over their goods.</p>
+
+<h2 id="payin">6. How payment is collected</h2>
+<div class="scroll"><table>
+  <tr><th>Way to pay</th><th>When the customer pays</th><th>Who gets the money first</th><th>When the order is cancelled</th></tr>
+  <tr><td><strong>Cash on delivery</strong></td><td>At the door, to the rider</td><td>The rider, as "cash in hand" (part 7)</td><td>Nothing was paid, so nothing goes back</td></tr>
+  <tr><td><strong>Card</strong> (Stripe)</td><td>Before the shop sees the order</td><td>The Stripe account of the platform</td><td>"Refund pending". An admin presses one button, and Stripe sends the money back</td></tr>
+  <tr><td><strong>bKash, Nagad and others</strong> (SSLCommerz)</td><td>Before the shop sees the order</td><td>The SSLCommerz account of the platform</td><td>"Refund pending". An admin presses one button, and SSLCommerz sends the money back</td></tr>
+  <tr><td><strong>Wallet of the customer</strong></td><td>When the order is placed. It can pay all or a part of it</td><td>It leaves the customer's wallet</td><td>It comes back into the wallet by itself</td></tr>
+</table></div>
+<p>When a customer pays with bKash and closes the page too early, the system asks SSLCommerz every minute and places the order by itself. When SSLCommerz marks a payment as risky, an admin must accept or reject it first. There is also a way to pay to a bKash number by hand with a transaction ID; it is used only when SSLCommerz is switched off.</p>
+<h3>What happens with the money at the moment of delivery</h3>
+<p>Before the delivery nobody earns anything. When the rider confirms (O11), all wallets change together.</p>
+<div class="scroll"><div class="flow small" data-flow="split"></div></div>
+<p>Example: goods ৳500, discount of the shop ৳50, delivery ৳50. The customer pays ৳500.</p>
+<div class="scroll"><table>
+  <tr><th>Who</th><th class="taka">Demo shops of before<br>commission 0 %, rider share 100 %</th><th class="taka">New shops and riders<br>commission 5 %, rider share 80 %</th></tr>
+  <tr><td><span class="who fa">Farmer</span> goods after discount, less commission</td><td class="taka">৳450.00</td><td class="taka">৳427.50</td></tr>
+  <tr><td><span class="who ri">Rider</span> share of the delivery charge</td><td class="taka">৳50.00</td><td class="taka">৳40.00</td></tr>
+  <tr><td><span class="who ad">Platform</span> commission and the rest of the delivery charge</td><td class="taka">৳0.00</td><td class="taka">৳32.50</td></tr>
+  <tr><td><strong>Together</strong></td><td class="taka"><strong>৳500.00</strong></td><td class="taka"><strong>৳500.00</strong></td></tr>
+</table></div>
+<p>A coupon of the shop lowers what the shop gets. A coupon of the platform is paid by the platform, so shop and rider earn as without it.</p>
+<h3>Delivery charge</h3>
+<p>Distance from the shop to the customer: up to 5 km ৳50, up to 10 km ৳100, up to 20 km ৳150, up to 50 km ৳200, further ৳300. Heavy goods cost more, for example ৳50 extra for more than 5 kg and up to 40 kg. A cow or goat costs ৳1,000 extra for each animal.</p>
+
+<h2 id="cash">7. Cash of the rider</h2>
+<p>A rider has two separate numbers in the wallet. <strong>Balance</strong> is the own earning and can be withdrawn. <strong>Cash in hand</strong> is the customers' money and belongs to the platform; it can never be withdrawn.</p>
+<div class="scroll"><div class="flow small" data-flow="cash"></div></div>
+<p>There is a second way without handing over cash. In Finance the admin presses "Settle cash from balance": the rider keeps the cash, and the same amount is taken from the rider's earnings.</p>
+
+<h2 id="payout">8. Withdrawal: how farmer, rider and customer get their money</h2>
+<div class="scroll"><div class="flow small" data-flow="payout"></div></div>
+<div class="scroll"><table>
+  <tr><th>Rule</th><th><span class="who fa">Farmer</span></th><th><span class="who ri">Rider</span></th><th><span class="who cu">Customer</span></th></tr>
+  <tr><td>Smallest amount</td><td>৳100</td><td>৳100</td><td>৳100</td></tr>
+  <tr><td>Largest amount</td><td>The balance</td><td>The balance, without cash in hand</td><td>Refund money. A bonus can only pay for orders, also after it came back from a cancelled order</td></tr>
+  <tr><td>How often</td><td>Once in 7 days, counted from the last request. A rejected or cancelled one does not count</td><td>At any time</td><td>At any time</td></tr>
+  <tr><td>Open requests at the same time</td><td>1</td><td>1</td><td>1</td></tr>
+  <tr><td>Can take the request back</td><td colspan="3">Yes, until the admin approved it. The money is back in the balance at once</td></tr>
+  <tr><td>Ways to get the money</td><td colspan="3">bKash, Nagad, Rocket, bank transfer or cash</td></tr>
+</table></div>
+<p>The amount leaves the balance at the moment of the request, so it cannot be spent twice and a fine cannot take it. From ৳5,000 on, one admin approves and another one marks it as paid (when there are two active admins).</p>
+
+<h2 id="cancel">9. Cancel an order</h2>
+<p>The customer's right to cancel gets smaller with every step.</p>
+<div class="scroll"><table>
+  <tr><th>Moment</th><th><span class="who cu">Customer</span></th><th><span class="who fa">Farmer</span></th><th><span class="who ri">Rider</span></th><th><span class="who ad">Admin</span></th></tr>
+  <tr><td>Before the shop accepted</td><td>Cancels at once</td><td>Rejects with a reason</td><td>Not in the order yet</td><td>Cancels with a reason</td></tr>
+  <tr><td>After the shop accepted, before a rider accepted</td><td>Can only ask. Shop or admin answers within 10 minutes, and no rider is searched during this time</td><td>Says yes or no to the request</td><td>Can decline the offer</td><td>Cancels, or answers the request</td></tr>
+  <tr><td>A rider accepted, the goods are still in the shop</td><td>Can ask. When the answer is yes, the platform pays the rider for the trip</td><td>Says yes or no. Handing the goods over means no</td><td>Can give up: accident, or wrong goods from the shop</td><td>Cancels, answers the request, or gives the order to another rider</td></tr>
+  <tr><td>The rider has the goods</td><td>Not possible</td><td>Not possible</td><td>Can give up: accident, or goods lost. Or reports a problem</td><td>Cancels with a reason. The rider brings the goods back</td></tr>
+  <tr><td>Delivered</td><td>Can complain for 24 hours (part 10)</td><td>Answers the complaint</td><td>Nothing</td><td>Decides the complaint</td></tr>
+</table></div>
+<p>With every cancel the stock goes back to the shop (goods that are on the road: when the shop says they are back), the coupon can be used again, wallet money comes back by itself, and card or bKash money waits for the admin's refund.</p>
+
+<h2 id="return">10. Complaint and return</h2>
+<p>A <strong>complaint</strong> means: money back, the goods stay with the customer. A <strong>return</strong> means: the goods go back first, then the money. Fresh goods can only be a complaint. Today a return is possible for Crops &amp; Grains and Spices; the admin sets this for each category.</p>
+<div class="scroll"><div class="flow" data-flow="back"></div></div>
+<h3>How the goods come back</h3>
+<p>The same way for a return and for goods a rider could not deliver. The stock goes up, the refund is paid and the rider gets the money only when the shop has said that the goods are there.</p>
+<div class="scroll"><div class="flow" data-flow="goods"></div></div>
+<h3>Who pays the refund</h3>
+<div class="scroll"><table>
+  <tr><th>At fault</th><th>The refund comes from</th><th>Way back of the goods (only for a return)</th></tr>
+  <tr><td><span class="who fa">Farmer</span></td><td>The farmer's wallet</td><td>Paid by the farmer</td></tr>
+  <tr><td><span class="who ri">Rider</span></td><td>The rider's wallet</td><td>Taken off the customer's refund</td></tr>
+  <tr><td><span class="who cu">Customer</span></td><td>The platform, when the admin gives a refund at all</td><td>Taken off the customer's refund</td></tr>
+  <tr><td>Nobody</td><td>The platform</td><td>Taken off the customer's refund</td></tr>
+</table></div>
+<p>The refund goes to the customer's wallet, also when the order was paid in cash. A wallet of a farmer or rider can go below zero through this, and later earnings pay it off. The admin can also give the shop a warning or a fine. After 3 fines in 90 days the shop is suspended automatically.</p>
+
+<h2 id="failed">11. Delivery failed</h2>
+<div class="scroll"><div class="flow" data-flow="failed"></div></div>
+<p>The rider gets 50 % of the earning for the trip, paid by the platform, unless the rider lost the goods or had an accident. The admin can decide otherwise in X3. For goods that were lost or came back spoiled the platform pays the shop what it would have earned with them. An admin decides this under "Goods coming back", tab "Lost or spoiled".</p>
+<p>One case is different: when the rider has an accident <strong>before</strong> taking the goods, the order goes back to "Placed" and the system looks for a new rider at once. The shift of the rider ends.</p>
+
+<h2 id="customer">12. Customer, step by step</h2>
+<p>App: customer app. A guest can look, search and fill the cart. For the checkout an account is needed.</p>
+<div class="scroll"><table>
+  <tr><th>No.</th><th>Step</th><th>Where</th><th>What happens then</th></tr>
+  <tr><td class="no">CU1</td><td>Create an account with a mobile number (code by SMS) or with an e-mail (link in the mail). "No confirmation mail?" and "Forgot password?" are on the login page of every app</td><td>Register</td><td>Can order at once, no approval</td></tr>
+  <tr><td class="no">CU2</td><td>Find products: nearby shops, search, category, flash sale, price list</td><td>Home, Shops near you, Search</td><td>The nearest come first. At the start the home page shows 5 km around, the shops page 7 km</td></tr>
+  <tr><td class="no">CU3</td><td>Put products in the cart</td><td>Product page, Cart</td><td>The goods are kept for 15 minutes, 10 more during the checkout</td></tr>
+  <tr><td class="no">CU4</td><td>Choose address, delivery time, coupon and way to pay</td><td>Checkout</td><td>The delivery charge is shown. A planned time takes 20 % off the delivery charge</td></tr>
+  <tr><td class="no">CU5</td><td>Place the order, pay online if chosen</td><td>Checkout, payment page</td><td><strong>Waits for the shop</strong>, 30 minutes at most</td></tr>
+  <tr><td class="no">CU6</td><td>Follow the order</td><td>Orders, order page</td><td><strong>Waits for the rider</strong>: name, phone and place on the map. A message comes at 400 metres</td></tr>
+  <tr><td class="no">CU7</td><td>Check the goods, pay the cash, tell the code</td><td>Order page shows the code</td><td>"Delivered". Tell the code only when the goods are in your hand</td></tr>
+  <tr><td class="no">CU8</td><td>Rate the shop, once for each order</td><td>Order page</td><td>The rating of the shop changes</td></tr>
+  <tr><td class="no">CU9</td><td>Something is wrong: report a problem within 24 hours, with 1 to 5 photos</td><td>Order page, Complaints</td><td><strong>Waits for shop and admin</strong> (part 10)</td></tr>
+  <tr><td class="no">CU10</td><td>Use wallet money for the next order, or take refund money out</td><td>Checkout, Wallet</td><td>The rest is paid in cash or online. A payout <strong>waits for the admin</strong> (part 8)</td></tr>
+  <tr><td class="no">CU11</td><td>Read articles, write a comment</td><td>Help, Articles</td><td>Shown at once. A comment without an account waits for an admin</td></tr>
+</table></div>
+
+<h2 id="farmer">13. Farmer, step by step</h2>
+<p>App: farmer app. One farmer has one shop.</p>
+<div class="scroll"><table>
+  <tr><th>No.</th><th>Step</th><th>Where</th><th>What happens then</th></tr>
+  <tr><td class="no">FA1</td><td>Apply, fill in the farmer profile and the shop with its place on the map</td><td>Farmer app: "Create account"</td><td><strong>Waits for the admin</strong>. Products can be prepared already</td></tr>
+  <tr><td class="no">FA2</td><td>Read and sign the agreement with the commission</td><td>More, Agreement</td><td>The shop opens. Without the signature it stays closed</td></tr>
+  <tr><td class="no">FA3</td><td>Add products: photo, price, unit, stock, best-before date</td><td>Products</td><td>Customers see them at once. The admin checks new texts and photos afterwards</td></tr>
+  <tr><td class="no">FA4</td><td>Keep stock and prices right, open or close the shop</td><td>Products, Dashboard</td><td>Goods past their date go off sale by themselves, with a reminder 24 hours before</td></tr>
+  <tr><td class="no">FA5</td><td>New order: accept or reject within 30 minutes. Choose who brings it: a rider, the hub, or the shop itself</td><td>Orders, New</td><td>Accept starts the rider search. <strong>Waits for a rider</strong></td></tr>
+  <tr><td class="no">FA6</td><td>Pack. "Mark ready" can be left out</td><td>Orders, Preparing</td><td>Fresh goods: 45 minutes until the reminder</td></tr>
+  <tr><td class="no">FA7</td><td>Give the goods to the rider, press "Hand over to rider"</td><td>Orders</td><td>Works only when a rider is assigned. Then the farmer is done</td></tr>
+  <tr><td class="no">FA8</td><td>See the money after the delivery</td><td>Wallet</td><td>Goods after discount, less commission</td></tr>
+  <tr><td class="no">FA9</td><td>Ask for a withdrawal, once in 7 days</td><td>Wallet, Withdraw</td><td><strong>Waits for the admin</strong> (part 8)</td></tr>
+  <tr><td class="no">FA10</td><td>Answer a complaint: accept or dispute with a note</td><td>Orders, Complaints</td><td><strong>Waits for the admin's decision</strong>. For a return: "Goods received back"</td></tr>
+  <tr><td class="no">FA12</td><td>Goods of a failed delivery come back: say whether they can be sold</td><td>More, Goods coming back</td><td>The stock goes up, the rider is paid</td></tr>
+  <tr><td class="no">FA13</td><td>Add a certificate: picture, PDF or link, for a product or the shop</td><td>More, Certificates</td><td><strong>Waits for the admin</strong>. Then customers see "Certified", with a QR code for the link</td></tr>
+  <tr><td class="no">FA11</td><td>Answer customers' lists with an own price, make coupons and flash sales, read reports</td><td>Requests, Coupons, Flash sale, Reports</td><td>Part 16</td></tr>
+</table></div>
+
+<h2 id="rider">14. Rider, step by step</h2>
+<p>App: rider app.</p>
+<div class="scroll"><table>
+  <tr><th>No.</th><th>Step</th><th>Where</th><th>What happens then</th></tr>
+  <tr><td class="no">RI1</td><td>Apply, fill in the profile: NID, date of birth (18 or older), address, vehicle, licence for a motor vehicle</td><td>Rider app: "Create account"</td><td><strong>Waits for the admin</strong></td></tr>
+  <tr><td class="no">RI2</td><td>Read and sign the agreement with the share of the delivery charge</td><td>More, Agreement</td><td>Without the signature the rider cannot go online</td></tr>
+  <tr><td class="no">RI3</td><td>Go online: vehicle, bag, cold box, location</td><td>Shift</td><td><strong>Waits for an offer</strong>. Only shops within 10 km, the nearest rider first</td></tr>
+  <tr><td class="no">RI4</td><td>Offer: accept or decline in 60 seconds. It shows the shop, the area of the customer, the earning and the cash</td><td>Shift</td><td>After accepting: full address and phone number</td></tr>
+  <tr><td class="no">RI5</td><td>Drive to the shop and check the goods</td><td>Delivery</td><td><strong>Waits for the farmer</strong> to press "Hand over to rider". The page moves on by itself</td></tr>
+  <tr><td class="no">RI6</td><td>Take up to two more orders along when they fit the way</td><td>Delivery, "On your way"</td><td>Each order has its own code, cash and earning</td></tr>
+  <tr><td class="no">RI7</td><td>Drive to the customer</td><td>Delivery</td><td>The customer sees the rider on the map</td></tr>
+  <tr><td class="no">RI8</td><td>Take the cash, tick "I collected the cash", type the code, confirm</td><td>Delivery, "Confirm delivery"</td><td>Earning in the balance, cash in "cash in hand", free for the next offer</td></tr>
+  <tr><td class="no">RI9</td><td>Problem: customer not there, refused, wrong address, shop closed. Or give up with a reason</td><td>Delivery</td><td>"Delivery failed", <strong>the admin decides</strong>. The rider brings the goods back and gets 50 % of the earning when the shop has them</td></tr>
+  <tr><td class="no">RI10</td><td>Hand in the cash</td><td>Wallet, "Deposit cash"</td><td><strong>Waits for the admin</strong> (part 7)</td></tr>
+  <tr><td class="no">RI11</td><td>Ask for a withdrawal, at any time</td><td>Wallet, Withdraw</td><td><strong>Waits for the admin</strong> (part 8)</td></tr>
+  <tr><td class="no">RI12</td><td>Take a return trip: bring goods from a customer back to a shop</td><td>More, Trips back to a shop</td><td>The pay is shown before. It comes when the shop has the goods</td></tr>
+  <tr><td class="no">RI13</td><td>Go offline</td><td>Shift</td><td>Not possible while a delivery is running</td></tr>
+</table></div>
+<p>A rider gets no offer when the account is not approved, the shift is off, the location is older than 10 minutes, the cash in hand is above ৳5,000, or the bag is too small for the order.</p>
+
+<h2 id="admin">15. Admin, step by step</h2>
+<p>App: admin app, on a computer. A normal admin does the daily work. A super admin can also change settings, correct wallets and create admins. A third role, customer service, sees only the help requests and the feedback.</p>
+<h3>Every day: these people wait for the admin</h3>
+<div class="scroll"><table>
+  <tr><th>No.</th><th>Task</th><th>Where</th><th>Who waits</th></tr>
+  <tr><td class="no">AD1</td><td>Orders without a rider: choose a rider, start the search again, or cancel</td><td>Dispatch</td><td><span class="who cu">Customer</span> <span class="who fa">Farmer</span></td></tr>
+  <tr><td class="no">AD2</td><td>Failed deliveries: same rider again, "Send out again" when the goods are back, or "Cancel order". A rider who does not move: give the order to another one</td><td>Orders, Delivery failed</td><td><span class="who cu">Customer</span> <span class="who fa">Farmer</span> <span class="who ri">Rider</span></td></tr>
+  <tr><td class="no">AD3</td><td>Complaints: who is at fault, refund, warning or fine</td><td>Complaints</td><td><span class="who cu">Customer</span> <span class="who fa">Farmer</span></td></tr>
+  <tr><td class="no">AD4</td><td>Refunds of cancelled orders, and risky payments</td><td>Payments</td><td><span class="who cu">Customer</span></td></tr>
+  <tr><td class="no">AD5</td><td>Withdrawals: approve, send the money, "Mark paid" with the reference. From ৳5,000 a second admin marks it</td><td>Finance, Withdrawals</td><td><span class="who fa">Farmer</span> <span class="who ri">Rider</span></td></tr>
+  <tr><td class="no">AD6</td><td>Cash deposits: check that the money came, then confirm</td><td>Finance, Cash deposits</td><td><span class="who ri">Rider</span></td></tr>
+  <tr><td class="no">AD6a</td><td>Correct a wallet. From ৳1,000 a second super admin has to say yes. Entries are never changed; a mistake is corrected with a new entry</td><td>Finance, Wallets and Corrections</td><td><span class="who fa">Farmer</span> <span class="who ri">Rider</span></td></tr>
+  <tr><td class="no">AD6b</td><td>See all money in one place, the result of the money check of every night, and who changed what (work log)</td><td>Finance, All money, Money check, Work log</td><td></td></tr>
+  <tr><td class="no">AD7</td><td>New farmers and riders: check, set the commission or share, approve or reject</td><td>Verification</td><td><span class="who fa">Farmer</span> <span class="who ri">Rider</span></td></tr>
+  <tr><td class="no">AD8</td><td>Deliveries confirmed with a photo only</td><td>Orders, To look at</td><td>Nobody, but it protects against false deliveries</td></tr>
+  <tr><td class="no">AD9</td><td>New and changed products (they are on sale already, the check comes afterwards), help requests</td><td>Products, Customer service</td><td><span class="who fa">Farmer</span> <span class="who cu">Customer</span></td></tr>
+</table></div>
+<p>The dashboard shows how many of each wait and since when. The rest of the daily list: goods on their way back, changed papers, certificates and comments of guests (AD10).</p>
+<h3>From time to time</h3>
+<p>Categories and what can be returned, daily market prices, campaigns and coupons of the platform, featured shops, collection hubs, delivery times, news and help texts, commission of a shop, reports. All times and amounts of part 17 are under Settings.</p>
+
+<h2 id="other">16. Other ways to order and deliver</h2>
+<div class="scroll"><table>
+  <tr><th>Case</th><th>What is different from part 3</th></tr>
+  <tr><td><strong>Several shops close to each other</strong></td><td>Up to 3 shops, at most 3 km apart: one order, one rider who visits each shop. Each further shop adds ৳10, ৳20 or ৳30 to the delivery. Every shop must accept; if one says no, the whole order is cancelled</td></tr>
+  <tr><td><strong>Shops far from each other</strong></td><td>The cart becomes several orders ("part 1 of 2"), each with its own rider, code and delivery charge. Online payment is done once for all. One part can be cancelled while the other goes on</td></tr>
+  <tr><td><strong>Planned time</strong></td><td>8–11, 11–14, 15–18 or 18–21 o'clock, today or in the next 3 days, at least 2 hours ahead. The shop accepts now, and packing and rider search start 60 minutes before the time</td></tr>
+  <tr><td><strong>Pre-order</strong></td><td>The product is not harvested yet. The customer must choose a time on or after the day it is ready</td></tr>
+  <tr><td><strong>The shop delivers itself</strong></td><td>No rider. The farmer presses "I leave now", types the customer's code at the door, gets the rider's share too, and keeps the cash. The cash is taken off the farmer's wallet</td></tr>
+  <tr><td><strong>Collection hub</strong></td><td>The farmer brings the goods to the hub and presses "It is at the hub now". Only then a rider is searched. The rider takes the goods at the hub and presses "I took the goods"</td></tr>
+  <tr><td><strong>Send your list</strong></td><td>The customer writes what is needed, with quantity and expected price, to the shops nearby (as far as the customer chooses, 7 km when nothing is chosen), one shop or a hub. Shops answer with a price within 24 hours. The customer accepts one offer, and it becomes a normal order that the shop has already accepted</td></tr>
+  <tr><td><strong>No internet</strong></td><td>The rider can confirm "goods taken" and "delivered"; the phone sends it later. Accepting an order or an offer and placing an order need internet</td></tr>
+</table></div>
+
+<h2 id="limits">17. Times and amounts of today</h2>
+<p>These are the values in the local system on 27 December 2026. A super admin can change them under Settings.</p>
+<div class="scroll"><table>
+  <tr><th>What</th><th>Value</th><th>What</th><th>Value</th></tr>
+  <tr><td>Goods kept in the cart</td><td>15 minutes, 10 more at checkout</td><td>Commission of a new shop</td><td>5 %</td></tr>
+  <tr><td>Online payment</td><td>30 minutes</td><td>Share of a new rider of the delivery charge</td><td>80 %</td></tr>
+  <tr><td>Shop accepts</td><td>30 minutes</td><td>Smallest withdrawal</td><td>৳100</td></tr>
+  <tr><td>Rider answers an offer</td><td>60 seconds</td><td>Farmer's withdrawal</td><td>Once in 7 days</td></tr>
+  <tr><td>Distance shop to rider</td><td>At most 10 km</td><td>Highest cash in hand</td><td>৳5,000</td></tr>
+  <tr><td>Reminder for fresh goods</td><td>45 minutes after accepting</td><td>Fines until a shop is suspended</td><td>3 in 90 days</td></tr>
+  <tr><td>Time to complain</td><td>24 hours after the delivery</td><td>Orders of one rider at the same time</td><td>3</td></tr>
+  <tr><td>Alert "no rider found"</td><td>After 20 tries</td><td>Search for a rider stops</td><td>After 120 tries</td></tr>
+  <tr><td>Saving for a planned time</td><td>20 % of the delivery charge</td><td>Bonus for friends and frequent orders</td><td>Off (৳0)</td></tr>
+  <tr><td>Reminder to a rider who does not move</td><td>After 20 minutes, admins after 40</td><td>Pay for a trip without a delivery</td><td>50 % of the earning</td></tr>
+  <tr><td>Reminder for waiting work</td><td>Every 24 hours</td><td>Second admin for a payout</td><td>From ৳5,000</td></tr>
+  <tr><td>Another order on the way</td><td>Address at most 2 km off the way, never behind the shop</td><td>Description of a product</td><td>4,000 characters</td></tr>
+</table></div>
+
+<h2 id="gaps">18. The 12 open points and their answers</h2>
+<p>On 26 December this part had 12 questions. These are the rules that are built now. Each one can still be changed: name the number.</p>
+<ol class="ask">
+  <li><strong>Returned goods have a carrier.</strong> The admin or the customer chooses: a rider near takes the trip for a fixed pay, the customer brings the goods, or the shop fetches them (part 10).</li>
+  <li><strong>Goods of a failed delivery are followed.</strong> The rider brings them back, and the shop says "they are back". Only then the stock goes up, and only then another rider can be sent. The same rider can try again at once, as long as this rider has all goods. When goods came back spoiled, the shop needs new ones in stock before the order goes out again.</li>
+  <li><strong>The rider is paid for a failed trip:</strong> 50 % of the earning, by the platform. Not after an accident or for lost goods. The admin can decide otherwise.</li>
+  <li><strong>A rider who does not move</strong> is reminded after 20 minutes. After 40 minutes the admins are told, and an admin can give the order to another rider.</li>
+  <li><strong>Waiting work is not forgotten.</strong> The admin dashboard lists it with the age. After 24 hours the admins get one message a day, and a shop gets a reminder.</li>
+  <li><strong>The admin may cancel until the goods are delivered.</strong> When the rider has them, they go back to the shop first.</li>
+  <li><strong>The customer may ask to cancel until the goods leave the shop,</strong> also when a rider has accepted. The shop or an admin answers, and the rider is paid for the trip.</li>
+  <li><strong>Customers can take refund money out</strong> to bKash, Nagad, Rocket or a bank. Bonus money stays for orders.</li>
+  <li><strong>The money of a withdrawal is set aside at once.</strong> A large payout (from ৳5,000) needs a second admin.</li>
+  <li><strong>The platform earns:</strong> a new shop starts with 5 % commission, a new rider with 80 % of the delivery charge. Agreements that are signed already stay as they are.</li>
+  <li><strong>"Create account" is on the login page of the farmer and the rider app,</strong> and an admin can invite people by e-mail.</li>
+  <li><strong>Refunds of card payments are one button now,</strong> as for bKash and Nagad.</li>
+  <li><strong>Important messages also come by SMS</strong> to people without e-mail and push: order confirmed, new order for the shop, withdrawal paid. Everybody can choose always or never.</li>
+</ol>
+<p>Added while solving them: when a rider loses goods or brings them back spoiled, the platform pays the shop what it would have earned with them. An admin decides, may pay less with a reason, and each part of an order is decided once.</p>
+</main>
+</div>
+
+<script>
+const LANES = { cu: ['Customer', 'cu'], fa: ['Farmer (shop)', 'fa'], sy: ['System', 'sy'], ri: ['Rider', 'ri'], ad: ['Admin', 'ad'], fr: ['Farmer, rider or customer', 'fa'], pl: ['Platform', 'ad'] };
+// A row is a list of boxes: [id, lane, title, text, { wait, bad }]. An arrow is [from, to, words on it].
+const FLOWS = {
+  map: { lanes: ['cu', 'fa', 'sy', 'ri', 'ad'], rows: [
+    [['a', 'ad', 'Prepares the market', 'Categories, delivery charges, settings, agreement texts']],
+    [['b', 'fa', 'Applies', 'Profile and shop'], ['c', 'ri', 'Applies', 'Profile and vehicle']],
+    [['d', 'ad', 'Checks and approves', 'Sets commission and share']],
+    [['e', 'fa', 'Signs, adds products', 'The shop is open'], ['f', 'ri', 'Signs, goes online', 'Ready for offers']],
+    [['g', 'cu', 'Orders', 'Pays now, or cash at the door']],
+    [['h', 'fa', 'Accepts and packs', '', { wait: '30 minutes to accept' }]],
+    [['i', 'sy', 'Looks for a rider', 'The nearest free one']],
+    [['j', 'ri', 'Accepts the offer', 'Fetches the goods at the shop', { wait: '60 seconds to accept' }]],
+    [['k', 'cu', 'Gets the goods', 'Pays the cash and tells the code']],
+    [['l', 'sy', 'Delivered', 'Puts the money into the wallets']],
+    [['m', 'cu', 'Rates or complains', 'Within 24 hours'], ['n', 'fa', 'Asks for the money', 'Once in 7 days'], ['o', 'ri', 'Hands in the cash', 'Asks for the own earning']],
+    [['p', 'ad', 'Pays and decides', 'Withdrawals, cash, complaints']],
+  ], arrows: [['a', 'b'], ['a', 'c'], ['b', 'd'], ['c', 'd'], ['d', 'e'], ['d', 'f'], ['e', 'g'], ['g', 'h'], ['h', 'i'], ['i', 'j'], ['j', 'k'], ['k', 'l'], ['l', 'm'], ['l', 'n'], ['l', 'o'], ['m', 'p'], ['n', 'p'], ['o', 'p']] },
+
+  join: { lanes: ['fa', 'ri', 'ad'], rows: [
+    [['S1', 'fa', 'Creates an account', 'Login page of the farmer app: "Create account". Or in the customer app: "Sell on Organic Option"'], ['S1 ', 'ri', 'Creates an account', 'Login page of the rider app: "Create account". Or in the customer app: "Deliver with Organic Option"']],
+    [['S2', 'fa', 'Profile and shop', 'In the farmer app: name, NID, farm, shop name, address and place on the map'], ['S2 ', 'ri', 'Rider profile', 'In the rider app: NID, date of birth, address, vehicle, licence']],
+    [['S3', 'ad', 'Checks the data', 'Sets the commission or the rider share, then approves or rejects with a reason', { wait: 'Farmer and rider wait, no limit' }]],
+    [['S4', 'fa', 'Signs the agreement', 'The shop opens for customers'], ['S4 ', 'ri', 'Signs the agreement', 'Now going online is possible']],
+    [['S5', 'fa', 'Adds products', 'Photo, price, stock, best-before date'], ['S5 ', 'ri', 'Goes online', 'Chooses vehicle and bag, shares the location']],
+  ], arrows: [['S1', 'S2'], ['S1 ', 'S2 '], ['S2', 'S3'], ['S2 ', 'S3'], ['S3', 'S4', 'Approved'], ['S3', 'S4 '], ['S4', 'S5'], ['S4 ', 'S5 ']] },
+
+  order: { lanes: ['cu', 'fa', 'sy', 'ri', 'ad'], rows: [
+    [['O1', 'cu', 'Fills the cart', 'The goods are kept for 15 minutes']],
+    [['O2', 'cu', 'Checkout', 'Address, delivery time, way to pay, "Place order"']],
+    [['O3', 'sy', 'Saves the order', 'Stock goes down. Cash: placed at once. Card or bKash: placed after the payment', { wait: 'Online payment: 30 minutes' }]],
+    [['x1', 'cu', 'Cancelled', 'Not paid in time', { bad: 1 }], ['O4', 'fa', 'Sees the new order', 'Accepts, or rejects with a reason', { wait: 'Customer waits, 30 minutes' }]],
+    [['x2', 'cu', 'Cancelled', 'Shop said no or gave no answer. Paid money goes back', { bad: 1 }], ['O5', 'sy', 'Looks for a rider', 'Nearest free rider within 10 km. After 20 tries the admin is told', { wait: 'New try every minute' }]],
+    [['O6', 'ri', 'Gets the offer', 'Sees way, earning and cash. If the answer is no, the next rider is asked', { wait: 'System waits, 60 seconds' }]],
+    [['O7', 'ri', 'Drives to the shop', 'Shop and customer see name, phone and place on the map']],
+    [['O8', 'fa', 'Hands over the goods', 'Checks the order number, presses "Hand over to rider"', { wait: 'Rider waits at the shop' }]],
+    [['O9', 'ri', 'Drives to the customer', 'Live map. Message to the customer at 400 metres']],
+    [['O10', 'cu', 'Takes the goods', 'Pays the cash, tells the 4-digit code']],
+    [['O11', 'ri', 'Confirms the delivery', 'Ticks "I collected the cash" and types the code, or takes a photo']],
+    [['O12', 'sy', 'Delivered', 'Farmer and rider get their money in the wallet at the same moment'], ['x3', 'ad', 'Delivery failed', 'Admin decides, see part 11', { bad: 1 }]],
+    [['O13', 'cu', 'Afterwards', 'Rates the shop, or reports a problem within 24 hours']],
+  ], arrows: [['O1', 'O2'], ['O2', 'O3'], ['O3', 'x1', 'Not paid'], ['O3', 'O4', 'Placed'], ['O4', 'x2', 'No'], ['O4', 'O5', 'Accept'], ['O5', 'O6'], ['O6', 'O7', 'Accept'], ['O7', 'O8'], ['O8', 'O9'], ['O9', 'O10'], ['O10', 'O11'], ['O11', 'O12', 'Code is right'], ['O11', 'x3', 'Problem'], ['O12', 'O13']] },
+
+  split: { lanes: ['fa', 'pl', 'ri'], rows: [
+    [['P1', 'pl', 'Delivery confirmed', 'The price of the order is divided']],
+    [['P2', 'fa', "Farmer's wallet", 'Goods after discount, less commission'], ['P3', 'pl', "Platform's wallet", 'Commission and the rest of the delivery charge'], ['P4', 'ri', "Rider's wallet", 'Share of the delivery charge. Cash of the customer is counted as "cash in hand"']],
+  ], arrows: [['P1', 'P2'], ['P1', 'P3'], ['P1', 'P4']] },
+
+  cash: { lanes: ['ri', 'sy', 'ad'], rows: [
+    [['D1', 'ri', 'Takes cash at the door', 'Cash in hand goes up. Above ৳5,000 no new offers come']],
+    [['D2', 'ri', 'Hands in the cash', 'At the office, by bKash or bank. Then "Deposit cash" with amount and reference']],
+    [['D3', 'ad', 'Checks the money', 'Confirms when it really came, or rejects', { wait: 'Rider waits, no limit' }]],
+    [['x', 'ri', 'Rejected', 'Cash in hand stays as it was', { bad: 1 }], ['D4', 'sy', 'Cash in hand goes down', 'The rider gets a message and new offers']],
+  ], arrows: [['D1', 'D2'], ['D2', 'D3'], ['D3', 'x', 'No'], ['D3', 'D4', 'Confirm']] },
+
+  payout: { lanes: ['fr', 'sy', 'ad'], rows: [
+    [['W1', 'fr', 'Asks for money', 'Wallet, Withdraw: amount, way, account number']],
+    [['W2', 'sy', 'Checks the request', 'At least ৳100, not more than the balance, no other open request, farmer: 7 days since the last one. The amount leaves the balance now']],
+    [['W3', 'ad', 'Looks at the request', 'Approves, or rejects with a reason', { wait: 'Reminder to the admins every 24 hours' }]],
+    [['x', 'fr', 'Rejected', 'Reads the reason. The money is back in the balance', { bad: 1 }], ['W4', 'ad', 'Sends the money', 'Outside the system: bKash, Nagad, Rocket, bank or cash']],
+    [['W5', 'ad', 'Presses "Mark paid"', 'Writes the reference of the payment. From ৳5,000: another admin than in W3']],
+    [['W6', 'fr', 'Has the money', 'Message "Withdrawal paid"']],
+  ], arrows: [['W1', 'W2'], ['W2', 'W3'], ['W3', 'x', 'Reject'], ['W3', 'W4', 'Approve'], ['W4', 'W5'], ['W5', 'W6']] },
+
+  back: { lanes: ['cu', 'fa', 'sy', 'ad'], rows: [
+    [['R1', 'cu', 'Reports a problem', 'Order page: items, quantity, reason, 1 to 5 photos. For goods that can be returned: money back only, or send the goods back', { wait: 'Only 24 hours after the delivery' }]],
+    [['R2', 'fa', 'Answers', 'Accepts, or disputes with a note', { wait: 'No limit' }]],
+    [['R3', 'ad', 'Decides', 'Who is at fault, how much money goes back, warning or fine for the shop', { wait: 'Customer waits, no limit' }]],
+    [['x', 'cu', 'Rejected', 'Reads the reason', { bad: 1 }], ['R4', 'fa', 'Return: gets the goods', 'A rider, the customer or the shop brings them. The shop presses "Goods received back" and says how much can be sold again', { wait: 'Reminder after 24 hours' }], ['R5', 'sy', 'Complaint: refund at once', "Into the customer's wallet, then R7"]],
+    [['R6', 'sy', 'Return: refund now', "Into the customer's wallet. Good items go back into the stock"]],
+    [['R7', 'cu', 'Uses the money', 'For the next order, or takes it out (part 8)']],
+  ], arrows: [['R1', 'R2'], ['R2', 'R3'], ['R3', 'x', 'Rejected'], ['R3', 'R4', 'Return'], ['R3', 'R5', 'Complaint'], ['R4', 'R6'], ['R6', 'R7']] },
+
+  goods: { lanes: ['cu', 'fa', 'sy', 'ri', 'ad'], rows: [
+    [['B1', 'ad', 'Return approved', 'Chooses who brings the goods. The customer can change it'], ['B2', 'ri', 'Could not deliver', 'Or an admin cancelled the order on the way. The rider still has the goods']],
+    [['B3', 'ri', 'Brings the goods', 'A rider near takes the trip with a fixed pay, or the rider who has them. Or the customer or the shop does it']],
+    [['B4', 'fa', 'Checks the goods', 'Presses "They are back": can be sold, or not', { wait: 'Reminder after 24 hours' }]],
+    [['B5', 'sy', 'Books everything', 'Stock, refund to the customer, pay of the rider. Spoiled goods go out of the stock again']],
+  ], arrows: [['B1', 'B3'], ['B2', 'B3'], ['B3', 'B4'], ['B4', 'B5']] },
+
+  failed: { lanes: ['cu', 'fa', 'sy', 'ri', 'ad'], rows: [
+    [['X1', 'ri', 'Cannot deliver', 'Customer not there or refuses, wrong address, shop closed, wrong goods, goods lost, accident']],
+    [['X2', 'sy', 'Delivery failed', 'Customer, shop and admins get a message. The goods are on their way back to the shop']],
+    [['X3', 'ad', 'Decides', 'Calls the people if needed', { wait: 'Reminder to the admins every 24 hours' }]],
+    [['X4', 'cu', 'Cancel order', 'Paid money is refunded. Stock goes up when the shop has the goods', { bad: 1 }], ['X5', 'sy', 'Send out again', 'Only when the goods are back in the shop. A new rider is searched'], ['X7', 'ri', 'Same rider tries again', 'At once, the goods are still in the bag. Goes on with step O9']],
+    [['X6', 'fa', 'Hands over again', 'Goes on with step O8 when a rider has accepted']],
+  ], arrows: [['X1', 'X2'], ['X2', 'X3'], ['X3', 'X4', 'Cancel order'], ['X3', 'X5', 'Send out again'], ['X3', 'X7', 'Try again'], ['X5', 'X6']] },
+};
+
+function build(el) {
+  const flow = FLOWS[el.dataset.flow], n = flow.lanes.length, at = {};
+  el.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+  el.style.gridTemplateRows = `repeat(${flow.rows.length + 1}, auto)`;
+  const add = (tag, cls, html, col, row) => { const x = document.createElement(tag); x.className = cls; x.innerHTML = html; if (col) x.style.gridColumn = col; if (row) x.style.gridRow = row; el.append(x); return x; };
+  flow.lanes.forEach((l, i) => { add('div', 'lane' + (i % 2 ? ' alt' : ''), '', i + 1); add('div', 'head ' + LANES[l][1], LANES[l][0], i + 1, 1); });
+  flow.rows.forEach((row, r) => row.forEach(([id, lane, title, text, more = {}]) => {
+    const number = /^[A-Z]+\d+ ?$/.test(id) ? `<i>${id.trim()}</i>` : '';
+    at[id] = { row: r, el: add('div', 'node ' + (more.bad ? 'bad' : LANES[lane][1]), `<b>${number}${title}</b>${text ? `<span>${text}</span>` : ''}${more.wait ? `<em>${more.wait}</em>` : ''}`, flow.lanes.indexOf(lane) + 1, r + 2) };
+  }));
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('aria-hidden', 'true'); el.append(svg);
+  const tags = flow.arrows.filter(a => a[2]).map(a => [a, add('span', 'tag', a[2])]);
+  const mark = 'tip-' + el.dataset.flow;
+  el.draw = () => {
+    const zero = el.getBoundingClientRect(), scale = zero.width / el.offsetWidth || 1;
+    const box = id => { const b = at[id].el.getBoundingClientRect(); return { x: (b.left + b.width / 2 - zero.left) / scale - el.clientLeft, top: (b.top - zero.top) / scale - el.clientTop, bottom: (b.bottom - zero.top) / scale - el.clientTop }; };
+    let out = `<defs><marker id="${mark}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3c4a42"/></marker></defs>`;
+    for (const a of flow.arrows) {
+      const p = box(a[0]), q = box(a[1]), mid = q.top - 27, straight = Math.abs(p.x - q.x) < 2;
+      out += `<path d="M${p.x} ${p.bottom}${straight ? '' : `V${mid}H${q.x}`}V${q.top - 2}" fill="none" stroke="#3c4a42" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#${mark})"/>`;
+      const tag = tags.find(t => t[0] === a); if (tag) { tag[1].style.left = (straight ? p.x : q.x + Math.sign(p.x - q.x) * 62) + 'px'; tag[1].style.top = mid + 'px'; }
+    }
+    svg.innerHTML = out;
+  };
+  el.draw(); new ResizeObserver(el.draw).observe(el);
+}
+document.querySelectorAll('.flow').forEach(build);
+const redraw = () => document.querySelectorAll('.flow').forEach(f => f.draw());
+document.fonts?.ready.then(redraw); addEventListener('beforeprint', redraw); addEventListener('afterprint', redraw);
+matchMedia('print').addEventListener('change', redraw);
+</script>
+</body>
+</html>

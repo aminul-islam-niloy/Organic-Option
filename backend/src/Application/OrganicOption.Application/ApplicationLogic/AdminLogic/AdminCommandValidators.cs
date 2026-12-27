@@ -31,8 +31,3 @@ public class ReviewVerificationCommandValidator : AbstractValidator<ReviewVerifi
         RuleFor(x => x.Decision).IsInEnum();
     }
 }
-
-public class AdjustWalletCommandValidator : AbstractValidator<AdjustWalletCommand>
-{
-    public AdjustWalletCommandValidator() => RuleFor(x => x.OwnerType).IsInEnum();
-}

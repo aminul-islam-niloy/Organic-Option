@@ -13,7 +13,7 @@ public class BlogPost : AuditableEntity
     public string SummaryBn { get; set; } = string.Empty;
     public string ContentEn { get; set; } = string.Empty;
     public string ContentBn { get; set; } = string.Empty;
-    public string? CoverImageUrl { get; set; }
+    [FileAddress] public string? CoverImageUrl { get; set; }
     public BlogCategory Category { get; set; } = BlogCategory.News;
     /// <summary>BR-79: branch of agriculture for farmer-aid posts (crops, fisheries, poultry …).</summary>
     public AgriBranch? Branch { get; set; }
@@ -23,6 +23,23 @@ public class BlogPost : AuditableEntity
     public Guid? AuthorId { get; set; }
     public DateTimeOffset? PublishedAt { get; set; }
     public int ViewCount { get; set; }
+    public ICollection<BlogComment> Comments { get; set; } = new List<BlogComment>();
+}
+
+/// <summary>BR-119: a comment on an article, or (with <see cref="ParentId"/>) the answer of the Organic Option team to it.</summary>
+public class BlogComment : AuditableEntity
+{
+    public Guid BlogId { get; set; }
+    public BlogPost? Blog { get; set; }
+    public Guid? ParentId { get; set; }
+    public ICollection<BlogComment> Answers { get; set; } = new List<BlogComment>();
+    /// <summary>Null = a guest.</summary>
+    public Guid? UserId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Body { get; set; } = string.Empty;
+    public CommentStatus Status { get; set; } = CommentStatus.Waiting;
+    /// <summary>Banned words in it (setting <c>Catalog.BannedTerms</c>).</summary>
+    public string? FlaggedTerms { get; set; }
 }
 
 /// <summary>
@@ -150,7 +167,29 @@ public class SupportMessage : BaseEntity
     public Guid? AuthorId { get; set; }
     public string AuthorName { get; set; } = string.Empty;
     public string Body { get; set; } = string.Empty;
-    public string? PhotoUrl { get; set; }
+    [FileAddress] public string? PhotoUrl { get; set; }
+    public DateTimeOffset CreatedDateTime { get; set; }
+}
+
+/// <summary>BR-131: an SMS that waits or was sent. The text of a code is never saved, only that there was one.</summary>
+public class SmsMessage : BaseEntity
+{
+    public string PhoneNumber { get; set; } = string.Empty;
+    public Guid? UserId { get; set; }
+    public SmsKind Kind { get; set; }
+    public SmsStatus Status { get; set; } = SmsStatus.Waiting;
+    public string Text { get; set; } = string.Empty;
+    /// <summary>How many SMS the text needs: that is what the provider counts.</summary>
+    public int Parts { get; set; }
+    /// <summary>Taka, known once it was sent.</summary>
+    public decimal Cost { get; set; }
+    public int Tries { get; set; }
+    public DateTimeOffset? NextTryAt { get; set; }
+    public DateTimeOffset? SentAt { get; set; }
+    public string? ProviderId { get; set; }
+    public string? Error { get; set; }
+    /// <summary>The order or payout it is about: one SMS of a kind for each person and thing.</summary>
+    public Guid? ReferenceId { get; set; }
     public DateTimeOffset CreatedDateTime { get; set; }
 }
 

@@ -19,8 +19,12 @@ public class WalletModel
     public WalletOwnerType OwnerType { get; set; }
     public decimal Balance { get; set; }
     public decimal CashInHand { get; set; }
+    /// <summary>Asked for and not paid yet. BR-114: it is already out of <see cref="Balance"/>.</summary>
     public decimal PendingWithdrawal { get; set; }
+    /// <summary>What can be paid out now.</summary>
     public decimal Available { get; set; }
+    /// <summary>BR-118, customers only: bonus money, for orders but not for a payout.</summary>
+    public decimal BonusOnly { get; set; }
     /// <summary>BR-51: the smallest amount that can be asked for.</summary>
     public decimal MinWithdrawal { get; set; }
     /// <summary>BR-109, farmers only: the next payout can be asked for from this day; null = now.</summary>
@@ -60,6 +64,10 @@ public class WithdrawalModel
     public DateTimeOffset CreatedDateTime { get; set; }
     public DateTimeOffset? ReviewedAt { get; set; }
     public DateTimeOffset? PaidAt { get; set; }
+    public Guid? ApprovedBy { get; set; }
+    public string? ApprovedByName { get; set; }
+    /// <summary>BR-115, admin list: I approved it and it is large, so another admin has to mark it as paid.</summary>
+    public bool NeedsOtherAdmin { get; set; }
 }
 
 public class CashDepositModel
@@ -74,6 +82,42 @@ public class CashDepositModel
     public string? Note { get; set; }
     public DateTimeOffset CreatedDateTime { get; set; }
     public DateTimeOffset? ConfirmedAt { get; set; }
+}
+
+/// <summary>
+/// BR-118: which part of a customer's wallet is a bonus. In the order of time: a bonus adds, an order uses the bonus first, and what comes
+/// back from that order (cancelled, or a complaint) is a bonus again up to what the order had used.
+/// </summary>
+public static class BonusMoney
+{
+    public sealed record Line(WalletTransactionType Type, decimal Amount, Guid? OrderId);
+
+    public static decimal Left(IEnumerable<Line> lines)
+    {
+        var left = 0m;
+        var usedBy = new Dictionary<Guid, decimal>();
+        foreach (var line in lines)
+        {
+            var order = line.OrderId ?? Guid.Empty;
+            switch (line.Type)
+            {
+                case WalletTransactionType.Bonus:
+                    left = Math.Max(0, left + line.Amount);
+                    break;
+                case WalletTransactionType.WalletPayment:
+                    var used = Math.Min(left, -line.Amount);
+                    left -= used;
+                    usedBy[order] = usedBy.GetValueOrDefault(order) + used;
+                    break;
+                case WalletTransactionType.Refund when line.Amount > 0:
+                    var back = Math.Min(usedBy.GetValueOrDefault(order), line.Amount);
+                    left += back;
+                    usedBy[order] = usedBy.GetValueOrDefault(order) - back;
+                    break;
+            }
+        }
+        return left;
+    }
 }
 
 internal static class WalletAccess
@@ -108,12 +152,49 @@ internal static class WalletAccess
         return next > BangladeshTime.Today ? next : null;
     }
 
+    /// <summary>BR-118: a bonus can be spent but not paid out (<see cref="BonusMoney"/>).</summary>
+    public static async Task<decimal> BonusLeftAsync(ICoreDbContext context, Wallet wallet, CancellationToken cancellationToken)
+    {
+        if (wallet.OwnerType != WalletOwnerType.Customer) return 0;
+        var mine = context.WalletTransactions.AsNoTracking().Where(t => t.WalletId == wallet.Id);
+        if (wallet.Balance <= 0 || !await mine.AnyAsync(t => t.Type == WalletTransactionType.Bonus, cancellationToken)) return 0;
+        var lines = await mine.Where(t => t.Type == WalletTransactionType.Bonus || t.Type == WalletTransactionType.WalletPayment || t.Type == WalletTransactionType.Refund)
+            .OrderBy(t => t.OccurredAt).ThenBy(t => t.Id)
+            .Select(t => new BonusMoney.Line(t.Type, t.Amount, t.ReferenceType == nameof(OrderComplaint)
+                ? context.OrderComplaints.Where(c => c.Id == t.ReferenceId).Select(c => (Guid?)c.OrderId).FirstOrDefault() : t.ReferenceId))
+            .ToListAsync(cancellationToken);
+        return Math.Min(BonusMoney.Left(lines), wallet.Balance);
+    }
+
+    /// <summary>What can be paid out: the balance without bonus money and without older requests that are not taken off yet.</summary>
+    public static async Task<decimal> AvailableAsync(ICoreDbContext context, Wallet wallet, CancellationToken cancellationToken)
+    {
+        var notHeld = await context.WithdrawalRequests.Where(w => w.WalletId == wallet.Id && w.HeldAt == null && (w.Status == WithdrawalStatus.Pending || w.Status == WithdrawalStatus.Approved))
+            .SumAsync(w => (decimal?)w.Amount, cancellationToken) ?? 0;
+        return Math.Max(0, wallet.Balance - notHeld - await BonusLeftAsync(context, wallet, cancellationToken));
+    }
+
+    /// <summary>Everybody who decides about this request waits here, so its state is read after the other one has finished.</summary>
+    public static async Task LockForWithdrawalAsync(ICoreDbContext context, IWalletLedger ledger, Guid withdrawalId, CancellationToken cancellationToken)
+    {
+        var walletId = await context.WithdrawalRequests.Where(w => w.Id == withdrawalId).Select(w => (Guid?)w.WalletId).FirstOrDefaultAsync(cancellationToken);
+        if (walletId is { } id) await ledger.LockAsync(id, cancellationToken);
+    }
+
+    /// <summary>BR-114: a request that is not paid gives the money back to the wallet. Caller saves.</summary>
+    public static void GiveBack(IWalletLedger ledger, WithdrawalRequest withdrawal, string? actor)
+    {
+        if (withdrawal.HeldAt is not null)
+            ledger.Post(withdrawal.Wallet!, WalletTransactionType.WithdrawalReversal, withdrawal.Amount, 0, nameof(WithdrawalRequest), withdrawal.Id, "Withdrawal given back", actor);
+    }
+
     public static IQueryable<WithdrawalModel> ToModels(this IQueryable<WithdrawalRequest> query, ICoreDbContext context) =>
         query.Select(w => new WithdrawalModel
         {
             Id = w.Id, WalletId = w.WalletId, OwnerType = w.Wallet!.OwnerType, RequesterUserId = w.RequestedBy, Amount = w.Amount, Method = w.Method,
             AccountNumber = w.AccountNumber, AccountName = w.AccountName, Status = w.Status, RejectionReason = w.RejectionReason,
-            TransactionReference = w.TransactionReference, CreatedDateTime = w.CreatedDateTime, ReviewedAt = w.ReviewedAt, PaidAt = w.PaidAt,
+            TransactionReference = w.TransactionReference, CreatedDateTime = w.CreatedDateTime, ReviewedAt = w.ReviewedAt, PaidAt = w.PaidAt, ApprovedBy = w.ApprovedBy,
+            ApprovedByName = w.ApprovedBy == null ? null : context.UserProfiles.Where(u => u.Id == w.ApprovedBy).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault(),
             RequesterName = context.UserProfiles.Where(u => u.Id == w.RequestedBy).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault() ?? ""
         });
 }
@@ -147,7 +228,8 @@ public class GetMyWalletQuery : IRequest<WalletModel>
             return new WalletModel
             {
                 Id = wallet.Id, OwnerType = wallet.OwnerType, Balance = wallet.Balance, CashInHand = wallet.CashInHand,
-                PendingWithdrawal = pending, Available = Math.Max(0, wallet.Balance - pending),
+                PendingWithdrawal = pending, Available = await WalletAccess.AvailableAsync(_service.Context, wallet, cancellationToken),
+                BonusOnly = await WalletAccess.BonusLeftAsync(_service.Context, wallet, cancellationToken),
                 MinWithdrawal = settings.WithdrawalMinAmount, NextWithdrawalOn = await WalletAccess.NextWithdrawalOnAsync(_service.Context, wallet, settings, cancellationToken),
                 CashInHandLimit = wallet.OwnerType == WalletOwnerType.Rider ? settings.RiderCashInHandLimit : null
             };
@@ -204,7 +286,10 @@ internal static class WalletQueries
     }
 }
 
-/// <summary>Farmer or rider requests a payout from the withdrawable balance (BR-51).</summary>
+/// <summary>
+/// Farmer, rider or customer asks for a payout (BR-51, BR-118). The amount leaves the balance with the request (BR-114), so it cannot
+/// be spent twice; a rejected or cancelled request brings it back.
+/// </summary>
 public class RequestWithdrawalCommand : IRequest<Guid>
 {
     public WalletOwnerType OwnerType { get; set; }
@@ -220,15 +305,21 @@ public class RequestWithdrawalCommand : IRequest<Guid>
         private readonly IPlatformSettings _settings;
         private readonly INotificationService _notifications;
 
-        public Handler(ICoreService service, IWalletLedger ledger, IPlatformSettings settings, INotificationService notifications)
+        private readonly ITransactionRunner _transactions;
+
+        public Handler(ICoreService service, IWalletLedger ledger, IPlatformSettings settings, INotificationService notifications, ITransactionRunner transactions)
         {
             _service = service;
             _ledger = ledger;
             _settings = settings;
             _notifications = notifications;
+            _transactions = transactions;
         }
 
-        public async Task<Guid> Handle(RequestWithdrawalCommand request, CancellationToken cancellationToken)
+        public Task<Guid> Handle(RequestWithdrawalCommand request, CancellationToken cancellationToken) =>
+            _transactions.RunAsync(ct => AskAsync(request, ct), cancellationToken); // an order paid or delivered at this moment: one waits for the other
+
+        private async Task<Guid> AskAsync(RequestWithdrawalCommand request, CancellationToken cancellationToken)
         {
             var wallet = await WalletAccess.MyWalletAsync(_service, _ledger, request.OwnerType, cancellationToken);
             var settings = await _settings.GetAsync(cancellationToken);
@@ -240,21 +331,24 @@ public class RequestWithdrawalCommand : IRequest<Guid>
                 throw new BadRequestException("You already have a withdrawal request in progress.");
             if (await WalletAccess.NextWithdrawalOnAsync(_service.Context, wallet, settings, cancellationToken) is { } next)
                 throw new BadRequestException(ErrorMessages.WithdrawalTooSoon(settings.WithdrawalFarmerEveryDays, next));
-            if (request.Amount > wallet.Balance)
+            var amount = Money.Round(request.Amount);
+            if (amount > wallet.Balance)
                 throw new BadRequestException(ErrorMessages.InsufficientBalance);
+            if (amount > await WalletAccess.AvailableAsync(_service.Context, wallet, cancellationToken))
+                throw new BadRequestException(ErrorMessages.WithdrawalBonusOnly);
 
             var withdrawal = new WithdrawalRequest
             {
-                Id = Guid.NewGuid(), WalletId = wallet.Id, RequestedBy = _service.CurrentUserId, Amount = Money.Round(request.Amount),
+                Id = Guid.NewGuid(), WalletId = wallet.Id, RequestedBy = _service.CurrentUserId, Amount = amount, HeldAt = DateTimeOffset.UtcNow,
                 Method = request.Method, AccountNumber = request.AccountNumber.Trim(),
                 AccountNumberEnding = WithdrawalRequest.EndingOf(request.AccountNumber.Trim()), AccountName = request.AccountName?.Trim(),
                 Status = WithdrawalStatus.Pending
             };
             _service.Context.WithdrawalRequests.Add(withdrawal);
+            _ledger.Post(wallet, WalletTransactionType.Withdrawal, -amount, 0, nameof(WithdrawalRequest), withdrawal.Id, $"Withdrawal via {withdrawal.Method}", _service.CurrentUser.UserId);
             await _notifications.QueueForAdminsAsync(NotificationType.WithdrawalRequested, new object?[] { withdrawal.Amount },
                 "/finance/withdrawals", nameof(WithdrawalRequest), withdrawal.Id, cancellationToken);
             await _service.Context.SaveChangesAsync(cancellationToken);
-            await _notifications.DispatchPendingAsync(cancellationToken);
             return withdrawal.Id;
         }
     }
@@ -264,9 +358,11 @@ public class RequestWithdrawalCommandValidator : AbstractValidator<RequestWithdr
 {
     public RequestWithdrawalCommandValidator()
     {
-        RuleFor(x => x.OwnerType).Must(t => t is WalletOwnerType.Farmer or WalletOwnerType.Rider);
+        RuleFor(x => x.OwnerType).Must(t => t is WalletOwnerType.Farmer or WalletOwnerType.Rider or WalletOwnerType.Customer);
         RuleFor(x => x.Amount).GreaterThan(0);
         RuleFor(x => x.Method).IsInEnum();
+        // BR-118: there is no place where a customer could fetch cash.
+        RuleFor(x => x.Method).NotEqual(PayoutMethod.Cash).When(x => x.OwnerType == WalletOwnerType.Customer).WithMessage(ErrorMessages.PayoutNotInCash);
         RuleFor(x => x.AccountNumber).NotEmpty().MaximumLength(50);
         RuleFor(x => x.AccountName).MaximumLength(150);
     }
@@ -304,16 +400,28 @@ public class CancelMyWithdrawalCommand : IRequest<bool>
     public class Handler : IRequestHandler<CancelMyWithdrawalCommand, bool>
     {
         private readonly ICoreService _service;
-        public Handler(ICoreService service) => _service = service;
+        private readonly IWalletLedger _ledger;
+        private readonly ITransactionRunner _transactions;
 
-        public async Task<bool> Handle(CancelMyWithdrawalCommand request, CancellationToken cancellationToken)
+        public Handler(ICoreService service, IWalletLedger ledger, ITransactionRunner transactions)
         {
-            var withdrawal = await _service.Context.WithdrawalRequests
+            _service = service;
+            _ledger = ledger;
+            _transactions = transactions;
+        }
+
+        public Task<bool> Handle(CancelMyWithdrawalCommand request, CancellationToken cancellationToken) => _transactions.RunAsync(ct => CancelAsync(request, ct), cancellationToken);
+
+        private async Task<bool> CancelAsync(CancelMyWithdrawalCommand request, CancellationToken cancellationToken)
+        {
+            await WalletAccess.LockForWithdrawalAsync(_service.Context, _ledger, request.WithdrawalId, cancellationToken);
+            var withdrawal = await _service.Context.WithdrawalRequests.Include(w => w.Wallet)
                                  .FirstOrDefaultAsync(w => w.Id == request.WithdrawalId && w.RequestedBy == _service.CurrentUserId, cancellationToken)
                              ?? throw new NotFoundException(ErrorMessages.WithdrawalNotFound);
             if (withdrawal.Status != WithdrawalStatus.Pending)
                 throw new BadRequestException("Only pending requests can be cancelled.");
             withdrawal.Status = WithdrawalStatus.Cancelled;
+            WalletAccess.GiveBack(_ledger, withdrawal, _service.CurrentUser.UserId);
             await _service.Context.SaveChangesAsync(cancellationToken);
             return true;
         }

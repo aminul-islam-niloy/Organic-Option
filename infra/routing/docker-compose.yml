@@ -10,7 +10,8 @@ services:
     image: ghcr.io/project-osrm/osrm-backend:v5.27.1
     container_name: organic-osrm
     restart: unless-stopped
-    command: osrm-routed --algorithm mld --max-table-size 500 /data/bangladesh-roads.osrm
+    # --mmap reads the road data from the disk instead of loading 1.3 GB into memory: a little slower, runs on an 8 GB computer
+    command: osrm-routed --algorithm mld --mmap --max-table-size 500 /data/bangladesh-roads.osrm
     volumes:
       - ./data:/data:ro
     ports:
